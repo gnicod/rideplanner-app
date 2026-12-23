@@ -49,7 +49,7 @@ describe('raceGroupShot', () => {
 })
 
 describe('race tracking', () => {
-  it.each(['moto', 'drone-reveal', 'heli-track', 'heli-orbit'] as const)('moves %s with the rider and keeps the torso centred above uneven ground', kind => {
+  it.each(['drone-reveal', 'heli-track', 'heli-orbit'] as const)('moves %s with the rider and keeps the torso centred above uneven ground', kind => {
     for (const k of [0, 0.5, 1]) {
       const pose = (x: number) => raceTrackingPose(
         { kind, side: -1, anchor: null, seed: 0.5, a0: 0 },
@@ -64,17 +64,27 @@ describe('race tracking', () => {
   })
 })
 
-it('looks forward from behind the player on the run-in without reversing other moto shots', () => {
+it('uses the same low shoulder view throughout landscape moto shots and keeps portrait run-ins behind', () => {
   for (const dir of [[1, 0], [0, -1], [-0.6, 0.8]] as const) {
     const subject = { x: 27, y: 460, z: -13 }
-    const pose = (followMoto: boolean) => raceTrackingPose(
+    const pose = (followMoto: boolean, aspect = 16 / 9, grade = 0, ground = subject.y) => raceTrackingPose(
       { kind: 'moto', side: -1, anchor: null, seed: 0.5, a0: 0, followMoto },
-      { k: 1, dir, tSec: 20, aspect: 16 / 9, still: false, subject },
-      () => subject.y,
+      { k: 1, dir, tSec: 20, aspect, grade, still: false, subject },
+      () => ground,
     )
     const along = (p: typeof subject) => (p.x - subject.x) * dir[0] + (p.z - subject.z) * dir[1]
-    expect(along(pose(true).pos)).toBeCloseTo(-6)
-    expect(along(pose(true).look)).toBeGreaterThan(0)
-    expect(along(pose(false).pos)).toBeGreaterThan(0)
+    const rear = pose(true)
+    expect(rear).toEqual(pose(false))
+    expect(rear.fov).toBe(46)
+    expect(along(rear.pos)).toBeCloseTo(-4.8)
+    expect((rear.pos.z - subject.z) * dir[0] - (rear.pos.x - subject.x) * dir[1]).toBeCloseTo(.87)
+    expect(rear.pos.y - subject.y).toBeCloseTo(1.72)
+    expect(rear.look.y - subject.y).toBeCloseTo(1.6)
+    expect(along(rear.look)).toBeCloseTo(0)
+    expect(pose(true, 1.78, .1).pos.y - subject.y).toBeCloseTo(1.24)
+    expect(pose(false, 1.78, 0, 463).pos.y).toBeCloseTo(464.05)
+    expect(along(pose(true, .6).pos)).toBeCloseTo(-6)
+    expect(along(pose(true, .6).look)).toBeGreaterThan(0)
+    expect(along(pose(false, .6).pos)).toBeGreaterThan(0)
   }
 })
