@@ -88,3 +88,22 @@ it('uses the same low shoulder view throughout landscape moto shots and keeps po
     expect(along(pose(false, .6).pos)).toBeGreaterThan(0)
   }
 })
+
+it('settles above the shoulder by 40 metres without restarting the move on a cut', () => {
+  const shot = (raceMetres: number, still = false, k = 0) => raceTrackingPose(
+    { kind: 'moto', side: 1, anchor: null, seed: .5, a0: 0 },
+    { k, dir: [1, 0], tSec: 8 * k, aspect: 16 / 9, still, raceMetres, subject: { x: 0, y: 0, z: 0 } },
+    () => 0,
+  )
+  const close = shot(40)
+  expect(shot(0).pos.y).toBeGreaterThan(4)
+  expect(shot(0, true)).toEqual(close)
+  expect(shot(480)).toEqual(close)
+  expect(shot(16)).toEqual(shot(0))
+  for (let m = 16; m < 40; m++) {
+    const current = shot(m)
+    expect(current).toEqual(shot(m, false, 1))
+    expect(current.pos.y).toBeGreaterThan(shot(m + 1).pos.y)
+    expect(current.fov).toBe(close.fov)
+  }
+})

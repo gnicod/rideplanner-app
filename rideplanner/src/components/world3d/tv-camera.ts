@@ -558,7 +558,11 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           if (plan.kind === 'moto' && (cue === 'lineApproach' || cue === 'sprint' || cue === 'summit')) {
             plan.followMoto = true
           }
-          const pose = raceTrackingPose(plan, { k, tSec: clock - shot.t0, subject: at, dir: tangentAt(d.track, s, 9), grade: plan.kind === 'moto' ? gradeAt(d.track, s) : 0, aspect: f.aspect, still: f.still }, d.groundY)
+          const pose = raceTrackingPose(plan, {
+            k, tSec: clock - shot.t0, subject: at, dir: tangentAt(d.track, s, 9),
+            grade: plan.kind === 'moto' ? gradeAt(d.track, s) : 0,
+            raceMetres: f.s, aspect: f.aspect, still: f.still,
+          }, d.groundY)
           const { pos, look } = pose
           const target = plan.kind === 'moto' ? { x: at.x, y: at.y + 1, z: at.z } : look
           if (d.clearFraction(target.x, target.y + 0.55, target.z, pos.x, pos.y, pos.z) < 0.98 ||
