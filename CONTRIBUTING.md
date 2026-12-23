@@ -42,3 +42,11 @@ From `rideplanner/`, set VERSION to the new package version and run
 Remove the superseded archive and commit the new one with the manifests and notices. Review the peer ranges of both extensions for each minor version before 1.0. Use the supported package exports in production. The tooling subpaths are reserved for offline builds, diagnostics and the scene testbed.
 
 Set TERRAE_DIR to the absolute path of a separate Terrae checkout before regenerating shared Blender models. Review and commit shared geometry there. Keep regional outputs here.
+
+## Releasing the application
+
+Develop on topic branches here and merge into `main`. After the full CI suite
+passes on the current main commit, GitHub Actions advances `verified` by
+fast-forward. Leave that branch to CI. The hosted service consumes verified
+revisions independently. Pull requests and forks cannot start a deployment
+through this workflow.

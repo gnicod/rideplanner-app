@@ -80,3 +80,22 @@ jobs:
         run: |
           docker compose config -q
           AUTH0_DOMAIN=example.invalid AUTH0_CLIENT_ID=sample AUTH0_AUDIENCE=demo DB_PASSWORD=sample docker compose -f compose.yaml -f compose.connected.yaml config -q
+
+  verified:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1509321688'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Advance the verified branch only for the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          refs="repos/$GITHUB_REPOSITORY/git"
+          [[ $(gh api "$refs/ref/heads/main" --jq .object.sha) == "$GITHUB_SHA" ]] || exit 0
+          if gh api "$refs/ref/heads/verified" --silent 2>/dev/null; then
+            gh api -X PATCH "$refs/refs/heads/verified" -f sha="$GITHUB_SHA" --silent
+          else
+            gh api -X POST "$refs/refs" -f ref=refs/heads/verified -f sha="$GITHUB_SHA" --silent
+          fi
