@@ -14,6 +14,7 @@ try {
     const { pathname } = new URL(route.request().url())
     const file = {
       '/': 'landing/index.html',
+      '/about/start/': 'landing/index.html',
       '/about/start/copy.js': 'public/about/start/copy.js',
       '/worlds/analytics.js': 'public/worlds/analytics.js',
       '/about/start/receive.html': 'public/about/start/receive.html',
@@ -26,7 +27,14 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(plan + '/seed')
   await page.evaluate(() => localStorage.setItem('rideplanner:draft:v1', 'newer'))
-  await page.goto(home + '/#transfer')
+  await page.goto(home + '/')
+  const source = page.getByRole('link', { name: 'View source on GitHub' })
+  for (const width of [375, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    assert.equal(await source.getAttribute('href'), 'https://github.com/gnicod/rideplanner-app')
+    await source.click({ trial: true, timeout: 5000 })
+  }
+  await page.goto(home + '/about/start/#transfer')
   await page.evaluate(async () => {
     localStorage.setItem('rideplanner:draft:v1', 'older')
     localStorage.setItem('rideplanner:explored:v1:alps', '[[1,2,3]]')
