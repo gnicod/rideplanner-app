@@ -1,0 +1,13 @@
+{
+  "name": "rideplanner-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Playwright smoke suite for the RidePlanner frontend, with a mocked backend",
+  "scripts": {
+    "test": "node scripts/device-only.mjs ../dist"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.60.0"
+  }
+}

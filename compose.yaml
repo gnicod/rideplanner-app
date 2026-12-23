@@ -1,0 +1,10 @@
+services:
+  web:
+    build:
+      context: ./rideplanner
+      args:
+        VITE_LOCAL_ONLY: "1"
+        VITE_SOURCE_URL: ${SOURCE_URL:-}
+        VITE_STYLE_URL: ${STYLE_URL:-}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:80"

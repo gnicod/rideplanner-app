@@ -1,0 +1,316 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, Plus, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { useAuth } from '../hooks/use-auth'
+import { apiClient } from '../services/api-client'
+import { scenicRoute } from './scenic-routes'
+import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
+import { savedRouteData } from '../lib/saved-route'
+import { createStageRace } from '../lib/race/stage'
+import { MAX_STAGES, profilePairs } from '../lib/race/stage-race'
+import { createRace } from '../lib/race/race-sync'
+import type { RaceStageRef } from '../lib/race/race-local'
+import { DEFAULT_DIFFICULTY, type RaceDifficulty } from '../lib/race/difficulty'
+import { MAX_FTP_W, MIN_FTP_W } from '../lib/race/adaptive-ftp'
+import { raceSeed } from '../lib/race/rating'
+import { useRaceHistory } from '../components/race-mode/use-race-seed'
+import type { PersonalityMix } from '../lib/race/riders'
+import { Choice, DifficultyChoice, RaceFtpField } from '../components/race-mode/RaceSetup'
+import { FIELD_SIZES, MIXES, TEAMMATES } from '../components/race-mode/use-race'
+import { registerRaceStrings } from '../components/race-mode/strings'
+import { useRouteStore } from '../store/route-store'
+import { hrefFor, navigate } from './use-hash-route'
+import { getScenicRide, getScenicTourRides, scenicIdFromRouteId, scenicRouteId } from './scenic-rides'
+import { ScenicThumb } from './ScenicThumb'
+import { buildScenicRouteData } from './scenic-route-data'
+import { useRaceUser } from './ride-races'
+import { BACK, BUTTON_PRIMARY, CARD, FOOTER, H3, PAGE, TAB_TITLE } from './ride-ui'
+
+interface RouteSummary {
+  id: string
+  name: string
+  totalDistance: number
+  elevationGain?: number | null
+}
+
+/**
+ * New race (#/race/new), in three groups: the race (a name, one day or stages), its stages (2–7
+ * picked in order from the saved planner routes, numbered like the planner's course markers) and
+ * the field (size, difficulty, style, team-mates), built once around the rider's FTP and weight. The race is kept on the device and sent to the account (race-sync.ts)
+ */
+function toScenicSummary(r: ReturnType<typeof getScenicTourRides>[number], t: (k: string) => string): RouteSummary {
+  return {
+    id: scenicRouteId(r.id),
+    name: t(r.titleKey),
+    totalDistance: r.distanceKm * 1000,
+    elevationGain: r.elevationGainM,
+  }
+}
+
+function defaultPresetFormats(preset: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf' | undefined): Array<'road' | 'itt'> {
+  if (!preset) return []
+  return getScenicTourRides(preset).map((r) => r.defaultFormat ?? 'road')
+}
+
+function defaultPresetStages(preset: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf' | undefined, t: (k: string) => string): RouteSummary[] {
+  if (!preset) return []
+  return getScenicTourRides(preset).map((r) => toScenicSummary(r, t))
+}
+
+function defaultSingleScenic(scenic: string | undefined, t: (k: string) => string): { summary: RouteSummary; title: string; format: 'road' | 'itt' } | null {
+  if (!scenic) return null
+  const stage = tourCourse(scenic)
+  if (stage?.world && !stage.world.free) return { summary: previewStage(stage), title: stage.name, format: stage.format }
+  const spec = getScenicRide(scenic)
+  if (!spec) return null
+  const summary = toScenicSummary(spec, t)
+  return { summary, title: summary.name, format: spec.defaultFormat ?? 'road' }
+}
+
+function presetTitle(preset: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf' | undefined): string {
+  if (preset === 'world-icons') return 'World Icons Tour'
+  if (preset === 'dreamscapes') return 'Dream Worlds Tour'
+  if (preset === 'tdf') return 'Tour de France'
+  if (preset === 'catalunya') return 'Volta a Catalunya'
+  if (preset === 'jura') return 'Tour du Jura'
+  return ''
+}
+
+export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: string; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string }) {
+  const tour = [...TOURS, ...WORLD_TOURS].find(item => item.id === tourId)
+  registerRaceStrings()
+  const { t } = useTranslation()
+  const { getToken, isAuthenticated } = useAuth()
+  const user = useRaceUser(isAuthenticated)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [single] = useState(() => defaultSingleScenic(scenic, t))
+  const initialDefaults = single ? [single.summary] : defaultPresetStages(preset, t)
+  const initialFormats = single ? [single.format] : defaultPresetFormats(preset)
+
+  const [routes, setRoutes] = useState<RouteSummary[] | null>(null)
+  const [name, setName] = useState(() => tour?.name ?? (single ? single.title : presetTitle(preset)))
+  const [kind, setKind] = useState<'one-day' | 'stage'>(() => (single ? 'one-day' : 'stage'))
+  const [picks, setPicks] = useState<RouteSummary[]>(() => tour?.stages.map(previewStage) ?? initialDefaults)
+  // Each stage is a road stage or a time trial (stage 1 as a time trial: a prologue)
+  const [formats, setFormats] = useState<Array<'road' | 'itt'>>(() => tour?.stages.map(s => s.format) ?? initialFormats)
+  const flip = (i: number) => setFormats((f) => f.map((x, k) => (k === i ? (x === 'itt' ? 'road' : 'itt') : x)))
+  const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(20)
+  const [difficulty, setDifficulty] = useState<RaceDifficulty>(DEFAULT_DIFFICULTY)
+  const [mix, setMix] = useState<PersonalityMix>('balanced')
+  const [teammates, setTeammates] = useState<(typeof TEAMMATES)[number]>(0)
+  const [ftpOverride, setFtpOverride] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const ftpText = ftpOverride
+  const ftpN = Number(ftpText)
+  const ftpOk = ftpText === '' || (Number.isInteger(ftpN) && ftpN >= MIN_FTP_W && ftpN <= MAX_FTP_W)
+  const adaptive = ftpText === ''
+  const history = useRaceHistory(adaptive)
+
+  useEffect(() => {
+    if (tour || !isAuthenticated) return
+    apiClient.listRoutes(1, 100).then((r) => setRoutes(r as RouteSummary[])).catch(() => setRoutes([]))
+  }, [isAuthenticated, tour])
+
+  const min = kind === 'stage' ? 2 : 1
+  const max = kind === 'stage' ? MAX_STAGES : 1
+  const add = (r: RouteSummary) => {
+    if (max === 1) {
+      setPicks([r])
+      setFormats((f) => [f[0] ?? 'road'])
+      return
+    }
+    if (picks.length >= max) return
+    setPicks((p) => [...p, r])
+    setFormats((f) => [...f, 'road'])
+  }
+  const remove = (i: number) => {
+    setPicks((p) => p.filter((_, k) => k !== i))
+    setFormats((f) => f.filter((_, k) => k !== i))
+  }
+  const pickKind = (k: 'one-day' | 'stage') => {
+    setKind(k)
+    if (k === 'one-day') {
+      setPicks((p) => p.slice(0, 1))
+      setFormats((f) => f.slice(0, 1))
+    }
+  }
+
+  const create = async () => {
+    if (picks.length < min || !ftpOk || busy) return
+    setBusy(true)
+    try {
+      const stages: RaceStageRef[] = []
+      for (const r of picks) {
+        const scenicId = scenicIdFromRouteId(r.id)
+        const scenicSpec = scenicId ? getScenicRide(scenicId) : undefined
+        let points = [] as ReturnType<typeof buildScenicRouteData>['points']
+        const course = tourCourse(r.id)
+        if (course) {
+          points = scenicRoute(course).elevationData
+        } else if (scenicSpec) {
+          points = buildScenicRouteData(scenicSpec.worldId, r.name).points
+        } else {
+          const data = savedRouteData(await apiClient.getRoute(r.id))
+          points = data.elevationData ?? []
+        }
+        if (points.length < 2) throw new Error('no profile')
+        const profile = profilePairs(points)
+        const format = formats[stages.length] === 'itt' ? 'itt' as const : undefined
+        stages.push({ routeId: r.id, name: r.name, distanceM: profile.at(-1)?.[0] ?? r.totalDistance, gainM: r.elevationGain != null ? Math.round(r.elevationGain) : undefined, profile, ...(format ? { format } : {}) })
+      }
+      const seed = Date.now() & 0x7fffffff
+      const config = { size, difficulty, mix, teammates, seed }
+      const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
+      const seedFtpW = adaptive ? seedPower.ftpW : ftpN
+      const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, adaptive, learned: adaptive && seedPower.learned, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
+      const raceName = name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
+      const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
+      const { race } = await createRace({ clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
+      navigate({ name: 'race', id: race.clientId })
+    } catch {
+      useRouteStore.getState().addToast(t('rideApp.createFailed'), 'error')
+      setBusy(false)
+    }
+  }
+
+  const full = picks.length >= max
+  return (
+    <main className={`${PAGE} pb-28`} data-testid="race-new">
+      <a href={hrefFor({ name: 'home' })} className={BACK}>
+        <ArrowLeft size={18} aria-hidden="true" />
+        {t('rideApp.backHome')}
+      </a>
+      <h1 className={TAB_TITLE + ' mt-1'}>{tour?.name ?? t('rideApp.newRaceTitle')}</h1>
+
+      <div className="mt-5 flex flex-col gap-7">
+        {tour ? <p className="text-sm text-text-muted">{t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}</p> : (
+        <section className="flex flex-col gap-4" aria-labelledby="race-new-race">
+          <h2 id="race-new-race" className={H3}>{t('rideApp.raceSection')}</h2>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-muted">{t('rideApp.raceName')}</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('rideApp.raceNamePlaceholder')} maxLength={80} className="min-h-12 rounded-lg border border-border-strong bg-bg-card px-3 text-[16px] text-text-main placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-accent" />
+          </label>
+          <Choice label={t('rideApp.raceType')} value={kind} options={['one-day', 'stage'] as const} text={(v) => t(v === 'stage' ? 'rideApp.stageRace' : 'rideApp.oneDay')} onPick={pickKind} testId="race-new-kind" />
+          {kind === 'one-day' && <Choice label={t('raceMode.format')} value={formats[0] ?? 'road'} options={['road', 'itt'] as const} text={(v) => t(`raceMode.${v}`)} onPick={(f) => setFormats([f])} testId="race-new-format" />}
+        </section>)}
+
+        <section className="flex flex-col gap-3" aria-labelledby="race-new-stages-title">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="race-new-stages-title" className={H3}>{kind === 'stage' ? t('rideApp.stageList') : t('rideApp.routeTitle')}</h2>
+            {!tour && kind === 'stage' && <span className="text-[14px] text-text-muted tabular-nums" data-testid="race-new-count">{t('rideApp.stagesPicked', { n: picks.length, max })}</span>}
+          </div>
+          <ol className="flex flex-col gap-1.5" data-testid="race-new-stages">
+            {picks.map((r, i) => {
+              const scenicId = scenicIdFromRouteId(r.id)
+              const spec = scenicId ? getScenicRide(scenicId) : undefined
+              return (
+                <li key={`${r.id}-${i}`} className={`${CARD} flex items-center gap-3 py-1.5 pl-3 pr-1`}>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[13px] font-bold tabular-nums text-paper ring-2 ring-paper" aria-hidden="true">{i + 1}</span>
+                  {spec && <ScenicThumb variant="compact" worldId={spec.worldId} stageNumber={spec.tour === 'tdf' ? spec.stageNumber : undefined} />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">{r.name}</span>
+                    <span className="block text-[13px] text-text-muted tabular-nums">{t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}
+                      {tour && <> · +{r.elevationGain} m · {t(formats[i] === 'itt' ? 'raceMode.stageItt' : 'raceMode.stageRoad')}</>}
+                    </span>
+                    {kind === 'stage' && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-accent"
+                      aria-label={t('rideApp.rideSolo') + ' · ' + r.name}
+                      href={hrefFor(scenicId ? { name: 'scenic', id: scenicId } : { name: 'route', id: r.id })}>{t('rideApp.rideSolo')}</a>}
+                  </span>
+                  {!tour && <>
+                  {kind === 'stage' && (
+                    <button type="button" onClick={() => flip(i)} aria-pressed={formats[i] === 'itt'} data-testid="race-new-stage-format" className="min-h-11 shrink-0 rounded-lg border border-border-strong px-2.5 text-[13px] font-semibold aria-pressed:bg-accent aria-pressed:text-accent-foreground focus-visible:outline-2 focus-visible:outline-accent">
+                      {formats[i] === 'itt' ? (i === 0 ? t('raceMode.prologue') : t('raceMode.stageItt')) : t('raceMode.stageRoad')}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => remove(i)} aria-label={t('rideApp.removeStage', { n: i + 1, name: r.name })} title={t('rideApp.removeStage', { n: i + 1, name: r.name })} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-text-muted hover:bg-bg-sunken hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent">
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                  </>}
+                </li>
+              )
+            })}
+          </ol>
+          {picks.length === 0 && (
+            <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-muted">{kind === 'stage' ? t('rideApp.pickStages') : t('rideApp.pickRoute')}</p>
+          )}
+          {!tour && (
+            <div className="flex flex-col gap-2" data-testid="race-new-worlds">
+              <p className="text-sm font-medium text-text-muted">{t('rideApp.navExplore')}</p>
+              {WORLD_TOURS.map(world => (
+                <div key={world.id} className="rounded-xl border border-border bg-bg-card px-3">
+                  <button type="button" className="min-h-12 w-full text-left text-sm font-semibold" aria-expanded={expanded === world.id}
+                    onClick={() => setExpanded(expanded === world.id ? null : world.id)}>
+                    {world.name} · {t('rideApp.stageCount', { count: world.stages.length })}
+                  </button>
+                  {expanded === world.id && <ul className="mb-2 flex flex-col gap-1">
+                    {world.stages.map(stage => (
+                      <li key={stage.id}>
+                        <button type="button" onClick={() => add(previewStage(stage))} disabled={kind === 'stage' && full}
+                          aria-label={t('rideApp.addRoute', { name: stage.name })}
+                          className="flex min-h-12 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-bg-sunken disabled:opacity-50">
+                          <Plus size={18} className="shrink-0 text-accent" aria-hidden="true" />
+                          <span className="flex-1">{stage.name}</span>
+                          <span className="text-text-muted">{t('rideApp.km', { km: stage.km.toFixed(1) })}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>}
+                </div>
+              ))}
+            </div>
+          )}
+          {tour ? null : !isAuthenticated ? (
+            <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-main">{t('rideApp.logInHint')}</p>
+          ) : routes === null ? (
+            <div className="flex flex-col gap-1.5" aria-busy="true">
+              {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-bg-card" aria-hidden="true" />)}
+            </div>
+          ) : routes.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-main">{t('rideApp.noRoutes')}</p>
+          ) : (
+            <>
+              <p className="mt-1 text-[13px] font-medium text-text-muted">{full && kind === 'stage' ? t('rideApp.stagesFull', { max }) : t('rideApp.yourRoutes')}</p>
+              <ul className="flex flex-col gap-1.5" data-testid="race-new-routes">
+                {routes.map((r) => (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => add(r)} disabled={kind === 'stage' && full} aria-label={t('rideApp.addRoute', { name: r.name })} className="flex w-full min-h-12 items-center gap-3 rounded-lg border border-border px-3 py-2 text-left hover:border-border-strong hover:bg-bg-card disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent">
+                      <Plus size={18} className="shrink-0 text-accent" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate text-[15px]">{r.name}</span>
+                      <span className="shrink-0 text-[13px] text-text-muted tabular-nums">{t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="flex flex-col gap-4" aria-labelledby="race-new-field">
+          <h2 id="race-new-field" className={H3}>{t('rideApp.fieldSection')}</h2>
+          <Choice label={t('raceMode.riders')} value={size} options={FIELD_SIZES} text={(v) => String(v)} onPick={setSize} testId="race-new-size" />
+          <DifficultyChoice value={difficulty} onPick={setDifficulty} testId="race-new-difficulty" />
+          <Choice label={t('raceMode.field')} value={mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={setMix} testId="race-new-mix" />
+          <Choice label={t('raceMode.teammates')} value={teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={setTeammates} testId="race-new-teammates" />
+          <RaceFtpField value={ftpText} onChange={setFtpOverride} profileFtpW={user.profileFtpW} ftpOk={ftpOk} testIdPrefix="race-new" />
+          <p className="text-[14px] leading-snug text-text-muted" data-testid="race-new-built-around">
+            {!ftpOk
+              ? t('raceMode.ftpRange')
+              : adaptive
+                ? t('raceMode.builtAdaptive', { kg: user.kg })
+                : t('raceMode.builtAround', { ftp: ftpN, kg: user.kg })}
+          </p>
+        </section>
+      </div>
+
+      <footer className={FOOTER}>
+        <div className="mx-auto flex max-w-xl items-center gap-3">
+          <span className="min-w-0 flex-1 text-[14px] leading-snug text-text-muted">{picks.length < min ? (min === 1 ? t('rideApp.pickRoute') : t('rideApp.needStages', { min })) : ''}</span>
+          <button type="button" onClick={() => void create()} disabled={picks.length < min || !ftpOk || busy} className={`${BUTTON_PRIMARY} min-h-12 text-[16px]`}>
+            {busy ? t('rideApp.creating') : t('rideApp.createRace')}
+          </button>
+        </div>
+      </footer>
+    </main>
+  )
+}

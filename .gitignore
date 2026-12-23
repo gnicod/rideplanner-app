@@ -1,0 +1,27 @@
+node_modules/
+dist/
+dist-bake/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+*.rd5
+*.gpx
+*.fit
+*.tcx
+*.pem
+*.key
+coverage/
+segments4/
+playwright-report/
+test-results/
+
+# Local assistant instructions and workspace state
+AGENTS.md
+CLAUDE.md
+RTK.md
+.agents/
+.codex/
+.claude/
+.aws/

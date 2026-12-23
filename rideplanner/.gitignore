@@ -1,0 +1,43 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Env files hold per-machine values; .env.example documents the keys.
+# Docker/CI builds get VITE_* as build args (and .dockerignore drops .env*)
+.env
+.env.*
+!.env.example
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+dist-e2e
+
+# BRouter / Nominatim answers cached by backend/scripts/build-versants.mjs and col-candidates.mjs
+backend/scripts/.cache
+# col-candidates.mjs review sheets (a person reviews them; only accepted sides get committed)
+backend/scripts/.candidates
+
+# tools/w3d-shots.mjs output (shots, sheets, reports) and the --ref builds
+.w3d-shots
+dist-w3d
+
+# World v2 bake worker bundle (npm run build:bake)
+dist-bake

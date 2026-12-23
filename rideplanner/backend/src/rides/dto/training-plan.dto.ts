@@ -1,0 +1,69 @@
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  ValidateNested,
+  Matches,
+  Max,
+  Min,
+} from 'class-validator'
+import { Type } from 'class-transformer'
+
+class PlanOverride {
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date: string
+
+  @IsIn(['off', 'recovery', 'endurance', 'tempo', 'intervals'])
+  intensity: string
+}
+
+export class TrainingPlanDto {
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  eventDate?: string
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(90)
+  @ArrayUnique((item: PlanOverride) => item?.date)
+  @ValidateNested({ each: true })
+  @Type(() => PlanOverride)
+  changes?: PlanOverride[]
+
+  @IsIn(['endurance', 'climbing', 'ftp'])
+  goal: 'endurance' | 'climbing' | 'ftp'
+
+  @IsIn([30, 45, 60])
+  minutes: 30 | 45 | 60
+
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  rides: number
+
+  // Monday = 0. Extra days are possible destinations for missed sessions.
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  days: number[]
+
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startsOn: string
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  skipDate?: string
+}

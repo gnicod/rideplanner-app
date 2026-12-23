@@ -1,0 +1,28 @@
+/* Loaded by the entry documents before the JS bundle and session are ready. */
+#root:empty, .app-loading {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  background: #0f1216;
+  color: #d9ff67;
+}
+
+#root:empty::before, .app-loading::before, .loading-ring::before {
+  content: "";
+  display: block;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 3px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: app-spin .8s linear infinite;
+}
+
+@keyframes app-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root:empty::before, .app-loading::before, .loading-ring::before { animation: none; }
+}

@@ -1,0 +1,344 @@
+/* The static race pages (races/render.ts inlines this into each HTML file; it is never
+   served on its own). Plain CSS on purpose, like about/page.css: these pages load no
+   Tailwind, React or MapLibre bundle. The colour, type and shape values are the Course
+   magenta tokens, copied at build time from src/index.css (the band reads the dark theme's
+   values as --b-*). Exception to CLAUDE.md's "no separate CSS" rule: these pages are not
+   part of the React app. Redesign: council 23 (RD1), Camille's 2026-10-03 spec. */
+* { box-sizing: border-box }
+html { -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--color-bg-main); color: var(--color-text-main); font: 400 16px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased }
+a { color: inherit }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0 }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px }
+.muted { color: var(--color-text-muted) }
+.small { font-size: 14px }
+.nw { white-space: nowrap }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+
+.bar { display: flex; align-items: center; justify-content: space-between; height: 64px }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; font: 600 22px/1 var(--font-display) }
+.brand img { flex: none }
+.bar nav { display: flex; align-items: center; gap: 2px }
+.lang { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 8px; font-size: 14px; font-weight: 600; color: var(--color-text-muted); text-decoration: none; border-radius: var(--radius-control) }
+.lang[aria-current="page"] { color: var(--color-text-main); text-decoration: underline; text-underline-offset: 4px }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: var(--radius-control); font-weight: 600; font-size: 16px; text-decoration: none; white-space: nowrap }
+.btn svg { width: 18px; height: 18px; flex: none }
+.btn-primary { background: var(--color-accent); color: var(--color-accent-foreground) }
+.btn-primary:hover { background: var(--color-accent-hover) }
+.btn-card, .btn-l { background: var(--color-bg-card); color: var(--color-text-main); border: 1px solid var(--color-border-strong) }
+.btn-o { border: 1px solid var(--b-border-strong); color: var(--b-text-main) }
+.btn-o:hover { border-color: var(--b-text-main) }
+.btn-sm { min-height: 44px; padding: 0 16px; font-size: 15px; margin-left: 12px }
+
+/* The ink band: the Present mode frame, in both themes */
+.band { background: var(--color-ink); color: var(--b-text-main); padding-bottom: 32px }
+html.dark .band { border-bottom: 1px solid var(--color-border) }
+.band .lang { color: var(--b-text-muted) }
+.band .lang[aria-current="page"] { color: var(--b-text-main) }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; font-size: 14px; color: var(--color-text-muted) }
+.band .crumbs { color: var(--b-text-muted) }
+.crumbs a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-underline-offset: 3px }
+.hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-areas: "hl map" "hp hp"; gap: 28px 48px; align-items: center; padding-top: 8px }
+.hl { grid-area: hl }
+.mapc { grid-area: map }
+.hp { grid-area: hp }
+.hero-cols, .hero-sub { grid-template-columns: 1fr; grid-template-areas: "hl" }
+.date { font-size: 15px; font-weight: 600; color: var(--b-text-muted) }
+.band h1 { font: 700 76px/.92 var(--font-display); margin-top: 10px }
+.hero-cols h1, .hero-sub h1 { font-size: 56px; max-width: 22ch }
+h1 .ft { display: block; font-size: 34px; font-weight: 600; color: var(--b-text-muted); margin-top: 10px; line-height: 1.05 }
+.eye { font-size: 13px; color: var(--b-text-muted); margin: 26px 0 10px; max-width: 60ch }
+.figs { display: flex; flex-wrap: wrap }
+.fig { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0 16px; border-left: 1px solid var(--b-border) }
+.fig:first-child { padding-left: 0; border-left: 0 }
+.fig dd b, .tgf b { font: 600 42px/1 var(--font-display); font-variant-numeric: tabular-nums }
+.fig dd small { font: 600 20px/1 var(--font-display); color: var(--b-text-muted); margin-left: 3px }
+.fig dt { font-size: 13px; color: var(--b-text-muted); margin-top: 6px }
+.ctas { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap }
+
+.mapc { background: var(--b-bg-card); border: 1px solid var(--b-border); border-radius: var(--radius-card); overflow: hidden }
+.map { display: block; width: 100%; height: auto }
+.mp { display: none }
+.mdots { fill: var(--b-border) }
+.mdots, .map pattern circle { fill: var(--b-border) }
+.ch, .cc, .cl { fill: none; stroke-linecap: round; stroke-linejoin: round }
+.ch { stroke: rgb(0 0 0 / .55); stroke-width: 10 }
+.cc { stroke: #fff; stroke-width: 6.5 }
+.cl { stroke: var(--color-course); stroke-width: 3.6 }
+.cp rect { fill: var(--b-mountain); stroke: var(--b-bg-card); stroke-width: 2 }
+.cp text { font: 700 11px var(--font-sans); fill: var(--color-ink); text-anchor: middle }
+.ld { stroke: var(--b-mountain); stroke-width: 1.5 }
+.la { fill: var(--b-mountain) }
+.mk circle { fill: var(--color-ink); stroke: #fff; stroke-width: 2.5 }
+.mk text { font: 700 12px var(--font-sans); fill: #fff; text-anchor: middle }
+.town { font: 600 13px var(--font-sans); fill: var(--b-text-main); paint-order: stroke; stroke: var(--b-bg-card); stroke-width: 4px }
+.scale path { stroke: var(--b-text-muted); stroke-width: 2 }
+.scale text { font: 500 11px var(--font-sans); fill: var(--b-text-muted) }
+
+/* Profiles: the app's style, the line coloured by grade over a neutral fill */
+.g0 { stop-color: var(--color-grade-down); background: var(--color-grade-down) }
+.g1 { stop-color: var(--color-grade-flat); background: var(--color-grade-flat) }
+.g2 { stop-color: var(--color-grade-easy); background: var(--color-grade-easy) }
+.g3 { stop-color: var(--color-grade-moderate); background: var(--color-grade-moderate) }
+.g4 { stop-color: var(--color-grade-hard); background: var(--color-grade-hard) }
+.g5 { stop-color: var(--color-grade-steep); background: var(--color-grade-steep) }
+.band .g0 { stop-color: var(--b-grade-down); background: var(--b-grade-down) }
+.band .g1 { stop-color: var(--b-grade-flat); background: var(--b-grade-flat) }
+.band .g2 { stop-color: var(--b-grade-easy); background: var(--b-grade-easy) }
+.band .g3 { stop-color: var(--b-grade-moderate); background: var(--b-grade-moderate) }
+.band .g4 { stop-color: var(--b-grade-hard); background: var(--b-grade-hard) }
+.band .g5 { stop-color: var(--b-grade-steep); background: var(--b-grade-steep) }
+.af0 { stop-color: var(--color-text-main); stop-opacity: .12 }
+.af1 { stop-color: var(--color-text-main); stop-opacity: 0 }
+.band .af0 { stop-color: var(--b-text-main); stop-opacity: .16 }
+.band .af1 { stop-color: var(--b-text-main) }
+.hp { background: var(--b-bg-card); border: 1px solid var(--b-border); border-radius: var(--radius-card); padding: 14px 16px 8px }
+.hph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 13px; color: var(--b-text-muted) }
+.hph h2 { font: 600 18px/1 var(--font-display); color: var(--b-text-main) }
+.lg { display: flex; gap: 10px; align-items: center }
+.lg i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 4px; vertical-align: middle }
+.pf { position: relative }
+.pp { display: grid; grid-template-columns: 48px minmax(0, 1fr) }
+.yl { position: relative }
+.yl span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap }
+.band .yl span, .band .xax { color: var(--b-text-muted) }
+.ps { position: relative }
+.ps svg { display: block; width: 100%; height: 200px }
+.gr { stroke: var(--color-border); stroke-width: 1; vector-effect: non-scaling-stroke }
+.band .gr { stroke: var(--b-border) }
+.fz { fill: rgb(236 239 243 / .06) }
+.cas { fill: none; stroke: var(--color-grade-casing); stroke-width: 5; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.band .cas { stroke: rgb(0 0 0 / .6) }
+.gl { fill: none; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.labs { position: absolute; inset: 0; pointer-events: none }
+.clb { position: absolute; transform: translate(-50%, calc(-100% - 6px)); display: flex; flex-direction: column; align-items: center; gap: 2px }
+.clb i, .fl i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--b-mountain); color: var(--color-ink); font-size: 11px; font-weight: 700 }
+.clb i { order: 2 }
+.clb em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--b-text-main); white-space: nowrap; order: 1 }
+.fzl { position: absolute; top: 2px; white-space: nowrap; margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--b-text-muted) }
+.xax { position: relative; height: 22px; margin-left: 48px; font-size: 11px; color: var(--color-text-muted); font-variant-numeric: tabular-nums }
+.xax span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap }
+.xax .xe { transform: translateX(-100%) }
+.xax .xs { transform: none }
+
+/* The light page */
+.page { padding-block: 56px 0 }
+.sp .page { padding-top: 32px }
+.page > section + section { margin-top: 64px }
+.note { font-size: 14px; color: var(--color-text-muted); margin-top: 6px; max-width: 70ch }
+.page > .note { margin: 0 0 32px; padding: 10px 14px; border-left: 3px solid var(--color-border-strong); background: var(--color-bg-card); border-radius: var(--radius-control) }
+.sh { margin-bottom: 16px }
+.page h2 { font: 600 38px/1 var(--font-display) }
+.climbs, .cols, .sides, .cards, .sts, .sf ul, .sidesn { list-style: none; padding: 0 }
+.climbs { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); overflow: hidden }
+.climbs li { display: grid; grid-template-columns: 28px minmax(0, 1fr) 92px 140px 130px 112px; gap: 14px; align-items: center; min-height: 56px; padding: 0 18px; border-top: 1px solid var(--color-border); font-variant-numeric: tabular-nums }
+.climbs li:first-child { border-top: 0 }
+.climbs .n { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--color-mountain); color: var(--color-paper); font-size: 12px; font-weight: 700 }
+html.dark .climbs .n { color: var(--color-ink) }
+.climbs .nm { font-weight: 600; min-width: 0 }
+.sec { font-weight: 500; color: var(--color-text-muted); font-size: 14px }
+.climbs .km { font-weight: 600 }
+.climbs .tg, .climbs .el { color: var(--color-text-muted); font-size: 14px }
+.chip { justify-self: end; font-size: 12px; font-weight: 600; padding: 3px 8px; border: 1px solid var(--color-text-main); border-radius: 999px; white-space: nowrap }
+.sidesn { margin-top: 12px; font-size: 14px; color: var(--color-text-muted) }
+
+.fcard { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: 20px 22px 10px }
+.fhead { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 8px }
+.ffig { display: flex; gap: 28px; flex-wrap: wrap }
+.ffig > div { display: flex; flex-direction: column }
+.ffig b { font: 600 30px/1 var(--font-display); font-variant-numeric: tabular-nums }
+.ffig .tgf b { font-size: 30px }
+.ffig .tgf small { font: 600 16px/1 var(--font-display); color: var(--color-text-muted) }
+.ffig > div > small { font-size: 12px; color: var(--color-text-muted); margin-top: 4px }
+.fp .ps svg { height: 220px }
+.sb { stroke: var(--color-border-strong); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke }
+.fl { position: absolute; transform: translate(-50%, calc(-100% - 8px)); white-space: nowrap; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 5px }
+.fl.fr { transform: translate(calc(-100% + 10px), calc(-100% - 8px)) }
+.fl.fr i { order: 3 }
+.fl i { background: var(--color-mountain); color: var(--color-paper) }
+html.dark .fl i { color: var(--color-ink) }
+.fl em { font-style: normal }
+.fl small { font-weight: 500; color: var(--color-text-muted) }
+.kw { display: flex; flex-direction: column; margin: 6px 0 0 48px }
+.kw .xax { order: 2; margin-left: 0 }
+.kms { display: grid; grid-template-columns: 1fr 1fr; gap: 2px }
+.kr { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px }
+.kl { display: none }
+.kms span { height: 28px; display: flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--color-ink); border-radius: 3px }
+.kms .g5 { color: var(--color-paper) }
+
+/* On the road in the final 20 km: neutral tiles only, no status colour, order = km */
+.road { margin-top: 32px }
+.road h3 { font: 600 28px/1 var(--font-display) }
+.road .note { margin: 6px 0 14px }
+.sts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+.st { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: 6px 16px 10px }
+.st:has(.sth:hover) { border-color: var(--color-accent) }
+.sth { display: flex; gap: 14px; align-items: center; min-height: 64px; text-decoration: none }
+.stk { display: flex; flex-direction: column; align-items: flex-start; min-width: 72px; font-size: 11px; color: var(--color-text-muted); line-height: 1.2 }
+.stk b { font: 600 30px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--color-text-main) }
+.stt { flex: 1; min-width: 0; display: flex; flex-direction: column }
+.h4 { font-size: 16px; font-weight: 600; line-height: 1.25 }
+.stm { font-size: 13px; color: var(--color-text-muted); font-variant-numeric: tabular-nums }
+.chv { width: 18px; height: 18px; color: var(--color-text-muted); flex: none }
+.sf { border-top: 1px solid var(--color-border); padding-top: 8px; margin-top: 2px }
+.sf ul { display: grid; gap: 6px }
+.sf li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4 }
+.sf li > span:last-child { padding-top: 3px }
+.sf b { font-weight: 600 }
+.mr { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--color-text-muted); text-underline-offset: 3px }
+.rfoot { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-top: 16px; flex-wrap: wrap }
+.rfoot p { font-size: 13px; color: var(--color-text-muted); max-width: 70ch }
+.more { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 600; font-size: 15px; color: var(--color-accent); text-underline-offset: 3px }
+.more svg { width: 16px; height: 16px }
+
+.endb { margin-top: 64px; background: var(--color-ink); color: var(--b-text-main); border-radius: var(--radius-card); padding: 28px 32px; display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap }
+html.dark .endb { border: 1px solid var(--color-border) }
+.endl { font: 600 34px/1 var(--font-display) }
+.endh { color: var(--b-text-muted); font-size: 14px; margin-top: 6px }
+.endc { display: flex; gap: 12px; flex-wrap: wrap }
+.about { margin-top: 40px; padding: 24px 0 56px; border-top: 1px solid var(--color-border); display: grid; gap: 8px; font-size: 13px; color: var(--color-text-muted); max-width: 80ch }
+.srclink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--color-text-main); text-underline-offset: 3px }
+
+/* Tour cols page: one card per col with listed sides */
+.cols { display: grid; gap: 12px }
+.colc { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: 18px 20px }
+.colh { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px }
+.cols h2 { font: 600 26px/1.1 var(--font-display) }
+.chips { display: flex; gap: 6px; flex-wrap: wrap }
+.cols p { font-size: 15px }
+/* Neutral: magenta is only the course line (Camille) */
+.sidest { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 15px; font-variant-numeric: tabular-nums }
+.sidest th { text-align: left; font-size: 12px; font-weight: 600; color: var(--color-text-muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--color-border) }
+.sidest td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--color-border) }
+.sidest td:first-child { width: 46% }
+.hero-cols .figs { margin-top: 18px }
+.btn-col { min-height: 44px; font-size: 15px; margin-top: 10px }
+.ncur { margin-top: 20px }
+
+/* Hub */
+.page > h1 { font: 700 48px/1 var(--font-display); margin: 8px 0 12px }
+.lead { font-size: 18px; color: var(--color-text-muted); max-width: 60ch; margin-top: 12px }
+.page > section { margin-top: 48px }
+.page > section > h2 { margin-bottom: 16px }
+.cards { display: grid; gap: 12px }
+.card { display: block; min-height: 56px; padding: 12px 18px; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); font-weight: 600; text-decoration: none }
+.card:hover { border-color: var(--color-accent) }
+/* Not "dark": html.dark is the theme class, and this rule shifted every dark page by 8 px */
+.unpub { margin-left: 8px; font-weight: 400; color: var(--color-text-muted) }
+
+/* Road features (RF1, the sub-page list): neutral tiles only, no status colour, every type the same weight */
+.rfs h2 { margin-bottom: 8px }
+.rcov { font-size: 15px; color: var(--color-text-muted); margin-bottom: 8px }
+.rfl { list-style: none; padding: 0 }
+.rfl > li { border-top: 1px solid var(--color-border) }
+.rf { display: flex; gap: 12px; padding: 12px 0; min-height: 64px }
+.rn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; background: var(--color-bg-inverse); color: var(--color-text-inverse); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums }
+.rb { flex: 1; min-width: 0 }
+.rk { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-text-muted) }
+.rf h3 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin: 2px 0 }
+.rg { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--radius-control); background: var(--color-bg-sunken); color: var(--color-text-main) }
+.rg svg { width: 16px; height: 16px }
+.rx { font-size: 15px; overflow-wrap: anywhere }
+.rs, .ra { font-size: 13px; color: var(--color-text-muted); overflow-wrap: anywhere }
+.rs a { text-underline-offset: 3px }
+.ra { display: flex; flex-wrap: wrap; gap: 0 16px }
+.ra a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-underline-offset: 3px }
+.rnote { padding: 10px 0; font-size: 14px; color: var(--color-text-muted) }
+.blk { padding: 14px 0 6px }
+.blk h3 { font: 600 22px/1.1 var(--font-display) }
+.bf { font-size: 15px; font-variant-numeric: tabular-nums }
+.rfl > .div { padding: 6px 0; font-size: 13px; font-weight: 600; color: var(--color-text-muted); border-top: 2px solid var(--color-border-strong) }
+.ph { display: none; flex: none; flex-direction: column; gap: 2px; width: 160px; font-size: 12px; color: var(--color-text-muted) }
+.rph .ph { display: flex }
+.ph.none { align-items: center; justify-content: center; text-align: center; min-height: 96px; padding: 8px; background: var(--color-bg-sunken); border-radius: var(--radius-control) }
+.pl2 { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--color-text-main); font-weight: 600 }
+.hd { flex: none; width: 32px; height: 32px }
+.hd circle { fill: var(--color-ink) }
+.ha { fill: #fff }
+.ht { stroke: var(--color-course); stroke-width: 3; stroke-linecap: round }
+.ph b { color: var(--color-text-main) }
+.rnid { margin-top: 12px }
+.small + .small { margin-top: 8px }
+
+footer { border-top: 1px solid var(--color-border); padding: 48px 0 32px; font-size: 15px }
+.fcols { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px }
+.fcols p { margin-top: 12px; max-width: 40ch }
+footer ul { list-style: none; padding: 0 }
+footer li a { display: inline-flex; min-height: 44px; align-items: center; text-decoration: none }
+footer li a:hover, footer li a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px }
+.credits { margin-top: 24px; font-size: 12px; color: var(--color-text-muted) }
+
+@media (max-width: 1023px) {
+  .hero { grid-template-columns: 1fr; grid-template-areas: "hl" "hp" "map" }
+  .climbs li { grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-areas: "n nm chip" "n meta meta"; row-gap: 2px; padding: 10px 14px; min-height: 64px }
+  .climbs .n { grid-area: n; align-self: start; margin-top: 2px }
+  .climbs .nm { grid-area: nm }
+  .climbs .chip { grid-area: chip }
+  .climbs .km, .climbs .tg, .climbs .el { grid-area: meta; font-size: 14px }
+  .climbs .tg { margin-left: 76px }
+  .climbs .el { justify-self: end }
+  .climbs li > span:empty { display: none }
+}
+
+@media (max-width: 767px) {
+  .wrap { padding: 0 20px }
+  .bar { height: 56px }
+  .bar .btn-sm { display: none }
+  .hero { gap: 16px; padding-top: 0 }
+  .band { padding-bottom: 20px }
+  .band h1 { font-size: 46px }
+  .hero-cols h1, .hero-sub h1 { font-size: 36px }
+  h1 .ft { font-size: 24px; margin-top: 6px }
+  .eye { margin-top: 16px }
+  .figs { display: grid; grid-template-columns: 1fr 1fr; row-gap: 14px }
+  .fig { padding: 0 0 0 14px }
+  .fig:nth-child(odd) { padding-left: 0; border-left: 0 }
+  .fig dd b { font-size: 36px }
+  .ctas { margin-top: 18px }
+  .ctas .btn { flex: 1 1 100% }
+  .md { display: none }
+  .mp { display: block }
+  .hp { padding: 10px 10px 4px }
+  .pp { grid-template-columns: 36px minmax(0, 1fr) }
+  .yl span { font-size: 10px; right: 4px }
+  .xax, .kw { margin-left: 36px }
+  .hpf .ps svg { height: 140px }
+  .lg, .fzl, .clb em { display: none }
+  .clb i { width: 18px; height: 18px; font-size: 10px }
+  .clb[style*="--pt"] { top: var(--pt) !important }
+  .clb.r1 { margin-top: -21px }
+  .clb.r2 { margin-top: -42px }
+  .xax .xn { display: none }
+  .page { padding-top: 40px }
+  .page h2 { font-size: 30px }
+  .climbs .tg { margin-left: 70px }
+  .fcard { padding: 16px 12px 8px }
+  .ffig { gap: 18px }
+  .fhead .btn { width: 100% }
+  .fp .ps svg { height: 170px }
+  .fl { font-size: 12px }
+  .fl em { display: none }
+  .kw .xax { order: 0; margin-bottom: 4px }
+  .kms { grid-template-columns: 1fr; row-gap: 3px }
+  .kr { grid-template-columns: 40px repeat(10, minmax(0, 1fr)) }
+  .kl { display: flex; align-items: center; font-size: 11px; font-weight: 600; color: var(--color-text-muted); font-variant-numeric: tabular-nums }
+  .kms span { height: 26px; font-size: 12px }
+  .kw { margin-left: 0 }
+  .sts { grid-template-columns: 1fr }
+  .endb { position: sticky; bottom: 0; margin: 40px -20px 0; border-radius: 0; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 -8px 24px -12px rgb(0 0 0 / .4) }
+  .endb > div:first-child, .endb .btn-o { display: none }
+  .endc { width: 100% }
+  .endb .btn-primary { width: 100%; min-height: 52px }
+  .cols h2 { font-size: 22px }
+  .btn-col { width: 100% }
+  .fcols { grid-template-columns: 1fr }
+  .rf { flex-wrap: wrap }
+  .ph { width: calc(100% - 40px); margin-left: 40px }
+}
+
+/* 360 px: "à 5,5 km de l'arrivée" stays on one line with a 16 px unit (Camille's RD1 check) */
+@media (max-width: 400px) {
+  .fig:last-child dd small { font-size: 16px }
+}

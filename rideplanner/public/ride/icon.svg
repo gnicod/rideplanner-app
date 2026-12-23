@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>RidePlanner</title>
+  <rect width="64" height="64" rx="15" fill="#d9ff67"/>
+  <path fill="#122d29" d="M9 51 20 13h20c10 0 15 6 12 15-2 7-8 11-17 11H23l-3.5 12zm16.5-20h11c3 0 5-1.6 6-5 .7-3-1-5-4-5h-10z"/>
+  <path fill="#ff3888" d="M27 34h12l11 17H37z"/>
+  <circle cx="45" cy="48" r="7.5" fill="#ff3888"/>
+  <circle cx="45" cy="48" r="3" fill="#d9ff67"/>
+</svg>

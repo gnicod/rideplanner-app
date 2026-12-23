@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RidePlanner | Plan cycling routes and ride indoors</title>
+  <meta name="description" content="Plan cycling routes, ride them indoors, train with Coach and race an AI peloton. Explore 34 virtual worlds and control your ride from your phone.">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="icon" href="/landing/rideplanner.svg">
+  <link rel="canonical" href="https://rideplanner.app/">
+  <script type="module" src="/worlds/analytics.js"></script>
+  <script type="module" src="/about/start/copy.js"></script>
+  <style>
+    * { box-sizing: border-box }
+    :root { --ink: #062b35; --pink: #cf0966; --paper: #faf9f5; --muted: #45616a }
+    body { margin: 0; font: 17px/1.55 Arial, sans-serif; background: var(--paper); color: var(--ink) }
+    a { color: inherit; text-decoration: none }
+    :focus-visible { outline: 3px solid #148bc5; outline-offset: 5px }
+    .wrap { width: min(86%, 1340px); margin: auto }
+    header, footer, nav, .brand, .actions, .button, h2 { display: flex; align-items: center }
+    header, footer { justify-content: space-between; min-height: 78px }
+    .brand { gap: 10px; font-size: 26px; font-weight: 900; letter-spacing: -1.5px }
+    nav { gap: clamp(20px,3vw,54px); font-size: 15px; font-weight: bold }
+    nav a:hover, footer a:hover { color: var(--pink) }
+    .hero { display: grid; min-height: max(540px,46vw); color: white; background: linear-gradient(90deg,#00252f88 25%,transparent 58%), url(/landing/alpine.webp) center / cover #032832 }
+    .hero .wrap { padding-block: 55px }
+    h1,h2,p { margin: 0 }
+    h1 { font-size: clamp(52px,5.25vw,100px); line-height: 1.01; letter-spacing: -.065em; font-weight: 800 }
+    .hero p { margin: 26px 0 32px; font-size: clamp(18px,1.43vw,25px); max-width: 24em; line-height: 1.45; color: #edf6f6 }
+    .actions { gap: 13px }
+    .button { justify-content: center; gap: 10px; font-size: 16px; font-weight: bold; border-radius: 12px; background: var(--paper); color: var(--ink); padding: 16px 24px }
+    .button:first-child { color: white; background: var(--pink) }
+    .button:hover { background: #d7edeb }
+    .button:first-child:hover { background: #ac0353 }
+    svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round }
+    .products, .gallery { display: grid; grid-template-columns: repeat(2,1fr); gap: 5vw }
+    .products, .worlds, .questions { padding-block: clamp(50px,5vw,90px) }
+    h2 { gap: 14px; font-size: clamp(32px,3vw,52px); line-height: 1.12; letter-spacing: -.055em }
+    h2 svg { width: 1em; height: 1em; color: var(--pink) }
+    article p, details p, .worlds p { color: var(--muted); margin: 16px 0 22px; max-width: 56ch }
+    article a { display: block; font-weight: bold; color: var(--pink) }
+    article a:hover { text-decoration: underline }
+    .preview { display: block; width: 100%; aspect-ratio: 1.65; object-fit: cover; border-radius: 16px; margin-bottom: 18px }
+    .worlds { background: var(--ink); color: white }
+    .worlds p { color: #d5e5e6 }
+    .gallery { grid-template-columns: repeat(3,1fr); gap: 22px; margin-top: 32px }
+    .worlds .explore { width: fit-content; margin: 32px auto 0; max-width: none }
+    .gallery a { position: relative; overflow: hidden; border-radius: 16px }
+    .gallery img { display: block; width: 100%; aspect-ratio: 1.45; object-fit: cover }
+    .gallery span { position: absolute; inset: auto 0 0; background: linear-gradient(transparent,#001f29eb); padding: 54px 22px 16px; font-size: clamp(17px, 1.65vw, 23px); font-weight: bold }
+    .gallery span::after { content: '↗'; float: right }
+    @media (prefers-reduced-motion:no-preference) {
+      .gallery img { transition: transform .3s }
+      .gallery a:hover img { transform: scale(1.05) }
+    }
+    .questions { max-width: 830px }
+    .questions h2 { margin-bottom: 32px }
+    details,footer { border-top: 1px solid #ccdad8 }
+    summary { cursor: pointer; font-size: 19px; font-weight: bold; padding-block: 20px; list-style: none }
+    summary::-webkit-details-marker { display:none }
+    summary::after { content: '+'; float: right; color: var(--pink) }
+    details[open] summary::after { content: '−' }
+    details p { margin-top: 0; max-width: 70ch }
+    #transfer { padding: 18px 0; font-size: 15px }
+    #transfer summary { padding: 0 }
+    #transfer button { cursor: pointer; border: 0; background: var(--pink); color: white; font: inherit; font-weight: bold; padding: 10px 18px; border-radius: 10px }
+    #transfer button:disabled { opacity: .6 }
+    #transfer a, footer a { text-decoration: underline }
+    #transfer output { display: block; margin-top: 12px }
+    footer { flex-wrap: wrap; gap: 12px; font-size: 15px }
+    article { scroll-margin-top: 28px }
+    .feature { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 6%; padding-block: clamp(60px,7vw,118px); scroll-margin-top: 12px }
+    .feature p { color: var(--muted); margin: 20px 0; max-width: 46ch }
+    .feature .label { display: block; color: var(--pink); font-weight: bold; margin-bottom: 12px; font-size: 19px }
+    .feature h2 { font-size: clamp(35px,3.8vw,60px); line-height: 1.03 }
+    .feature .button { display: inline-flex; background: var(--pink); color: white; margin-top: 6px }
+    .feature .button:hover { background: #ad0655 }
+    .feature img { height: auto }
+    .screens { position: relative; margin: 0; padding-block: 4% }
+    .display { display: block; width: 92%; border: clamp(4px,.6vw,10px) solid #101619; border-radius: 3% / 5%; box-shadow: 0 16px 30px #062b3524 }
+    .phone { position: absolute; width: 25%; right: 0; bottom: 0; border: clamp(3px,.35vw,6px) solid #11181b; border-radius: 14% / 7%; box-shadow: 0 8px 24px #062b3540 }
+    .peloton { background: var(--ink); color: white }
+    .peloton .feature { grid-template-columns: 3fr 2fr }
+    .peloton img { grid-column: 1; grid-row: 1; width: 100%; border-radius: 16px }
+    .peloton p { color: #d5e5e6 }
+    .peloton .label { color: #ff91bf }
+    .peloton .button { background: var(--paper); color: var(--ink) }
+    .peloton .button:hover { background: #d7edeb }
+    .laptop { padding-bottom: 7% }
+    .laptop .display { width: 89%; margin-left: 3%; border-bottom-left-radius: 0; border-bottom-right-radius: 0 }
+    .laptop::before { content: ''; position: absolute; bottom: 7%; width: 94%; height: 3%; background: linear-gradient(#e1e4e6,#9aa6ab); border-radius: 2px 2px 24px 24px }
+    .laptop .phone { width: 28% }
+    @media(max-width:1050px) {
+      .wrap { width: 90% }
+      .hero { background-image: linear-gradient(90deg,#00252fcc 25%,#00252f88 51%,transparent 73%), url(/landing/alpine.webp); background-position: 64% center }
+      .hero p { max-width: 21em }
+      .button { padding: 15px }
+    }
+    @media(max-width:800px) {
+      header { min-height: 64px }
+      .brand { font-size: 22px; gap: 7px }
+      .brand img { width: 32px; height: 32px }
+      header { flex-direction: column; padding: 14px 0 4px; gap: 4px }
+      nav { width: 100%; justify-content: space-between; gap: 4px; font-size: clamp(13px,3.6vw,16px) }
+      nav a { padding-block: 12px }
+      nav a:last-child { display: none }
+      .feature, .peloton .feature { grid-template-columns: 1fr; gap: 30px; padding-block: 46px }
+      .feature .button { max-width: none; padding: 13px 20px; font-size: 16px }
+      .peloton img { grid-row: auto }
+      .feature p { margin: 14px 0 }
+      .feature .label { margin-bottom: 8px; font-size: 17px }
+      .hero { display: block; min-height: 0; background: linear-gradient(#032832 0%,transparent 30%) bottom / 100% 88vw no-repeat, url(/landing/alpine.webp) 83% bottom / auto 88vw no-repeat #032832 }
+      .hero .wrap { padding: 42px 0 73vw }
+      h1 { font-size: min(10.9vw,66px) }
+      .hero p { margin: 18px 0 24px; font-size: 17px; max-width: 27em }
+      .actions { gap: 9px }
+      .button { font-size: clamp(13px,3.8vw,16px); padding: 14px 9px; gap: 6px; flex: 1; max-width: 200px }
+      .button svg { width: 19px }
+      .products,.gallery { grid-template-columns: 1fr; gap: 42px }
+      .gallery { gap: 18px }
+      .gallery img { aspect-ratio: 1.8 }
+      summary { font-size: 17px }
+    }
+  </style>
+</head>
+<body>
+  <svg style="display:none" aria-hidden="true">
+    <symbol id="map" viewBox="0 0 24 24"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/></symbol>
+    <symbol id="bike" viewBox="0 0 24 24"><circle cx="5" cy="17" r="4"/><circle cx="19" cy="17" r="4"/><path d="M5 17l5-9 5 3 4 6M10 8l4-4 3 4h4M10 8l-1 4 4 2v5"/><circle cx="18" cy="3" r="1.6"/></symbol>
+  </svg>
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="/landing/rideplanner.svg" width="38" height="38" alt="">RidePlanner</a>
+    <nav aria-label="Explore RidePlanner">
+      <a href="#plan">Plan</a><a href="#ride">Ride</a><a href="/worlds">Worlds</a><a href="#coach">Coach</a><a href="#race">Race</a><a href="#companion">Companion</a><a href="#faq">FAQ</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <h1>One platform.<br>Two ways to ride.</h1>
+        <p>Map your next cycling route, then ride it in 3D on your smart trainer before you head out.</p>
+        <div class="actions">
+          <a class="button" href="https://plan.rideplanner.app/"><svg aria-hidden="true"><use href="#map"/></svg>Plan a route</a>
+          <a class="button" href="https://ride.rideplanner.app/"><svg aria-hidden="true"><use href="#bike"/></svg>Ride indoors</a>
+        </div>
+      </div>
+    </section>
+    <details class="wrap" id="transfer">
+      <summary>Already use RidePlanner on this device?</summary>
+      <p>Copy your route draft and team pack to Plan, and your ride history, races, photos and discoveries to Ride. This includes all riders on this browser. Only continue on your own device.</p>
+      <p>Close other RidePlanner tabs first. The originals stay here, existing entries are skipped and future changes stay separate. Sign in again to see your account routes.</p>
+      <button type="button" hidden>Copy my data on this device</button>
+      <output role="status"></output>
+      <p>Prefer to keep using your original data? Open the <a href="/planner/">original planner</a> or <a href="/ride/">original Ride app</a>.</p>
+    </details>
+    <div class="products wrap">
+      <article id="plan">
+        <h2><svg aria-hidden="true"><use href="#map"/></svg>Plan your route</h2>
+        <p>Plot a route on the map, check the road surfaces and see where the steepest climbs start. Export it to your bike computer.</p>
+        <a href="https://plan.rideplanner.app/"><img class="preview" src="/about/hero-desktop.webp" alt="A planned mountain route with elevation profile and waypoints">Open the planner ↗</a>
+      </article>
+      <article id="ride">
+        <h2><svg aria-hidden="true"><use href="#bike"/></svg>Ride your route indoors</h2>
+        <p>Import a GPX file or open a saved route. See the road in 3D and feel each climb on your smart trainer before you ride it outside.</p>
+        <a href="https://ride.rideplanner.app/"><img class="preview" src="/ride/thumbs/world-alps.webp" alt="A cyclist approaching an alpine pass in Ride">Open Ride ↗</a>
+      </article>
+    </div>
+    <section class="worlds" id="worlds">
+      <div class="wrap">
+        <h2>Where will you ride today?</h2>
+        <p>Pick a world for a free ride, or browse all 306 routes to find your next climb.</p>
+        <div class="gallery">
+          <a href="https://ride.rideplanner.app/ride/#/route/world-norway-free"><img loading="lazy" src="/ride/thumbs/world-norway.webp" alt=""><span>Norway</span></a>
+          <a href="https://ride.rideplanner.app/ride/#/route/world-japan-free"><img loading="lazy" src="/ride/thumbs/world-japan.webp" alt=""><span>Japan</span></a>
+          <a href="https://ride.rideplanner.app/ride/#/route/world-utah-free"><img loading="lazy" src="/ride/thumbs/world-utah.webp" alt=""><span>Utah</span></a>
+          <a href="https://ride.rideplanner.app/ride/#/route/world-egypt-free"><img loading="lazy" src="/ride/thumbs/world-egypt.webp" alt=""><span>Egypt</span></a>
+          <a href="https://ride.rideplanner.app/ride/#/route/world-patagonia-free"><img loading="lazy" src="/ride/thumbs/world-patagonia.webp" alt=""><span>Patagonia</span></a>
+          <a href="https://ride.rideplanner.app/ride/#/route/world-outback-free"><img loading="lazy" src="/ride/thumbs/world-outback.webp" alt=""><span>Australian Outback</span></a>
+        </div>
+        <a class="button explore" href="/worlds">Explore all 34 worlds →</a>
+      </div>
+    </section>
+    <section class="feature wrap" id="coach" aria-labelledby="coach-title">
+      <div>
+        <span class="label">Coach</span>
+        <h2 id="coach-title">Know what to ride today.</h2>
+        <p>Pick a goal, your riding days and how much time you have. Coach builds your week and moves a missed session to the next available day.</p>
+        <p>Connect Intervals.icu so Coach can use your recent rides and wellness data to suggest when to push, take it easy or rest.</p>
+        <p>See why Coach picked today’s workout, then follow a pacer or let your smart trainer set the effort.</p>
+        <a class="button" href="https://ride.rideplanner.app/ride/#/coach">Meet your Coach ↗</a>
+      </div>
+      <figure class="screens">
+        <img class="display" loading="lazy" src="/landing/coach.webp" width="1440" height="900" alt="Coach calendar with an endurance workout and cadence intervals">
+        <img class="phone" loading="lazy" src="/landing/workout.webp" width="390" height="844" alt="Following a pacer at 200 watts in a virtual workout">
+      </figure>
+    </section>
+    <section class="peloton" id="race" aria-labelledby="race-title">
+      <div class="feature wrap">
+        <div>
+          <span class="label">Race</span>
+          <h2 id="race-title">Race on your terms.</h2>
+          <p>Choose your field and difficulty, then line up against AI riders on a virtual course or a saved route. Sit in the draft, chase a breakaway or save your legs for the sprint.</p>
+          <p>Go for a one-day win or defend a jersey across a stage race. Start whenever you’re ready.</p>
+          <a class="button" href="https://ride.rideplanner.app/ride/#/races">Explore racing ↗</a>
+        </div>
+        <img loading="lazy" src="/landing/race.webp" width="1280" height="760" alt="Racing in a 20-rider peloton on the Costa Brava, with position and drafting effort shown">
+      </div>
+    </section>
+    <section class="feature wrap" id="companion" aria-labelledby="companion-title">
+      <div>
+        <span class="label">Companion</span>
+        <h2 id="companion-title">Your phone is your remote.</h2>
+        <p>Mount your phone on the bars to shift gears, choose turns and look behind you. Follow the map, check your race position or adjust your workout while the road stays on the big screen.</p>
+        <p>Sign in with the same account on both devices. Start a ride on your computer, then open Companion on your phone.</p>
+        <a class="button" href="https://ride.rideplanner.app/companion/">Open Companion ↗</a>
+      </div>
+      <figure class="screens laptop">
+        <img class="display" loading="lazy" src="/landing/fjord.webp" width="1280" height="760" alt="A free ride alongside a Norwegian fjord on the computer">
+        <img class="phone" loading="lazy" src="/landing/companion.webp" width="780" height="1688" alt="Companion remote with sample power, cadence, heart rate and gear controls">
+      </figure>
+    </section>
+    <section class="questions wrap" id="faq">
+      <h2>Frequently asked questions</h2>
+      <details><summary>Can I use a route I already have?</summary><p>Yes. Import a GPX file in the planner to review the course, inspect the climbs and make changes before you ride.</p></details>
+      <details><summary>Do I need a smart trainer?</summary><p>You can plan outdoor rides without a trainer. To explore indoors, try practice mode or connect a compatible smart trainer for resistance that follows the road.</p></details>
+      <details><summary>How do I pair Companion?</summary><p>Sign in on both devices with the same account. If the ride doesn’t appear automatically, open Companion in the ride controls on your computer and scan the QR code with your phone. Confirm that the numbers match before allowing the connection.</p></details>
+      <details><summary>Can I take my route outdoors?</summary><p>Export the route as a GPX or FIT file, then load it onto your compatible bike computer.</p></details>
+    </section>
+  </main>
+  <footer class="wrap"><strong>RidePlanner</strong><a href="#faq">FAQ</a><a href="/about/start/#transfer">Copy device data</a><a href="#top">Back to top ↑</a></footer>
+</body>
+</html>

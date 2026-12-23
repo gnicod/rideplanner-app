@@ -1,0 +1,22 @@
+{
+  "name": "RidePlanner Ride",
+  "short_name": "RP Ride",
+  "description": "Ride your planned routes indoors in a 3D world, and race them",
+  "id": "/ride/",
+  "scope": "/ride/",
+  "start_url": "/ride/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "theme_color": "#0f1216",
+  "background_color": "#0f1216",
+  "icons": [
+    { "src": "/ride/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/ride/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/ride/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Garage", "url": "/ride/#/garage" },
+    { "name": "Real routes", "url": "/ride/#/routes" },
+    { "name": "Races", "url": "/ride/#/races" }
+  ]
+}

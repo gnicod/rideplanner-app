@@ -1,0 +1,11 @@
+{
+  "attributes": {
+    "type": true,
+    "id": true
+  },
+  "linear_tags": true,
+  "area_tags": false,
+  "include_tags": [
+    "highway"
+  ]
+}

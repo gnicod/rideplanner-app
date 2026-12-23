@@ -1,0 +1,6 @@
+export { type ClimbMark, type SignKit, type SignPoint, bornesFor, climbCategory, climbMarks, colSignLines, hairpinLines, signKit, signPoints } from './src/shared/climb-signs'
+export { MOTION, waterTimeScale } from '@terrae/engine/simulation'
+export { DEFAULT_POWER_W, DEFAULT_SPEED_RIDER, MAX_POWER_W, MIN_POWER_W, type SpeedRider, nextSpeed, steadyPower, steadySpeed } from './src/shared/ride-speed'
+export { RIDER_PAINT, RIM_DEPTH_MM, ROAD_FRAMES, TT_SLOTS, RIDER_SLOTS, type RiderEquipment, type RiderPiece, type RiderSlot, type RiderTone } from './src/shared/rider-equipment'
+export { PedalStroke, previewDistance, surfaceMotion } from './src/shared/rider-motion'
+export { ONCOMING_LANE_M, SAME_LANE_M } from './src/shared/ambient-riders'

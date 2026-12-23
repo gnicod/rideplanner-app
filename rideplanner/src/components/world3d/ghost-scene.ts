@@ -1,0 +1,496 @@
+// Ghost riders on our road (Camille's step2-ux.md §4, the gouache-alps mock): Previous ride is a
+// silver, translucent rider with a magenta rim; Estimated you is a dotted teal outline. One mesh
+// and one draw call per ghost: the light rider body (life-scene.ts) and four leg bones posed on
+// the CPU (uBones), lit and rimmed in one small shader. No shadow, no collision, no ink outline.
+// Placement, smoothing, the draw window and the edge markers are in lib/world3d/ghost-riders.ts.
+
+import * as THREE from 'three'
+import type { GhostKind, GhostPosition } from '../../lib/world3d/ghost-riders'
+import { easeGhost, ghostInWindow, ghostMarker, ghostPose, MARKER_BAND, RACER_DRAW_M, racerPose, type GhostMarker, type RacerPosition } from '../../lib/world3d/ghost-riders'
+import { tangentAt, type Track } from '@terrae/engine/routes'
+import { COURSE_MAGENTA, FX, riderSheen, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
+import { lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
+import { PedalStroke } from '../../../packages/terrae-cycling/riding'
+import { RiderMotion, makeRider, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
+
+const VERT = `
+attribute float aBone;
+attribute vec3 color;
+uniform mat4 uBones[4];
+varying vec3 vN;
+varying vec3 vWN;
+varying vec3 vV;
+varying float vLuma;
+#include <fog_pars_vertex>
+void main(){
+  mat4 b = mat4(1.0);
+  if (aBone > 0.5) b = uBones[int(aBone + 0.5) - 1];
+  vec3 transformed = (b * vec4(position, 1.0)).xyz;
+  vec3 ln = normalize(mat3(b) * normal);
+  vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+  vN = normalize(normalMatrix * ln);
+  vWN = normalize(mat3(modelMatrix) * ln);
+  vV = -mvPosition.xyz;
+  vLuma = dot(color, vec3(0.299, 0.587, 0.114));
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`
+
+const FRAG = `
+uniform vec3 uBody;
+uniform vec3 uRim;
+uniform float uBodyAlpha;
+uniform float uDotted;
+uniform float uDotPx;
+uniform float uFade;
+uniform vec3 sunDir;
+varying vec3 vN;
+varying vec3 vWN;
+varying vec3 vV;
+varying float vLuma;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN);
+  float rim = 1.0 - abs(dot(n, normalize(vV)));
+  float edge = smoothstep(0.35, 0.8, rim);
+  float lit = 0.62 + 0.38 * max(0.0, dot(normalize(vWN), sunDir));
+  vec3 col = uBody * mix(0.55, 1.0, vLuma) * lit;
+  float a = uBodyAlpha;
+  if (uDotted > 0.5) {
+    // A dotted outline: round dots on a screen grid, only in the silhouette band
+    vec2 c = mod(gl_FragCoord.xy, uDotPx * 2.0) - uDotPx;
+    float dots = 1.0 - smoothstep(uDotPx * 0.55, uDotPx * 0.8, length(c));
+    float band = smoothstep(0.22, 0.5, rim);
+    a = max(a, band * dots * 0.95);
+    col = mix(col, uRim, band);
+  } else {
+    col = mix(col, uRim, edge);
+    a = mix(a, 0.95, edge);
+  }
+  a *= uFade;
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(col, a);
+  #include <fog_fragment>
+  #include <colorspace_fragment>
+}`
+
+const LOOK: Record<GhostKind, { body: string; rim: THREE.Color; alpha: number; dotted: boolean }> = {
+  previous: { body: '#d9dee6', rim: COURSE_MAGENTA, alpha: 0.42, dotted: false },
+  estimated: { body: '#9fe9dc', rim: new THREE.Color('#2dd4bf'), alpha: 0.14, dotted: true },
+}
+
+/** Body (bone 0) + thigh and shin per side (bones 1..4), one geometry */
+function ghostGeometry(): THREE.BufferGeometry {
+  const body = lightRiderGeometry()
+  const parts: Array<{ g: THREE.BufferGeometry; bone: number; colour: string }> = [{ g: body, bone: 0, colour: '' }]
+  for (let k = 0; k < 2; k++) {
+    parts.push({ g: lightThighGeometry(6), bone: 1 + k * 2, colour: '' })
+    parts.push({ g: lightShinGeometry(6), bone: 2 + k * 2, colour: '' })
+  }
+  const pos: number[] = []
+  const nrm: number[] = []
+  const col: number[] = []
+  const bone: number[] = []
+  const c = new THREE.Color()
+  for (const p of parts) {
+    if (!p.g.attributes.normal) p.g.computeVertexNormals()
+    const P = p.g.attributes.position
+    const N = p.g.attributes.normal
+    const C = p.g.attributes.color
+    if (p.colour) c.set(p.colour)
+    for (let i = 0; i < P.count; i++) {
+      pos.push(P.getX(i), P.getY(i), P.getZ(i))
+      nrm.push(N.getX(i), N.getY(i), N.getZ(i))
+      if (C) col.push(C.getX(i), C.getY(i), C.getZ(i))
+      else col.push(c.r, c.g, c.b)
+      bone.push(p.bone)
+    }
+    p.g.dispose()
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute('aBone', new THREE.Float32BufferAttribute(bone, 1))
+  g.computeBoundingSphere()
+  return g
+}
+
+interface Ghost {
+  kind: GhostKind
+  mesh: THREE.Mesh
+  mat: THREE.ShaderMaterial
+  bones: THREE.Matrix4[]
+  shown: number | null
+  speed: number
+  crank: number
+}
+
+export interface GhostScene {
+  setTrack(track: Track): void
+  /** The ghosts' route distances now (null: no ride or no ghosts), once per frame */
+  update(positions: readonly GhostPosition[] | null, usS: number, dt: number, still: boolean): void
+  /** Where each ghost is on screen, or its edge marker (for the HUD, a few times a second) */
+  markers(camera: THREE.Camera, width: number, height: number, usS: number): GhostMarker[]
+  /** The kinds drawn (review and e2e: canvas data-ghosts) */
+  kinds(): string
+  dispose(): void
+}
+
+const V = new THREE.Vector3()
+const Qt = new THREE.Quaternion()
+const S = new THREE.Vector3(1, 1, 1)
+const E = new THREE.Euler()
+const UP = new THREE.Vector3(0, 1, 0)
+const DIR = new THREE.Vector3()
+const CLIP = new THREE.Vector4()
+const { BB, HIP } = RIDER_FRAME
+
+/** A leg bone: a unit cylinder (y from -0.5 to 0.5) stretched from a to b */
+function bone(out: THREE.Matrix4, a: THREE.Vector3, b: THREE.Vector3): void {
+  DIR.subVectors(b, a)
+  const len = DIR.length()
+  out.compose(V.addVectors(a, b).multiplyScalar(0.5), Qt.setFromUnitVectors(UP, DIR.normalize()), S.set(1, len, 1))
+}
+
+export function buildGhosts(scene: THREE.Scene, track: Track, sunDir: THREE.Vector3, pixelRatio: number): GhostScene {
+  const geo = ghostGeometry()
+  const knee = new THREE.Vector3()
+  const foot = new THREE.Vector3()
+  const hip = new THREE.Vector3()
+  const ghosts: Ghost[] = (['previous', 'estimated'] as const).map((kind) => {
+    const look = LOOK[kind]
+    const bones = [0, 1, 2, 3].map(() => new THREE.Matrix4())
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      fog: true,
+      transparent: true,
+      // Previous ride is a body (its own depth keeps its far side hidden); the dotted outline never hides anything
+      depthWrite: kind === 'previous',
+      uniforms: THREE.UniformsUtils.merge([
+        THREE.UniformsLib.fog,
+        {
+          uBones: { value: bones },
+          uBody: { value: new THREE.Color(look.body) },
+          uRim: { value: look.rim.clone() },
+          uBodyAlpha: { value: look.alpha },
+          uDotted: { value: look.dotted ? 1 : 0 },
+          uDotPx: { value: Math.max(2, 2.5 * pixelRatio) },
+          uFade: { value: 1 },
+        },
+      ]),
+    })
+    // Shared after the merge (it clones): the scene's sun and valley haze
+    mat.uniforms.sunDir = { value: sunDir }
+    mat.uniforms.hFog = FX.hFog
+    mat.uniforms.uBones.value = bones
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.visible = false
+    mesh.castShadow = false
+    mesh.receiveShadow = false
+    mesh.frustumCulled = true
+    // Drawn after the opaque world and the ambient riders; the outline after the body
+    mesh.renderOrder = kind === 'previous' ? 2 : 3
+    mesh.userData.kind = `ghost-${kind}`
+    scene.add(mesh)
+    return { kind, mesh, mat, bones, shown: null, speed: 0, crank: kind === 'previous' ? 0 : 1.7 }
+  })
+  let drawn = ''
+
+  const pose = (g: Ghost) => {
+    for (const sd of [-1, 1]) {
+      const a = g.crank + (sd > 0 ? 0 : Math.PI)
+      const z = 0.115 * sd
+      foot.set(BB.x + Math.cos(a) * 0.17, BB.y + Math.sin(a) * 0.17 + 0.03, z)
+      hip.set(HIP.x, HIP.y, 0.095 * sd)
+      const [kx, ky] = ik2(hip.x, hip.y, foot.x, foot.y, 0.52, 0.52, 1)
+      knee.set(kx, ky, (hip.z + z) / 2 + 0.01 * sd)
+      const k = sd > 0 ? 2 : 0
+      bone(g.bones[k], hip, knee)
+      bone(g.bones[k + 1], knee, foot)
+    }
+  }
+
+  return {
+    update(positions, usS, dt, still) {
+      const kinds: string[] = []
+      for (const g of ghosts) {
+        const p = positions?.find((q) => q.kind === g.kind) ?? null
+        if (!p) {
+          g.mesh.visible = false
+          g.shown = null
+          continue
+        }
+        kinds.push(g.kind)
+        const before = g.shown
+        g.shown = easeGhost(g.shown, p.distanceM, dt)
+        // Pedal at a cadence that follows the ghost's own speed (none while it stands)
+        if (before !== null && dt > 0) g.speed += ((g.shown - before) / dt - g.speed) * Math.min(1, dt * 2)
+        if (!still) g.crank -= (Math.max(0, Math.min(1, g.speed / 3)) * 85 / 60) * Math.PI * 2 * dt
+        if (!ghostInWindow(g.shown, usS)) {
+          g.mesh.visible = false
+          continue
+        }
+        const at = ghostPose(track, g.kind, g.shown)
+        E.set(0, at.yaw, at.pitch)
+        g.mesh.position.set(at.x, at.y, at.z)
+        g.mesh.quaternion.setFromEuler(E)
+        // Close behind the camera's rider, a ghost fades rather than filling the screen
+        const near = Math.abs(g.shown - usS)
+        g.mat.uniforms.uFade.value = g.shown < usS ? Math.min(1, 0.35 + near / 12) : 1
+        pose(g)
+        g.mesh.visible = true
+      }
+      drawn = kinds.join(',')
+    },
+    markers(camera, width, height, usS) {
+      const out: GhostMarker[] = []
+      for (const g of ghosts) {
+        if (g.shown === null) continue
+        const at = ghostPose(track, g.kind, g.shown)
+        CLIP.set(at.x, at.y + 1, at.z, 1).applyMatrix4(camera.matrixWorldInverse).applyMatrix4((camera as THREE.PerspectiveCamera).projectionMatrix)
+        const m = ghostMarker(g.kind, g.shown - usS, { x: CLIP.x, y: CLIP.y, w: CLIP.w }, width, height)
+        // Beyond the draw window the rider isn't drawn: the marker shows even when it would project on screen
+        if (m.onScreen && !g.mesh.visible) {
+          m.onScreen = false
+          m.y = Math.max(height * MARKER_BAND.top, Math.min(height * MARKER_BAND.bottom, m.y))
+        }
+        out.push(m)
+      }
+      return out
+    },
+    setTrack(t) { track = t },
+    kinds: () => drawn,
+    dispose() {
+      for (const g of ghosts) {
+        scene.remove(g.mesh)
+        g.mat.dispose()
+      }
+      geo.dispose()
+    },
+  }
+}
+
+// ---------- Race mode: the peloton (lib/race), instanced ----------
+// One instanced body (the light rider, white parts in the team's jersey colour) and instanced
+// thighs and shins posed on the CPU, like the ambient riders (life-scene.ts). Racers beyond
+// RACER_DRAW_M are not drawn. Kenji's deeper peloton work (LOD tiers, impostors) comes later.
+
+export interface RacerScene {
+  setTrack(track: Track): void
+  /** The racers now (null: no race), once per frame */
+  update(racers: readonly RacerPosition[] | null, usS: number, dt: number, still: boolean): void
+  /** Racers drawn (review and e2e: canvas data-racers) */
+  count(): number
+  /** A time trial: every racer on a TT bike, in the aero position */
+  setTT(on: boolean): void
+  dispose(): void
+}
+
+export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = 0): RacerScene {
+  // Pose one road rig repeatedly, copying each joint into an instanced batch.
+  // This keeps the foreground draw count independent of group size.
+  const rig = closeCount ? makeRider(toon, .55, undefined, 'team') : null
+  // The mesh rig is shared, but breathing and load transfer belong to each racer.
+  const motions = new Map<number, { motion: RiderMotion; stroke: PedalStroke }>()
+  const joints = new Map<THREE.BufferGeometry, THREE.Mesh[]>()
+  rig?.group.traverse(source => {
+    if (!(source instanceof THREE.Mesh) || source.material.side === THREE.BackSide) return
+    const sources = joints.get(source.geometry) ?? []
+    sources.push(source)
+    joints.set(source.geometry, sources)
+  })
+  const parts = Array.from(joints, ([geometry, sources]) => {
+    const material = sources[0].material as THREE.Material
+    const batch = new THREE.InstancedMesh(geometry, material, closeCount * sources.length)
+    batch.frustumCulled = false
+    batch.userData.caster = !material.transparent
+    batch.count = 0
+    scene.add(batch)
+    return { sources, batch, tint: !material.transparent }
+  })
+  const bodyGeo = lightRiderGeometry()
+  const standingGeo = standingRiderGeometry()
+  // A time trial: the TT bike and the aero position (built the first time a TT is on)
+  let ttGeo: THREE.BufferGeometry | null = null
+  let tt = false
+  let hipAt = HIP
+  // Epic: rounder legs (the body is the shared light rider, life-scene.ts)
+  const thighGeo = lightThighGeometry(hiPoly ? 12 : 6)
+  const shinGeo = lightShinGeometry(hiPoly ? 12 : 6)
+  const bodyMat = riderSheen(tintWhiteOnly(toon({ vertexColors: true }, true)))
+  const legMat = toon({ vertexColors: true })
+  const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, max)
+  const standingBodies = new THREE.InstancedMesh(standingGeo, bodyMat, max)
+  const thighs = new THREE.InstancedMesh(thighGeo, legMat, max * 2)
+  const shins = new THREE.InstancedMesh(shinGeo, legMat, max * 2)
+  for (const m of [bodies, standingBodies, thighs, shins]) {
+    m.count = 0
+    m.frustumCulled = false
+    m.userData.caster = true
+    m.userData.kind = 'racers'
+    scene.add(m)
+  }
+  bodies.setColorAt(0, new THREE.Color('#ffffff'))
+  standingBodies.setColorAt(0, new THREE.Color('#ffffff'))
+  const colours = new Map<string, THREE.Color>()
+  const colourOf = (hex: string) => {
+    let c = colours.get(hex)
+    if (!c) colours.set(hex, (c = new THREE.Color(hex)))
+    return c
+  }
+  // Per racer id: last distance (for the pedalling speed), crank angle and corner lean
+  const lastS = new Map<number, number>()
+  const crank = new Map<number, number>()
+  const leanMap = new Map<number, number>()
+  const M = new THREE.Matrix4()
+  const W = new THREE.Matrix4()
+  const L = new THREE.Matrix4()
+  const knee = new THREE.Vector3()
+  const foot = new THREE.Vector3()
+  const hip = new THREE.Vector3()
+  const legM = (a: THREE.Vector3, b: THREE.Vector3) => {
+    DIR.subVectors(b, a)
+    const len = DIR.length()
+    return L.compose(V.addVectors(a, b).multiplyScalar(0.5), Qt.setFromUnitVectors(UP, DIR.normalize()), S.set(1, len, 1))
+  }
+  let drawn = 0
+  return {
+    update(racers, usS, dt, still) {
+      let k = 0
+      const nearby = rig && racers && !tt ? racers
+        .filter(r => r.distanceM >= usS && r.distanceM < usS + 14)
+        .sort((a, b) => a.distanceM - b.distanceM).slice(0, closeCount) : null
+      let detailed = 0
+      let kSeated = 0
+      let kStand = 0
+      if (racers) {
+        for (const r of racers) {
+          if (k + detailed >= max) break
+          const before = lastS.get(r.id)
+          lastS.set(r.id, r.distanceM)
+          const d = r.distanceM - usS
+          if (d < -RACER_DRAW_M.behind || d > RACER_DRAW_M.ahead) continue
+          const v = r.speedMs ?? (before !== undefined && dt > 0 ? Math.max(0, (r.distanceM - before) / dt) : 0)
+          // Waiting in the start house: the cranks level, ready to push off
+          let a = r.still ? Math.PI * 0.08 : crank.get(r.id) ?? r.id * 0.7
+          const rate = rig && !tt ? 83 + 5 * Math.sin(r.id * 2.7) : 88
+          if (!still && !r.still) a -= (Math.max(0, Math.min(1, v / 3)) * rate / 60) * Math.PI * 2 * dt
+          crank.set(r.id, a)
+          const at = racerPose(track, r.distanceM, r.lane)
+          // Lean into bends (v² κ / g), smoothed per racer
+          let lean = 0
+          if (!r.still && v > 1) {
+            const [ax, az] = tangentAt(track, r.distanceM - 6, 4)
+            const [bx, bz] = tangentAt(track, r.distanceM + 6, 4)
+            const turn = Math.atan2(ax * bz - az * bx, ax * bx + az * bz) / 12
+            const wantLean = Math.max(-0.42, Math.min(0.42, Math.atan((v * v * turn) / 9.81)))
+            const prevLean = leanMap.get(r.id) ?? wantLean
+            lean = still ? wantLean : prevLean + (wantLean - prevLean) * Math.min(1, dt * 6)
+          }
+          leanMap.set(r.id, lean)
+          const stand = !tt && !!r.standing && !r.still
+          const sway = stand && !still ? Math.sin(a) * (r.sprinting ? 0.13 : 0.085) : 0
+          // On the start ramp (a time trial): up on the deck, down the slope
+          E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
+          M.compose(V.set(at.x, at.y + (r.lift ?? 0), at.z), Qt.setFromEuler(E), S.set(1, 1, 1))
+          if (rig && nearby?.includes(r)) {
+            let body = motions.get(r.id)
+            if (!body) {
+              body = { motion: new RiderMotion(), stroke: new PedalStroke() }
+              motions.set(r.id, body)
+            }
+            const { motion, stroke } = body
+            const elapsed = still || r.still ? 0 : dt
+            // Cosmetic effort only. Preserve the simulator's standing and sprint decisions.
+            motion.step(elapsed, false)
+            stroke.cadence = rate
+            stroke.advance(elapsed, v, Math.tan(at.pitch), r.sprinting ? 500 : stand ? 370 : 185, !stand)
+            rig.group.position.setFromMatrixPosition(M)
+            rig.group.rotation.set(lean + (still ? 0 : stroke.rock(a)), at.yaw, at.pitch, 'YZX')
+            rig.pose(a, -r.distanceM / .34, still ? Number(stand) : stroke.standing, motion, v, stroke)
+            rig.group.updateMatrixWorld(true)
+            for (const { sources, batch, tint } of parts) {
+              for (let i = 0; i < sources.length; i++) {
+                const index = detailed * sources.length + i
+                batch.setMatrixAt(index, sources[i].matrixWorld)
+                if (tint) batch.setColorAt(index, colourOf(r.colour))
+              }
+            }
+            detailed++
+            continue
+          }
+          const col = colourOf(r.colour)
+          if (stand) {
+            standingBodies.setMatrixAt(kStand, M)
+            standingBodies.setColorAt(kStand, col)
+            kStand++
+          } else {
+            bodies.setMatrixAt(kSeated, M)
+            bodies.setColorAt(kSeated, col)
+            kSeated++
+          }
+          const activeHip = stand ? STANDING_HIP : hipAt
+          W.copy(M)
+          for (const sd of [-1, 1]) {
+            const ca = a + (sd > 0 ? 0 : Math.PI)
+            const z = 0.115 * sd
+            foot.set(BB.x + Math.cos(ca) * 0.17, BB.y + Math.sin(ca) * 0.17 + 0.03, z)
+            hip.set(activeHip.x, activeHip.y, 0.095 * sd)
+            const [kx, ky] = ik2(hip.x, hip.y, foot.x, foot.y, 0.52, 0.52, 1)
+            knee.set(kx, ky, (hip.z + z) / 2 + 0.01 * sd)
+            const j = k * 2 + (sd > 0 ? 1 : 0)
+            thighs.setMatrixAt(j, M.copy(W).multiply(legM(hip, knee)))
+            shins.setMatrixAt(j, M.copy(W).multiply(legM(knee, foot)))
+          }
+          k++
+        }
+      }
+      bodies.count = kSeated
+      standingBodies.count = kStand
+      thighs.count = k * 2
+      shins.count = k * 2
+      bodies.instanceMatrix.needsUpdate = true
+      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true
+      standingBodies.instanceMatrix.needsUpdate = true
+      if (standingBodies.instanceColor) standingBodies.instanceColor.needsUpdate = true
+      thighs.instanceMatrix.needsUpdate = true
+      shins.instanceMatrix.needsUpdate = true
+      for (const { sources, batch } of parts) {
+        batch.count = detailed * sources.length
+        batch.instanceMatrix.needsUpdate = true
+        if (batch.instanceColor) batch.instanceColor.needsUpdate = true
+      }
+      drawn = k + detailed
+    },
+    setTrack(t) { track = t },
+    count: () => drawn,
+    setTT(on) {
+      if (on === tt) return
+      tt = on
+      if (on && !ttGeo) ttGeo = lightTTRiderGeometry(hiPoly ? 1.6 : 0.6)
+      bodies.geometry = on && ttGeo ? ttGeo : bodyGeo
+      if (on) standingBodies.count = 0
+      hipAt = on ? TT_FRAME.HIP : HIP
+    },
+    dispose() {
+      for (const m of [bodies, standingBodies, thighs, shins]) {
+        scene.remove(m)
+        m.dispose()
+      }
+      for (const { batch } of parts) {
+        scene.remove(batch)
+        batch.dispose()
+      }
+      rig?.dispose()
+      bodyGeo.dispose()
+      standingGeo.dispose()
+      ttGeo?.dispose()
+      thighGeo.dispose()
+      shinGeo.dispose()
+      bodyMat.dispose()
+      legMat.dispose()
+    },
+  }
+}

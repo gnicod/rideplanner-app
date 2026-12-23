@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Terrae · Road explorer</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="map" aria-label="Choose a road"></main>
+  <div id="world" hidden></div>
+  <header>
+    <svg viewBox="0 0 42 32" width="38" aria-hidden="true"><path fill="#f35f34" d="M0 29 15 3l6 10 5-9 16 25H30l-5-9-5 9H0Z"/><path fill="#fff" d="m9 23 6-10 3 5-3 5Z"/></svg>
+    <strong>Terrae</strong><span>Road explorer</span>
+  </header>
+  <nav id="places" aria-label="Map shortcuts">
+    <button id="overview" aria-label="Show world map" title="Show world map"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg></button><select id="place" aria-label="Map shortcuts"><option>World map</option></select>
+  </nav>
+  <aside id="prompt">
+    <progress id="progress" aria-label="Building the ride" hidden></progress>
+    <strong>Click anywhere to enter 3D</strong>
+    <span id="status" role="status">Loading world map…</span>
+    <button id="centre">Go to map centre</button>
+  </aside>
+  <button id="back" hidden>← Map</button>
+  <section id="controls" hidden>
+    <output id="metrics"></output>
+    <button id="ride">Ride</button>
+    <button id="camera">Drone</button>
+    <select id="light" aria-label="Time of day"><option>Morning</option><option>Midday</option><option>Golden hour</option><option>Dusk</option><option>Night</option></select>
+    <button id="rain" aria-pressed="false">Rain</button>
+  </section>
+  <script type="module" src="./main.ts"></script>
+</body></html>

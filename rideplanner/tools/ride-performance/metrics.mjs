@@ -1,0 +1,71 @@
+// Sample callback arrival time. A long frame must count towards both the
+// denominator and the tail, even when it runs past the requested endpoint.
+export function summarize(intervals) {
+  if (!intervals.length || intervals.some(ms => !Number.isFinite(ms) || ms < 0)) throw new Error('Invalid frame intervals')
+  const ordered = [...intervals].sort((a, b) => a - b)
+  const ms = ordered.reduce((total, dt) => total + dt, 0)
+  if (!ms) throw new Error('Empty frame window')
+  const tenth = x => Math.round(x * 10) / 10
+  return {
+    frames: intervals.length,
+    fps: tenth(intervals.length * 1000 / ms),
+    p95: tenth(ordered[Math.ceil(ordered.length * 0.95) - 1]),
+    max: tenth(ordered.at(-1)),
+    stalls: ordered.filter(dt => dt > 100).length,
+  }
+}
+
+// Measure the surface the tyres actually follow, including junction shelves.
+// Skip unmapped intervals and allow for the diagnostic's 10 cm station and
+// 1 cm height rounding. Retain the worst segment for a reproducible report.
+export function auditElevations(samples) {
+  let checked = 0, bad = 0, worst = null
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i]
+    if (!(a.drawn && b.drawn && a.onRoad && b.onRoad)) continue
+    const ds = b.s - a.s, dy = b.y - a.y
+    if (!(ds > 0) || !Number.isFinite(dy)) continue
+    checked++
+    if (Math.abs(dy) <= Math.max(.18, .25 * (ds + .1) + .01)) continue
+    bad++
+    const grade = Math.round(dy / ds * 1000) / 10
+    if (!worst || Math.abs(grade) > Math.abs(worst.grade)) {
+      worst = { from: a.s, to: b.s, dy: +dy.toFixed(2), grade }
+    }
+  }
+  return { checked, bad, worst }
+}
+
+export function frameDistance(a, b) {
+  if (!a.length || a.length !== b.length) throw new Error('Incompatible frame signatures')
+  return Math.round(10 * a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length) / 10
+}
+
+export function evaluateRide(row, reference) {
+  const issues = []
+  if (row.frameDelta > 18) issues.push('large visual change, review frame')
+  if (row.signature && Math.max(...row.signature) - Math.min(...row.signature) < 12) issues.push('flat frame')
+  if (row.fps < 30) issues.push('below 30 fps')
+  if (row.p95 > 33.3) issues.push('p95 exceeds 33.3 ms')
+  if (row.stalls) issues.push('frames over 100 ms')
+  if (row.shaders?.slow.length) issues.push('blocking shader calls over 8 ms')
+  if (row.sizes.length !== 1 || row.sizes[0] !== '1280x720') issues.push('not fixed 720p')
+  if (row.holds || row.cold) issues.push('route unavailable while riding')
+  const surface = row.diagnostics?.surface
+  if (surface?.rendered && (surface.rendered.above || surface.rendered.floating || surface.rendered.holes)) issues.push('drawn terrain conflicts')
+  if (surface && (surface.above || surface.floating || surface.holes)) issues.push('terrain conflicts around rider')
+  if (row.cellsLive && !row.roadProbes && !surface?.points) issues.push('no road surface checks')
+  if (row.clearance) issues.push('clearance sweep intercepted scenery')
+  if (row.buildingsBad) issues.push('building elevation or missing geometry')
+  if (row.roadBad) issues.push('road alignment check failed')
+  if (row.diagnostics?.bad > 0) issues.push('junction defects')
+  const elevation = row.diagnostics?.elevation
+  if (elevation && !elevation.checked) issues.push('no mapped elevation samples')
+  if (elevation?.bad) issues.push('abrupt road elevation')
+  if (reference) {
+    if (row.fps < reference.fps * 0.9) issues.push('fps dropped over 10%')
+    if (row.p95 > reference.p95 * 1.15) issues.push('p95 rose over 15%')
+    if (row.stalls > reference.stalls) issues.push('more frames over 100 ms')
+  }
+  return issues
+}

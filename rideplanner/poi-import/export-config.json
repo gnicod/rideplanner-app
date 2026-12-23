@@ -1,0 +1,20 @@
+{
+  "attributes": {
+    "type": true,
+    "id": true
+  },
+  "linear_tags": true,
+  "area_tags": true,
+  "include_tags": [
+    "amenity",
+    "shop",
+    "tourism",
+    "mountain_pass",
+    "natural",
+    "ele",
+    "drinking_water",
+    "name",
+    "description",
+    "opening_hours"
+  ]
+}

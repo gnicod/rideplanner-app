@@ -1,0 +1,26 @@
+{
+  "name": "@terrae/cycling",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./jerseys": "./jerseys.ts",
+    "./physics": "./physics.ts",
+    "./renderer": "./renderer.ts",
+    "./riders": "./riders.ts",
+    "./riding": "./riding.ts"
+  },
+  "sideEffects": [
+    "./src/**"
+  ],
+  "peerDependencies": {
+    "@terrae/engine": "^0.3.0",
+    "three": "^0.186.1"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

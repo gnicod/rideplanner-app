@@ -1,0 +1,10 @@
+{
+  "name": "@rideplanner/atelier",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Atelier: standalone Studio Ghibli painterly 3D world engine built directly on WebGL2/Three.js",
+  "scripts": {
+    "typecheck": "tsc -b tsconfig.json"
+  }
+}

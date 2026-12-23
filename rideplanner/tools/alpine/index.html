@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Faucille · Alpine broadcast review</title>
+<style>body{margin:0}main,canvas{display:block;width:100vw;height:100vh}</style>
+<main></main>
+<script type="module">
+import {createAmbientEngine} from '../../src/lib/audio/ambient-engine'
+import {ambientStateFrom} from '../../src/lib/audio/ambient-state'
+import {getSound} from '../../src/lib/audio/sound-settings'
+import {createWorld} from '../../src/components/world3d/world-scene'
+import {prepareRoute} from '../../src/components/world3d/world-stream'
+import {tourCourse} from '../../src/ride/scenic-tours'
+import {scenicRoute} from '../../src/ride/scenic-routes'
+import {prepareModels} from '../../packages/terrae-worlds/content'
+import {rideEndpoints} from '../../src/config/world-endpoints'
+import {readW3dQuery} from '../../src/components/world-v2/ride-debug'
+import {DETAIL_LEVELS} from '@terrae/engine/environment'
+
+let sound
+document.addEventListener('click', () => {
+  sound ??= createAmbientEngine(new AudioContext(), getSound())
+})
+document.addEventListener('visibilitychange', () => sound?.setHidden(document.hidden))
+const query = new URLSearchParams(location.search)
+import { stages } from './stages.mjs'
+const stage = query.get('stage') || 'faucille'
+const flag = stages.get(stage) ?? 'w3dbroadcast'
+import {compiledWorld, routeOrigin} from '../../packages/terrae-worlds'
+const course = tourCourse(stage.startsWith('world-') ? stage : ['norway', 'japan'].includes(stage) ? 'world-' + stage + '-valley' : stage === 'revermont' ? 'world-jura-revermont' : 'tour-' + stage)
+const map = course.world && compiledWorld(course.world.id)
+const openWorld = map && {world: map, origin: routeOrigin(map, course.world.route)}
+document.title = course.name + ' · Broadcast review'
+const points = scenicRoute(course).elevationData
+await prepareModels(course.world?.id, !openWorld)
+window.start = (broadcast, aa = query.get('w3dmsaa') === '1') => {
+  query.set('w3dintro', '0')
+  query.set('w3dmsaa', aa ? '1' : '0')
+  window.world?.dispose()
+  window.ready = false
+  query.set(flag, broadcast ? '1' : '0')
+  history.replaceState(null, '', '?' + query)
+  const world = createWorld(document.querySelector('main'), prepareRoute(points), points, {
+    openWorld, scenic: openWorld ? undefined : course.style, endpoints: rideEndpoints(), debug: readW3dQuery(),
+    startM: Number(query.get('m') ?? 165), paused: query.has('paused'),
+    theme: 'ghibli', light: 'midday', season: 'summer', tv: 'off',
+    quality: 'off', detail: DETAIL_LEVELS.medium,
+    onHud(hud) {
+      window.lastHud = hud
+      sound?.update(ambientStateFrom({
+        hud, riding: !query.has('paused'), powerW: 260, mood: null, sunElDeg: 47,
+        season: 'summer', where: null, climbs: [], race: null,
+      }))
+    },
+    onReady() { window.ready = true },
+  })
+  // Repeatable moving race fixture. The app supplies these positions from race physics.
+  world.setRacers(s => ['#16c0ad','#ffffff','#1385ee'].map((colour,i) => ({
+    id: i+1, distanceM: s + 2.6*(i+1), lane: 1.73 + i*.54, colour, speedMs: 5,
+  })))
+  world.setRaceProps(() => ({ userJersey:'polka', lines:[], finishM:course.km*1000, flammeRougeM:(course.km-1)*1000, moto:null, podium:null, tt:null }))
+  world.setPower(260)
+  window.world = world
+}
+window.start(query.get(flag) !== '0')
+</script></html>

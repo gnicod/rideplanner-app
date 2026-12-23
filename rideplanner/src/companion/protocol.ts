@@ -1,0 +1,77 @@
+import type { SceneState } from './scene'
+import type { LiveNotice } from '../lib/indoor/live-notices'
+import type { RaceHud } from '../lib/race/race-view'
+import { stepTarget } from '../lib/indoor/erg-workout'
+import type { ErgWorkoutView } from '../components/indoor/use-erg-workout'
+import type { JunctionAhead } from '../lib/free-ride/turns'
+import type { ControllerAction } from '../lib/indoor/controller-map'
+import { GEAR_COUNT } from '../lib/indoor/gears'
+
+export interface Link {
+  rides?: { id: string; name: string }[]
+  status: 'idle' | 'authError' | 'connecting' | 'invite' | 'confirm' | 'online' | 'waiting' | 'ended'
+  code?: string
+  match?: string
+}
+
+export interface Frame {
+  scene?: SceneState
+  notice?: LiveNotice
+  race: RaceHud | null
+  stamp: number
+  name: string
+  paused: boolean
+  blocked: boolean
+  hidden: boolean
+  training: boolean
+  erg: boolean
+  power: number | null
+  speedKmh?: number
+  rpm?: number
+  bpm?: number
+  distance: number
+  localM: number
+  rider: [number, number]
+  climb?: { start: number; top: number; grade: number }
+  grade: number
+  gear: number
+  elapsed: number
+  turns: boolean
+  ahead: JunctionAhead | null
+  profile: number[]
+  workout: ReturnType<typeof workoutFrame>
+  finished: boolean
+}
+
+export function workoutFrame(active: ErgWorkoutView | null) {
+  if (!active) return null
+  const { pos, workout, paused, scale } = active
+  const { step, next } = pos
+  return {
+    name: workout.name.slice(0, 120), paused, ftp: workout.ftp, scale, easedStep: active.eased ? step?.index : undefined,
+    elapsed: pos.elapsed, total: pos.total, progress: pos.progress,
+    cadence: step?.cadence, held: active.held,
+    index: pos.index, kind: step?.kind, rep: step?.rep,
+    left: pos.stepRemaining, duration: step?.durationSec, target: pos.targetW,
+    next: next && { kind: next.kind, duration: next.durationSec, cadence: next.cadence, watts: stepTarget(next, 0, scale) },
+    // Bound payloads even for imported sessions with many intervals.
+    steps: workout.steps.length > 200 ? [] : workout.steps.map(({ index, kind, durationSec, powerStart, powerEnd, wattsStart, wattsEnd, cadence }) =>
+      ({ index, kind, durationSec, powerStart, powerEnd, wattsStart, wattsEnd, cadence })),
+  }
+}
+
+export function allowed(f: Frame, action: ControllerAction) {
+  if (f.blocked || action === 'none') return false
+  if (action === 'harder') return !f.erg && f.gear < GEAR_COUNT
+  if (action === 'softer') return !f.erg && f.gear > 1
+  if (action === 'lap') return f.training && !f.paused
+  if (action === 'turnLeft' || action === 'turnRight') {
+    return f.turns && (!f.ahead || (action === 'turnLeft' ? f.ahead.left : f.ahead.right))
+  }
+  return true
+}
+
+export function clock(seconds: number) {
+  const time = Math.max(0, Math.ceil(seconds))
+  return Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0')
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@terrae/worlds",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./content": "./content.ts",
+    ".": "./index.ts",
+    "./scenery": "./scenery.ts",
+    "./vite": "./vite.ts"
+  },
+  "peerDependencies": {
+    "@terrae/engine": "^0.3.0",
+    "vite": "^7.0.0",
+    "three": "^0.186.1"
+  },
+  "sideEffects": [
+    "./src/**"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

@@ -1,0 +1,398 @@
+// What the race shows: the HUD race panel, the riders for the 3D world, the race-radio lines
+// and the results sheet. Pure (no React, no three.js), read from a Race.
+
+import type { ElevationSample } from '../climbs'
+import { RIDER_LANE_M } from '@terrae/engine/environment'
+import { ROUTE_HALF_M } from '@terrae/engine/landscape'
+import { RACER_DRAW_M, type RaceRacerPosition } from '../world3d/ghost-riders'
+import type { Track } from '@terrae/engine/routes'
+import { gradeAt as courseGradeAt } from './course'
+import { raceGoals, type Goal } from './objectives'
+import { batteryShare } from './battery'
+import { JERSEY_COLOURS } from './jerseys'
+import { slateNow } from './props'
+import { raceBroadcast, type RaceBroadcast } from './broadcast'
+import { hopTarget, results, ttSplitTimes, ttUserStart, type Race, type RaceEvent, type SlateGroup } from './race'
+import { splitAt } from './itt'
+
+/** Riders this close (metres, either way) show their battery on the HUD */
+export const NEAR_M = 30
+const NEAR_MAX = 4
+// Road edges for the racers' lanes, metres from the centre line: kept safely inside the asphalt edge (ROUTE_HALF_M = 3.0 m)
+// so echelon riders never clip roadside guardrails, stone murets, snow poles, signs or spectators standing at +-3.15 m
+const LANE_MIN = -(ROUTE_HALF_M - 0.25)
+const LANE_MAX = ROUTE_HALF_M - 0.25
+
+/**
+ * The race profile from the 3D world's track (the road the world rides, so the race and the
+ * world agree on every metre and gradient), from `startM` to the track's end, every `stepM`
+ */
+export function profileFromTrack(track: Pick<Track, 'n' | 's' | 'y' | 'baseAlt' | 'total'>, startM: number, stepM = 20): ElevationSample[] {
+  const out: ElevationSample[] = []
+  let next = startM
+  for (let i = 0; i < track.n; i++) {
+    const s = track.s[i]
+    if (s < next && i < track.n - 1) continue
+    out.push({ distance: s - startM, elevation: track.y[i] + track.baseAlt })
+    next = s + stepM
+  }
+  if (out.length < 2) out.push({ distance: Math.max(1, track.total - startM), elevation: out[0]?.elevation ?? track.baseAlt })
+  return out
+}
+
+export interface NearRider {
+  id: number
+  name: string
+  colour: string
+  /** 0..1 */
+  battery: number
+  /** Metres ahead of the user (negative = behind) */
+  deltaM: number
+}
+
+export interface RaceHud {
+  card?: import('./tv-director').TvCard | null
+  goals?: Goal[]
+  /** Place in the race now (1 = leading) and the field size */
+  position: number
+  field: number
+  /** Seconds behind the front of the race (0 in the front group) */
+  gapToFrontS: number
+  /** Seconds ahead of the group behind (null when there is none) */
+  gapBehindS: number | null
+  groupSize: number
+  kmToGo: number
+  /** 0..1 */
+  battery: number
+  blown: boolean
+  draft: number
+  near: NearRider[]
+  finished: boolean
+  /** The rotation asks the user to pull */
+  yourTurn: boolean
+  /** The next intermediate sprint or KOM summit ahead of the user */
+  nextLine: { kind: 'sprint' | 'kom'; category?: string; km: number } | null
+  /** The moto's slate while it is up */
+  slate: SlateGroup[] | null
+  /** Live broadcast groups and progress (null on a time trial) */
+  broadcast: RaceBroadcast | null
+  /** A time trial: the race panel's own figures (null on a road race) */
+  tt: TTHud | null
+  /** The finale (last 5 km): a wheel to hop onto on the left and on the right */
+  hop: { left: boolean; right: boolean } | null
+}
+
+export interface TTHud {
+  /** Seconds since the user's start */
+  elapsedS: number
+  /** The next time check ahead (1-based), null after the last */
+  nextCheck: { n: number; km: number } | null
+  /** At the user's last time check: place and gaps (null before the first) */
+  lastCheck: { n: number; place: number; gapBestS: number; gapPrevS: number | null } | null
+  checks: number
+}
+
+/** The user's time-trial figures: elapsed time, the next check, and the last check's place and gaps */
+export function ttHud(race: Race): TTHud | null {
+  const data = race.data
+  const tt = data.tt
+  const u = data.riders[data.userId]
+  if (!tt || !u) return null
+  const start = ttUserStart(race)
+  const checks = data.lines.filter((l) => l.kind === 'checkpoint')
+  const mine = ttSplitTimes(race, u.id)
+  let lastCheck: TTHud['lastCheck'] = null
+  let nextCheck: TTHud['nextCheck'] = null
+  checks.forEach((l, i) => {
+    const t = mine[i]
+    if (t === null) {
+      if (!nextCheck) nextCheck = { n: i + 1, km: Math.max(0, l.at - u.d) / 1000 }
+      return
+    }
+    // Against everyone through this check now
+    const others = l.crossed.filter((c) => c.id !== u.id).map((c) => ({ id: c.id, timeS: c.t - (tt.startT[c.id] ?? 0) }))
+    const at = tt.order.indexOf(u.id)
+    const sp = splitAt(t, others, at > 0 ? tt.order[at - 1] : null)
+    lastCheck = { n: i + 1, place: sp.place, gapBestS: sp.gapBestS, gapPrevS: sp.gapPrevS }
+  })
+  const end = u.finished ? u.finishT : data.t
+  return { elapsedS: Math.max(0, end - start), nextCheck, lastCheck, checks: checks.length }
+}
+
+/** The colour a rider wears: a leader's jersey, else the team kit */
+function kitColour(race: Race, id: number): string {
+  const j = race.data.config.jerseys?.[id]
+  return j ? JERSEY_COLOURS[j] : teamColour(race, id)
+}
+
+function teamColour(race: Race, id: number): string {
+  const p = race.data.field.riders[id]
+  return race.data.field.teams.find((t) => t.id === p.team)?.kit.primary ?? '#888888'
+}
+
+export function raceHud(race: Race): RaceHud | null {
+  const data = race.data
+  const u = data.riders[data.userId]
+  if (!u) return null
+  let position = 1
+  const finish = data.lines[data.lines.length - 1]
+  if (u.finished) position = finish.crossed.findIndex((c) => c.id === u.id) + 1
+  else for (const r of data.riders) if (r.id !== u.id && (r.finished || r.d > u.d)) position++
+  const views = race.views
+  const gi = views.findIndex((v) => v.id === u.group)
+  const g = gi >= 0 ? views[gi] : null
+  const behind = gi >= 0 && gi + 1 < views.length ? views[gi + 1] : null
+  const near: NearRider[] = []
+  for (const r of data.riders) {
+    if (r.id === u.id || r.finished) continue
+    const delta = r.d - u.d
+    if (Math.abs(delta) > NEAR_M) continue
+    near.push({ id: r.id, name: data.field.riders[r.id].name, colour: teamColour(race, r.id), battery: batteryShare(r.bat), deltaM: delta })
+  }
+  near.sort((a, b) => Math.abs(a.deltaM) - Math.abs(b.deltaM))
+  return {
+    goals: raceGoals(race),
+    position,
+    field: data.riders.length,
+    gapToFrontS: g ? Math.round(g.gapS) : 0,
+    gapBehindS: g && behind ? Math.max(0, Math.round(behind.gapS - g.gapS)) : null,
+    groupSize: g ? g.riders.length : 1,
+    kmToGo: Math.max(0, race.course.length - u.d) / 1000,
+    battery: batteryShare(u.bat),
+    blown: u.bat.blown,
+    draft: u.draft,
+    near: near.slice(0, NEAR_MAX),
+    finished: u.finished,
+    yourTurn: data.userTurn >= 0,
+    nextLine: nextLineFor(race),
+    slate: slateNow(race),
+    broadcast: raceBroadcast(race),
+    tt: ttHud(race),
+    hop: !u.finished && race.course.length - u.d < HOP_FINALE_M ? { left: !!hopTarget(race, -1), right: !!hopTarget(race, 1) } : null,
+  }
+}
+
+/** The hop-wheel buttons show in the last this many metres */
+const HOP_FINALE_M = 5000
+
+function nextLineFor(race: Race): RaceHud['nextLine'] {
+  const data = race.data
+  const u = data.riders[data.userId]
+  if (!u) return null
+  for (let i = u.nextLine; i < data.lines.length; i++) {
+    const l = data.lines[i]
+    if (l.kind === 'finish' || l.kind === 'checkpoint') return null
+    return { kind: l.kind, ...(l.category ? { category: l.category } : {}), km: Math.max(0, l.at - u.d) / 1000 }
+  }
+  return null
+}
+
+/** Whether any member of a simulated group is inside the world's racer draw window. The player counts in their own group. */
+export function raceGroupInCameraRange(race: Race, groupId: number, usS: number, offsetM: number): boolean {
+  const view = race.views.find((v) => v.id === groupId)
+  if (!view) return false
+  if (view.riders.includes(race.data.userId)) return true
+  return view.riders.some((id) => {
+    const rider = race.data.riders[id]
+    if (!rider) return false
+    const delta = rider.d + offsetM - usS
+    return delta >= -RACER_DRAW_M.behind && delta <= RACER_DRAW_M.ahead
+  })
+}
+
+/**
+ * The AI riders for the 3D world: route distance (race distance + `offsetM`, where the race
+ * started on the route) and lane. The user is drawn at RIDER_LANE_M, so a racer's lane is ours
+ * plus its lateral offset from us, kept on the road
+ */
+export function racerPositions(race: Race, offsetM: number, out: RaceRacerPosition[] = [], focusGroupId: number | null = null): RaceRacerPosition[] {
+  const data = race.data
+  const u = data.riders[data.userId]
+  const userLat = u ? u.lat : 0
+  out.length = 0
+  const tt = data.tt
+  const broadcast = tt ? null : raceBroadcast(race, false)
+  const groups = new Map(broadcast?.groups.map((g) => [g.id, g] as const) ?? [])
+  for (const r of data.riders) {
+    if (r.id === data.userId) continue
+    // A time trial: a rider still in the start house is not on the road yet
+    if (tt && data.t < (tt.startT[r.id] ?? 0)) continue
+    const lane = Math.max(LANE_MIN, Math.min(LANE_MAX, RIDER_LANE_M + (r.lat - userLat)))
+    const grade = tt || r.finished ? 0 : courseGradeAt(race.course, Math.max(0, r.d))
+    const sprinting = !tt && !r.finished && r.intent === 'sprint'
+    const standing = !tt && !r.finished && (
+      sprinting
+      || r.intent === 'attack'
+      || (r.intent === 'bridge' && data.t - r.intentT < 12)
+      || (grade >= 0.075 && r.power > r.bat.cp * 0.95 && Math.floor((data.t + r.id * 5) / 12) % 3 === 0)
+    )
+    const group = groups.get(r.group)
+    out.push({
+      id: r.id,
+      distanceM: r.d + offsetM,
+      lane,
+      colour: kitColour(race, r.id),
+      speedMs: r.v,
+      ...(standing ? { standing: true } : {}),
+      ...(sprinting ? { sprinting: true } : {}),
+      ...(group ? { raceGroup: group } : {}),
+      ...(focusGroupId !== null ? { focusGroupId } : {}),
+    })
+  }
+  return out
+}
+
+const PELOTON_AUDIO_M = 25
+
+/** Nearby bunch density (0..1) and share coasting/braking (0..1) around the user for Web Audio */
+export function pelotonAudioAt(race: Race): { density: number; coasting: number } {
+  const data = race.data
+  const u = data.userId >= 0 ? data.riders[data.userId] : null
+  if (!u || u.finished || data.tt) return { density: 0, coasting: 0 }
+  let sumW = 0
+  let coastW = 0
+  for (const r of data.riders) {
+    if (r.id === u.id || r.finished) continue
+    const delta = Math.abs(r.d - u.d)
+    if (delta > PELOTON_AUDIO_M) continue
+    const w = 1 - delta / PELOTON_AUDIO_M
+    sumW += w
+    if (r.power < 25 && r.v > 4) coastW += w
+  }
+  return {
+    density: Math.min(1, sumW / 7),
+    coasting: sumW > 0 ? Math.min(1, coastW / sumW) : 0,
+  }
+}
+
+export type RadioKey = 'attack' | 'caught' | 'caughtYou' | 'dropped' | 'droppedYou' | 'blown' | 'blownYou' | 'flammeRouge' | 'finish' | 'mark' | 'sprint' | 'kom' | 'sprintYou' | 'komYou' | 'ttBest' | 'ttBehind' | 'ttCatch' | 'ttCaught'
+
+/** How many ways the radio says each line (strings raceMode.radio.<key>_0 .. _n-1, in every language) */
+export const RADIO_VARIANTS: Record<RadioKey, number> = {
+  attack: 4, caught: 3, caughtYou: 2, dropped: 3, droppedYou: 2, blown: 3, blownYou: 2, flammeRouge: 2, finish: 2,
+  mark: 3, sprint: 2, kom: 2, sprintYou: 2, komYou: 2, ttBest: 2, ttBehind: 2, ttCatch: 2, ttCaught: 2,
+}
+
+/** A race-radio line: a key under raceMode.radio.* (plus `_variant`) and its values */
+export interface RadioLine {
+  key: RadioKey
+  /** Which wording (0..RADIO_VARIANTS[key]-1), seeded by the event so a replay says the same */
+  variant: number
+  params: Record<string, string | number>
+  /** About the user: always said, never dropped by the rate limit */
+  you: boolean
+}
+
+function line(key: RadioKey, e: RaceEvent, params: Record<string, string | number>, you: boolean): RadioLine {
+  const seed = Math.floor(e.t * 7) + ('rider' in e ? e.rider * 13 : 0)
+  return { key, variant: Math.abs(seed) % RADIO_VARIANTS[key], params, you }
+}
+
+/** The race-radio line for an event, or null when it is noise for the user */
+export function radioFor(race: Race, e: RaceEvent): RadioLine | null {
+  const data = race.data
+  const u = data.riders[data.userId]
+  if (!u) return null
+  const name = (id: number) => data.field.riders[id]?.name ?? ''
+  const km = (Math.max(0, race.course.length - u.d) / 1000).toFixed(0)
+  const front = race.views[0]?.id
+  switch (e.type) {
+    case 'attack':
+      if (e.rider === u.id) return null
+      // Moves in the user's group or at the front of the race
+      if (e.group !== u.group && e.group !== front) return null
+      return line('attack', e, { name: name(e.rider) }, false)
+    case 'caught':
+      if (e.riders.includes(u.id)) return line('caughtYou', e, { km }, true)
+      if (e.by !== u.group) return null
+      return line('caught', e, { km }, false)
+    case 'dropped':
+      if (e.rider === u.id) return line('droppedYou', e, {}, true)
+      if (e.from !== u.group) return null
+      return line('dropped', e, { name: name(e.rider) }, false)
+    case 'blown': {
+      if (e.rider === u.id) return line('blownYou', e, {}, true)
+      const r = data.riders[e.rider]
+      if (!r || Math.abs(r.d - u.d) > 60) return null
+      return line('blown', e, { name: name(e.rider) }, false)
+    }
+    case 'mark':
+      if (e.target !== u.id) return null
+      return line('mark', e, { name: name(e.rider) }, true)
+    case 'line': {
+      if (e.kind === 'finish') return null
+      const at = data.lines.find((l) => l.id === e.line)
+      const where = { km: ((at?.at ?? 0) / 1000).toFixed(1), cat: at?.category === 'HC' ? 'HC' : at?.category ?? '' }
+      const youTop = e.top.indexOf(u.id)
+      if (youTop >= 0) return line(e.kind === 'sprint' ? 'sprintYou' : 'komYou', e, { ...where, position: youTop + 1 }, true)
+      return line(e.kind === 'sprint' ? 'sprint' : 'kom', e, { ...where, names: e.top.map(name).join(', ') }, false)
+    }
+    case 'ttSplit': {
+      if (e.rider !== u.id) return null
+      const prev = e.split.gapPrevS
+      const vsPrev = prev === null ? '' : `${prev <= 0 ? '−' : '+'}${clockText(Math.abs(prev))}`
+      if (e.split.gapBestS <= 0) return line('ttBest', e, { n: e.check, ahead: clockText(Math.abs(e.split.gapBestS)), vsPrev }, true)
+      return line('ttBehind', e, { n: e.check, gap: clockText(e.split.gapBestS), place: e.split.place, vsPrev }, true)
+    }
+    case 'ttCatch':
+      if (e.rider === u.id) return line('ttCatch', e, { name: name(e.caught) }, true)
+      if (e.caught === u.id) return line('ttCaught', e, { name: name(e.rider) }, true)
+      return null
+    case 'flammeRouge':
+      return line('flammeRouge', e, {}, true)
+    case 'finish':
+      if (e.rider !== u.id) return null
+      return line('finish', e, { position: e.position }, true)
+    default:
+      return null
+  }
+}
+
+export interface ResultLine {
+  goals?: Goal[]
+  position: number
+  id: number
+  name: string
+  colour: string
+  /** 's.t.' (same time as the winner's group), '+m:ss', or '' for the winner and riders not finished */
+  gap: string
+  /** Total time for the winner, m:ss or h:mm:ss */
+  time: string
+  points: number
+  kom: number
+  isUser: boolean
+  finished: boolean
+  /** A time trial: the rider's time at each check ('' when not through) */
+  splits?: string[]
+}
+
+export function clockText(s: number): string {
+  const t = Math.max(0, Math.round(s))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  const sec = String(t % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/** The results sheet: every rider in order, the user marked */
+export function resultLines(race: Race): ResultLine[] {
+  const res = results(race)
+  const data = race.data
+  return res.rows.map((row, i) => {
+    const gap = row.finished && i > 0 ? (row.gap > 0 ? `+${clockText(row.gap)}` : 's.t.') : ''
+    return {
+      position: row.position,
+      id: row.id,
+      name: data.field.riders[row.id].name,
+      colour: teamColour(race, row.id),
+      gap,
+      time: row.finished && i === 0 ? clockText(row.time) : '',
+      points: res.points[row.id] ?? 0,
+      kom: res.kom[row.id] ?? 0,
+      isUser: row.id === data.userId,
+      ...(row.id === data.userId ? { goals: raceGoals(race, res) } : {}),
+      finished: row.finished,
+      ...(data.tt ? { splits: ttSplitTimes(race, row.id).map((t) => (t === null ? '' : clockText(t))) } : {}),
+    }
+  })
+}

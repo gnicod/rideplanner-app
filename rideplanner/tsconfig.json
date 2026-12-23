@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" },
+    { "path": "./game-starter" },
+    { "path": "./packages/terrae-worlds" },
+    { "path": "./packages/terrae-cycling" },
+    { "path": "./packages/atelier" }
+  ]
+}

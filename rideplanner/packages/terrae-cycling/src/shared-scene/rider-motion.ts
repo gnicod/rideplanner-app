@@ -1,0 +1,129 @@
+import { SEATED_HIP, RAISED_HIP, ROAD_SHOULDER } from './rider-fit'
+import type { PedalStroke } from '../shared/rider-motion'
+import { MathUtils, Vector3, type Mesh, type Object3D } from 'three'
+
+const hood = new Vector3(0.642, 0.895, 0.205)
+const neck = ROAD_SHOULDER.clone().add(new Vector3(0.115, 0.06, 0))
+const elbow = new Vector3(),
+  along = new Vector3(),
+  bend = new Vector3()
+const hand = new Vector3(),
+  shoulder = new Vector3(),
+  mouth = new Vector3()
+const { smoothstep, lerp } = MathUtils
+
+/** Each action runs on moving time. Start only on easier sections, finish
+ * returning the bottle before leaving the saddle. The TT rig stays separate. */
+export class RiderMotion {
+  private time = 0
+  private nextDrink = 39
+  private nextLook = 12
+  private sipping = Infinity
+  private turning = Infinity
+  private side = 1
+
+  step(dt: number, easy: boolean) {
+    this.time += dt
+    this.sipping += dt
+    this.turning += dt
+    if (easy && dt > 0) {
+      if (this.time >= this.nextDrink && this.turning > 3) {
+        this.sipping = 0
+        this.nextDrink = this.time + 90 + 13 * Math.cos(this.time)
+      } else if (this.time >= this.nextLook && this.sipping > 8) {
+        this.turning = 0
+        this.side *= -1
+        this.nextLook = this.time + 21 + 7 * Math.sin(this.time)
+      }
+    }
+  }
+
+  get drinking() {
+    return this.sipping < 5.7
+  }
+
+  pose(body: Object3D, head: Object3D, bottle: Object3D, mount: { grip: Vector3; angle: number }, crank: number, standing: number, speed: number, stroke?: PedalStroke) {
+    const reach = Math.min(this.sipping, 5.7 - this.sipping)
+    const grasp = smoothstep(reach, 0, 0.78)
+    const lift = smoothstep(reach, 0.79, 2.19)
+    const tip = smoothstep(reach, 1.83, 2.44)
+    const dip = grasp * (1 - smoothstep(lift, 0, 0.38))
+    const look = smoothstep(Math.min(this.turning, 2.1 - this.turning), 0, 0.72)
+    const breath = Math.sin(this.time * 2.35)
+    // Pivot over the hip to reach the neck of the bottle. Keep the pelvis
+    // aligned with the leg solver through the transition out of the saddle.
+    const effort = stroke?.effort ?? 0
+    const load = (stroke?.drive ?? 0) * (1 - grasp)
+    const sprint = smoothstep(stroke?.sprint ?? 0, 0, .88) * (1 - grasp)
+    const tuck = (stroke?.tuck ?? 0) * (1 - grasp) * (1 - standing)
+    const transfer = Math.cos(crank + .18) * load
+    const pump = Math.cos(2 * crank + .57) * load
+    const pitch = -.155 * standing - .307 * dip + .022 * tip + .008 * breath
+      - .145 * tuck - .207 * sprint + (.004 * effort + .014 * standing) * pump
+    const roll = transfer * (.013 * effort + .067 * standing)
+    const twist = Math.cos(crank - .39) * load * (.024 * effort + .056 * standing)
+    body.rotation.set(roll, twist, pitch, 'XYZ')
+    body.scale.z = 1 + .009 * breath + .004 * Math.min(1, speed / 10) * Math.sin(17 * this.time)
+    // Rotate about the pelvis, not the bottom bracket. Unweight the
+    // saddle before moving forward. The leg anchors use this same matrix.
+    body.position.copy(SEATED_HIP).negate().applyQuaternion(body.quaternion).add(SEATED_HIP)
+    body.position.x += standing * ((RAISED_HIP.x - SEATED_HIP.x) * standing + .006 * pump)
+    body.position.y += standing * (RAISED_HIP.y - SEATED_HIP.y + .009 * pump)
+    body.position.z += transfer * .05 * standing
+    body.updateMatrix()
+    head.rotation.set(-roll * .65, .61 * look * this.side - twist * .81,
+      .17 * tip - .12 * dip + .025 * breath + .117 * tuck + .095 * standing + .152 * sprint)
+    head.position.copy(neck)
+    mouth.set(0.136, -0.005, 0).applyQuaternion(head.quaternion).add(neck).applyMatrix4(body.matrix)
+    // From cage to mouth, clear the frame on the right, then tilt.
+    const angle = lerp(mount.angle, 1.24, lift) + 0.54 * tip
+    bottle.rotation.z = angle
+    bottle.position.copy(mount.grip)
+    if (lift > 0) {
+      mouth.x += 0.058 * Math.sin(angle)
+      mouth.y -= 0.058 * Math.cos(angle)
+      const arc = 4 * lift * (1 - lift)
+      bottle.position.lerp(mouth, lift)
+      bottle.position.x += 0.122 * arc
+      bottle.position.z += 0.245 * arc
+    }
+    return grasp
+  }
+}
+
+/** Solve in three dimensions. The outboard elbow bend keeps the arm clear
+ * of the ribs as the hand moves in from the hood towards the cage. */
+export function poseArm(
+  side: number,
+  body: Object3D,
+  bottle: Object3D,
+  grip: number,
+  upper: Mesh,
+  lower: Mesh,
+  between: (m: Mesh, a: Vector3, b: Vector3) => void,
+  sprint = 0,
+) {
+  shoulder.copy(ROAD_SHOULDER).setZ(0.188 * side).applyMatrix4(body.matrix)
+  // Slide one hand at a time around the bend from the hood into
+  // the drop. The two grip points follow the actual bar dimensions.
+  const shift = side > 0 ? smoothstep(sprint, .14, .58) : smoothstep(sprint, .55, 1)
+  hand.copy(hood)
+  hand.x += .032 * Math.sin(Math.PI * shift) - .014 * shift
+  hand.y -= .146 * shift
+  hand.z = (hand.z + .003 * shift) * side
+  if (side > 0 && grip > 0) {
+    hand.lerp(bottle.position, grip)
+    hand.z += 0.031 * grip + 0.094 * grip * (1 - grip)
+  }
+  along.subVectors(hand, shoulder)
+  const length = along.length()
+  along.normalize()
+  bend.set(-0.6, -1, (0.46 + .15 * shift) * side)
+  bend.addScaledVector(along, -bend.dot(along)).normalize()
+  elbow
+    .copy(shoulder)
+    .lerp(hand, 0.51)
+    .addScaledVector(bend, Math.sqrt(Math.max(0.0001, 0.305 ** 2 - 0.25 * length ** 2)))
+  between(upper, shoulder, elbow)
+  between(lower, elbow, hand)
+}

@@ -1,0 +1,57 @@
+{
+  "_doc": "What the 3D world imports (rideplanner/poi-import/world-convert.py). Kept equal to backend/src/pois/world-roads-query.ts (HIGHWAYS), world-extras-query.ts (NEAR, FAR, KEEP) and crossings-query.ts by backend/src/pois/world-import-config.spec.ts. A selector is the Overpass one: t = n|w, k = key, v = values (absent: any value), and = more tag tests (a value, or true for 'tag present').",
+  "highways": [
+    "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link",
+    "unclassified", "residential", "living_street", "road", "cycleway", "track"
+  ],
+  "roadTags": [
+    "highway", "name", "ref", "surface", "oneway", "oneway:bicycle", "cycleway", "cycleway:left",
+    "cycleway:right", "junction", "bridge", "tunnel", "layer"
+  ],
+  "extraTags": [
+    "name", "height", "ele", "voltage", "memorial", "tower:type", "aerialway", "piste:type", "summit:cross", "width",
+    "material", "colour", "tower:construction", "location",
+    "barrier", "natural", "historic", "amenity", "man_made", "highway", "tunnel", "power", "generator:source",
+    "waterway", "leisure", "sport", "place", "landuse"
+  ],
+  "near": [
+    { "t": "w", "k": "barrier", "v": ["hedge", "wall", "fence", "retaining_wall", "guard_rail", "city_wall"] },
+    { "t": "w", "k": "natural", "v": ["tree_row"] },
+    { "t": "n", "k": "historic", "v": ["memorial", "wayside_cross", "wayside_shrine", "monument"] },
+    { "t": "w", "k": "historic", "v": ["memorial", "monument", "wayside_cross", "wayside_shrine"] },
+    { "t": "n", "k": "amenity", "v": ["fountain", "drinking_water", "washing_place", "lavoir"] },
+    { "t": "w", "k": "amenity", "v": ["fountain", "washing_place", "lavoir"] },
+    { "t": "n", "k": "man_made", "v": ["water_well"] },
+    { "t": "w", "k": "man_made", "v": ["water_well"] },
+    { "t": "n", "k": "highway", "v": ["milestone"] },
+    { "t": "n", "k": "man_made", "v": ["cross", "water_tower"] },
+    { "t": "w", "k": "man_made", "v": ["cross", "water_tower"] },
+    { "t": "w", "k": "man_made", "v": ["snow_fence", "snow_net"] },
+    { "t": "w", "k": "place", "v": ["square"] },
+    { "t": "w", "k": "leisure", "v": ["track"], "and": { "sport": "cycling" } },
+    { "t": "w", "k": "tunnel", "v": ["avalanche_protector"] },
+    { "t": "n", "k": "power", "v": ["pole"] },
+    { "t": "w", "k": "power", "v": ["minor_line"] }
+  ],
+  "far": [
+    { "t": "w", "k": "power", "v": ["line"] },
+    { "t": "n", "k": "power", "v": ["tower"] },
+    { "t": "n", "k": "generator:source", "v": ["wind"] },
+    { "t": "n", "k": "man_made", "v": ["tower", "mast", "observatory", "lighthouse", "headframe", "mineshaft"] },
+    { "t": "w", "k": "man_made", "v": ["pier", "breakwater", "spoil_heap"] },
+    { "t": "w", "k": "waterway", "v": ["dam", "weir"] },
+    { "t": "w", "k": "natural", "v": ["cliff"] },
+    { "t": "n", "k": "natural", "v": ["peak", "saddle"], "and": { "name": true } },
+    { "t": "w", "k": "leisure", "v": ["marina", "slipway"] },
+    { "t": "n", "k": "leisure", "v": ["marina", "slipway"] },
+    { "t": "w", "k": "aerialway" },
+    { "t": "w", "k": "piste:type" },
+    { "t": "w", "k": "landuse", "v": ["winter_sports"] },
+    { "t": "n", "k": "sport", "v": ["free_flying"] },
+    { "t": "w", "k": "sport", "v": ["free_flying"] }
+  ],
+  "crossings": {
+    "tags": ["highway", "crossing", "crossing:markings"],
+    "crossing": ["zebra", "marked", "uncontrolled"]
+  }
+}

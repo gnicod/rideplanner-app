@@ -1,0 +1,1452 @@
+// Race mode's props in the 3D world (race-mode-plan.md §3–4), drawn from lib/race/props.ts
+// (raceProps: a pure race state → props state). This file: the moto ardoisier, a race motorbike
+// with its rider and the pillion holding up the slate with the gaps in chalk, riding beside the
+// group it times (two draws: the bike and riders, with the wheels turned in the vertex shader;
+// the slate face and the plates, one canvas texture). The finish: the arch over our road with
+// its ARRIVÉE banner, the chequered line, barriers and a crowd along the last 200 m, and the
+// flamme rouge 1 km out (two draws, built once per race). The podium once the race is over:
+// three steps past the line with the top three in their team kits holding flowers (two draws);
+// the world's camera orbits it (podiumFocus) with the free-look drag. Low-poly toon, vertex colours.
+
+import type { Caller } from '../../lib/audio/supporter-call'
+import type { SlateWords } from '../../../packages/terrae-cycling'
+import * as THREE from 'three'
+import { laneSide } from '@terrae/engine/environment'
+import type { LineProp, PodiumStep, RaceProps } from '../../lib/race/props'
+import { slateText } from '../../lib/race/props'
+import type { Jersey } from '../../../packages/terrae-cycling/jerseys'
+import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
+import { tintWhiteOnly, type makeToon, roadProfileY } from '@terrae/engine/scene'
+
+export type { SlateWords, RacePropsProvider } from '../../../packages/terrae-cycling'
+
+type Toon = ReturnType<typeof makeToon>
+const C = (h: string) => new THREE.Color(h)
+
+// ---------- the moto ----------
+
+const MOTO = {
+  white: C('#f3f2ee'), blue: C('#1f4fa8'), yellow: C('#f2c21b'), dark: C('#23262c'), engine: C('#4a4e56'),
+  tyre: C('#1b1c20'), rim: C('#5a5f68'), spoke: C('#d9dce2'), disc: C('#a9adb5'), silver: C('#c9ccd2'),
+  screen: C('#9fb4c4'), seat: C('#1d1e22'), jacket: C('#2a3550'), vest: C('#ff7a1a'), glove: C('#202226'),
+  helmetA: C('#f4f4f2'), tail: C('#d01818'), lamp: C('#fff6d8'), helmetB: C('#1f4fa8'), visor: C('#1a2230'), skin: C('#e0ae8c'), wood: C('#9a6b3c'),
+}
+const WHEEL_R = 0.32
+const FRONT_X = 0.72
+const REAR_X = -0.68
+/** Slate board: its middle in the moto's frame (facing back, -x), half sizes */
+const BOARD = { x: -0.92, y: 1.92, hw: 0.46, hh: 0.3 }
+
+/** One geometry from primitives: positions, colours, and per vertex the wheel it turns with */
+class Kit {
+  p: number[] = []
+  c: number[] = []
+  /** Wheel centre (x, y, z) and 1 for wheel vertices, 0 otherwise */
+  w: number[] = []
+  /** Applied after each part's own matrix (a posed body part), null: none */
+  xf: THREE.Matrix4 | null = null
+  add(geo: THREE.BufferGeometry, m: THREE.Matrix4, col: THREE.Color, wheel?: [number, number, number]): this {
+    const g = geo.index ? geo.toNonIndexed() : geo
+    g.applyMatrix4(m)
+    if (this.xf) g.applyMatrix4(this.xf)
+    const pa = g.attributes.position.array
+    for (let i = 0; i < pa.length; i += 3) {
+      this.p.push(pa[i], pa[i + 1], pa[i + 2])
+      this.c.push(col.r, col.g, col.b)
+      if (wheel) this.w.push(wheel[0], wheel[1], wheel[2], 1)
+      else this.w.push(0, 0, 0, 0)
+    }
+    if (g !== geo) g.dispose()
+    geo.dispose()
+    return this
+  }
+  /** A box between two points (its long axis), `w` wide (z) and `t` thick */
+  bar(a: THREE.Vector3, b: THREE.Vector3, w: number, t: number, col: THREE.Color): this {
+    const d = new THREE.Vector3().subVectors(b, a)
+    const len = d.length()
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize())
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+    return this.add(new THREE.BoxGeometry(len, t, w), m, col)
+  }
+  box(x: number, y: number, z: number, sx: number, sy: number, sz: number, col: THREE.Color, rotZ = 0): this {
+    const m = new THREE.Matrix4().makeRotationZ(rotZ).setPosition(x, y, z)
+    return this.add(new THREE.BoxGeometry(sx, sy, sz), m, col)
+  }
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3))
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3))
+    g.setAttribute('aWheel', new THREE.Float32BufferAttribute(this.w, 4))
+    g.computeVertexNormals()
+    g.computeBoundingSphere()
+    return g
+  }
+}
+
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+
+/**
+ * Pulled over for the time check: the pillion turns about their hips towards the road and holds
+ * the slate up a little higher, facing the riders passing from behind. Pose 1: pulled over on
+ * the left verge (right-hand traffic: the road on the right); pose 2: its mirror, on the right
+ * verge where traffic keeps left
+ */
+export type MotoPose = 0 | 1 | 2
+const PILLION_TURN = 1.0
+function pillionPose(pose: MotoPose): THREE.Matrix4 | null {
+  if (!pose) return null
+  const pivot = v(-0.55, 0, 0)
+  return new THREE.Matrix4().makeTranslation(pivot.x, 0.12, pivot.z).multiply(new THREE.Matrix4().makeRotationY(pose === 1 ? PILLION_TURN : -PILLION_TURN)).multiply(new THREE.Matrix4().makeTranslation(-pivot.x, 0, -pivot.z))
+}
+
+/**
+ * The race motorbike (faces +x, wheels on y = 0), its rider and the pillion facing back with the
+ * board's frame. Pose 1 (stopped on the verge): the rider's left foot down on the ground, the
+ * pillion turned to the road with the slate up. Same parts in the same order: pose 1 is the
+ * morph target of pose 0
+ */
+export function motoGeometry(pose: MotoPose = 0, seg = 1): THREE.BufferGeometry {
+  // Segment counts times `seg` (Epic: the high-poly moto)
+  const n = (k: number) => Math.max(3, Math.round(k * seg))
+  const k = new Kit()
+  const zAxis = new THREE.Matrix4().makeRotationX(Math.PI / 2)
+  for (const wx of [FRONT_X, REAR_X]) {
+    const centre: [number, number, number] = [wx, WHEEL_R, 0]
+    const at = (dz = 0) => new THREE.Matrix4().copy(zAxis).setPosition(wx, WHEEL_R, dz)
+    k.add(new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.13, n(14)), at(), MOTO.tyre, centre)
+    k.add(new THREE.CylinderGeometry(WHEEL_R * 0.72, WHEEL_R * 0.72, 0.14, n(14)), at(), MOTO.rim, centre)
+    // Three spokes each side (they show the wheel turning) and the brake disc
+    for (const side of [-1, 1]) {
+      for (let s = 0; s < 3; s++) {
+        const m = new THREE.Matrix4().makeRotationZ((s * Math.PI) / 3).setPosition(wx, WHEEL_R, side * 0.073)
+        k.add(new THREE.BoxGeometry(WHEEL_R * 1.4, 0.035, 0.01), m, MOTO.spoke, centre)
+      }
+    }
+    k.add(new THREE.CylinderGeometry(0.13, 0.13, 0.16, n(10)), at(), MOTO.disc, centre)
+  }
+  // Fork up to the steering head, swing arm back to the rear axle
+  for (const side of [-1, 1]) k.bar(v(FRONT_X, WHEEL_R, side * 0.1), v(0.5, 0.98, side * 0.09), 0.05, 0.05, MOTO.silver)
+  for (const side of [-1, 1]) k.bar(v(REAR_X, WHEEL_R, side * 0.1), v(-0.1, 0.45, side * 0.12), 0.05, 0.07, MOTO.dark)
+  // Engine and exhaust
+  k.box(0.08, 0.52, 0, 0.62, 0.36, 0.34, MOTO.engine)
+  k.add(new THREE.CylinderGeometry(0.06, 0.07, 0.42, n(8)), new THREE.Matrix4().makeRotationZ(Math.PI / 2 - 0.45).setPosition(-0.42, 0.62, 0.2), MOTO.silver)
+  // Fairing: the nose and its flanks in white with the blue stripe, the screen above
+  k.box(0.62, 0.86, 0, 0.42, 0.42, 0.5, MOTO.white, -0.35)
+  k.box(0.36, 0.7, 0, 0.36, 0.34, 0.54, MOTO.white)
+  k.box(0.5, 0.76, 0, 0.5, 0.07, 0.56, MOTO.blue, -0.2)
+  k.box(0.7, 1.13, 0, 0.06, 0.26, 0.38, MOTO.screen, -0.5)
+  // Tank, seat (long, two up), tail
+  k.box(0.18, 0.98, 0, 0.42, 0.18, 0.4, MOTO.blue)
+  k.box(-0.38, 0.92, 0, 0.66, 0.08, 0.32, MOTO.seat)
+  k.box(-0.76, 0.86, 0, 0.32, 0.16, 0.28, MOTO.white, 0.12)
+  // Rear mudguard, tail light, headlight
+  k.box(-0.74, 0.7, 0, 0.3, 0.05, 0.16, MOTO.dark, 0.5)
+  k.box(-0.93, 0.86, 0, 0.03, 0.06, 0.14, MOTO.tail)
+  k.box(0.86, 0.88, 0, 0.04, 0.1, 0.18, MOTO.lamp, -0.35)
+  // Handlebars and mirrors
+  k.box(0.5, 1.07, 0, 0.05, 0.04, 0.72, MOTO.dark)
+  for (const side of [-1, 1]) k.box(0.52, 1.2, side * 0.33, 0.03, 0.08, 0.1, MOTO.dark)
+  // The rider: legs to the pegs (stopped: the left foot down on the ground), leaning on the bars, white helmet
+  for (const side of [-1, 1]) {
+    // The foot on the verge side goes down: the left (pose 1) or the right (pose 2)
+    const down = (pose === 1 && side < 0) || (pose === 2 && side > 0)
+    const knee = down ? v(0.12, 0.66, side * 0.36) : v(0.14, 0.88, side * 0.22)
+    const foot = down ? v(0.06, 0.08, side * 0.46) : v(-0.02, 0.45, side * 0.2)
+    k.bar(v(-0.12, 0.98, side * 0.17), knee, 0.13, 0.13, MOTO.jacket)
+    k.bar(knee, foot, 0.1, 0.1, MOTO.jacket)
+    k.box(foot.x + 0.04, foot.y - 0.03, foot.z, 0.2, 0.07, 0.09, MOTO.dark)
+    k.bar(v(0.02, 1.42, side * 0.2), v(0.47, 1.08, side * 0.3), 0.08, 0.08, MOTO.jacket)
+    k.box(0.49, 1.08, side * 0.31, 0.08, 0.08, 0.08, MOTO.glove)
+  }
+  k.bar(v(-0.14, 1.0, 0), v(0.08, 1.46, 0), 0.38, 0.26, MOTO.jacket)
+  k.add(new THREE.SphereGeometry(0.15, n(10), n(8)), new THREE.Matrix4().setPosition(0.14, 1.6, 0), MOTO.helmetA)
+  k.box(0.26, 1.6, 0, 0.06, 0.08, 0.2, MOTO.visor)
+  // The pillion, sitting backwards, in a high-vis vest, holding the board up for the riders behind
+  k.xf = pillionPose(pose)
+  for (const side of [-1, 1]) {
+    k.bar(v(-0.52, 0.99, side * 0.17), v(-0.8, 0.92, side * 0.22), 0.13, 0.13, MOTO.jacket)
+    k.bar(v(-0.8, 0.92, side * 0.22), v(-0.66, 0.52, side * 0.2), 0.1, 0.1, MOTO.jacket)
+    k.bar(v(-0.58, 1.45, side * 0.2), v(BOARD.x + 0.08, BOARD.y - 0.05, side * (BOARD.hw - 0.04)), 0.08, 0.08, MOTO.vest)
+  }
+  k.bar(v(-0.52, 1.0, 0), v(-0.58, 1.48, 0), 0.38, 0.26, MOTO.vest)
+  k.add(new THREE.SphereGeometry(0.15, n(10), n(8)), new THREE.Matrix4().setPosition(-0.6, 1.63, 0), MOTO.helmetB)
+  k.box(-0.72, 1.63, 0, 0.06, 0.08, 0.2, MOTO.visor)
+  // The board's wooden frame (its slate face is the textured mesh)
+  k.box(BOARD.x + 0.02, BOARD.y, 0, 0.03, BOARD.hh * 2 + 0.06, BOARD.hw * 2 + 0.06, MOTO.wood)
+  k.xf = null
+  return k.geometry()
+}
+
+/** The moto in its riding pose with the two stopped poses as morph targets (0: left verge, 1: right verge) */
+export function posedMotoGeometry(seg = 1): THREE.BufferGeometry {
+  const g = motoGeometry(0, seg)
+  g.morphAttributes.position = ([1, 2] as const).map((pose) => motoGeometry(pose, seg).attributes.position as THREE.BufferAttribute)
+  return g
+}
+
+/** Canvas layout: the slate (512 × 320) above, the "ARDOISE" plate (256 × 64) below it */
+const CANVAS_W = 512
+const CANVAS_H = 384
+const SLATE_H = 320
+
+/** The slate face and the two plates (front and rear), UV-mapped on the canvas */
+function boardGeometry(pose: MotoPose = 0): THREE.BufferGeometry {
+  const pil = pillionPose(pose)
+  const p: number[] = []
+  const uv: number[] = []
+  // A quad facing `nx` (+1: +x, -1: -x) at x, spanning z0..z1 (as seen from the front) and y0..y1, showing canvas pixels u0..u1, v0..v1 (top-down)
+  const quad = (x: number, nx: 1 | -1, zl: number, zr: number, y0: number, y1: number, u0: number, u1: number, v0: number, v1: number) => {
+    // Seen from +x, left is +z; from -x, left is -z
+    const za = nx > 0 ? zl : -zl
+    const zb = nx > 0 ? -zr : zr
+    const U = (u: number) => u / CANVAS_W
+    const V = (vv: number) => 1 - vv / CANVAS_H
+    const a = [x, y0, za, U(u0), V(v1)]
+    const b = [x, y0, zb, U(u1), V(v1)]
+    const c = [x, y1, zb, U(u1), V(v0)]
+    const d = [x, y1, za, U(u0), V(v0)]
+    const tri = (q: number[][]) => q.forEach((t) => { p.push(t[0], t[1], t[2]); uv.push(t[3], t[4]) })
+    // Counter-clockwise as the viewer sees it, from either side
+    tri([a, b, c, a, c, d])
+  }
+  quad(BOARD.x - 0.002, -1, BOARD.hw, BOARD.hw, BOARD.y - BOARD.hh, BOARD.y + BOARD.hh, 0, CANVAS_W, 0, SLATE_H)
+  // The slate turns with the pillion (pose 1)
+  if (pil) {
+    const t = new THREE.Vector3()
+    for (let i = 0; i < 18; i += 3) {
+      t.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(pil)
+      p[i] = t.x
+      p[i + 1] = t.y
+      p[i + 2] = t.z
+    }
+  }
+  // Plates: on the nose and under the tail
+  quad(0.87, 1, 0.14, 0.14, 0.62, 0.72, 0, 256, SLATE_H, CANVAS_H)
+  quad(-0.93, -1, 0.13, 0.13, 0.66, 0.76, 0, 256, SLATE_H, CANVAS_H)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  if (!pose) g.morphAttributes.position = [boardGeometry(1).attributes.position as THREE.BufferAttribute, boardGeometry(2).attributes.position as THREE.BufferAttribute]
+  return g
+}
+
+/** Chalk on a slate: the lines, sized to fit; and the yellow "ARDOISE" plate */
+export function drawSlate(ctx: CanvasRenderingContext2D, lines: readonly string[]): void {
+  ctx.fillStyle = '#26302f'
+  ctx.fillRect(0, 0, CANVAS_W, SLATE_H)
+  // Old chalk, wiped
+  ctx.fillStyle = 'rgba(235, 238, 230, 0.06)'
+  for (let i = 0; i < 9; i++) ctx.fillRect(30 + ((i * 53) % 420), 40 + ((i * 71) % 230), 90, 14)
+  const n = Math.max(1, lines.length)
+  const font = (px: number) => `bold ${px}px "Comic Sans MS", "Chalkboard SE", "Segoe Print", cursive`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  // One size for every line: the largest that fits the longest
+  let size = Math.min(78, Math.floor((SLATE_H - 40) / n) - 10)
+  ctx.font = font(size)
+  while (size > 20 && lines.some((l) => ctx.measureText(l).width > CANVAS_W - 40)) {
+    size -= 3
+    ctx.font = font(size)
+  }
+  lines.forEach((line, i) => {
+    const y = SLATE_H / 2 + (i - (n - 1) / 2) * (size + 14)
+    // Chalk: a soft pass, then the stroke
+    ctx.fillStyle = 'rgba(240, 242, 232, 0.35)'
+    ctx.fillText(line, CANVAS_W / 2 + 2, y + 2)
+    ctx.fillStyle = '#f1f2ea'
+    ctx.fillText(line, CANVAS_W / 2, y)
+  })
+  ctx.fillStyle = '#f2c21b'
+  ctx.fillRect(0, SLATE_H, 256, CANVAS_H - SLATE_H)
+  ctx.fillStyle = '#1b1c20'
+  ctx.font = 'bold 44px sans-serif'
+  ctx.fillText('ARDOISE', 128, SLATE_H + 33)
+  // The rest: plain (unused)
+  ctx.fillStyle = '#26302f'
+  ctx.fillRect(256, SLATE_H, 256, CANVAS_H - SLATE_H)
+}
+
+/** Seconds for the moto to settle on a new spot (it drops back or pulls ahead to its group) */
+const MOTO_SETTLE_S = 2.5
+/** Fastest it closes on its spot, m/s faster or slower than the group */
+const MOTO_CLOSE_MS = 12
+/** It enters this far ahead of its spot and drops back; leaves by pulling this far ahead */
+const MOTO_ENTER_M = 70
+const MOTO_GONE_M = 160
+/** Resting on the left foot when stopped, radians (negative: towards the left of travel) */
+const STOP_TILT = -0.11
+/** Drawn up to this far from the camera */
+const MOTO_DRAW_M = 900
+
+export interface MotoState {
+  on: boolean
+  leaving: boolean
+  /** Metres ahead of (positive) or behind its spot */
+  off: number
+  /** Its spot, and how fast that spot moves */
+  target: number
+  speed: number
+  lane: number
+}
+
+/**
+ * The moto's next state: it closes on its spot (the group's head + 8 m) easing over
+ * MOTO_SETTLE_S, never more than MOTO_CLOSE_MS faster or slower than the group; it enters
+ * MOTO_ENTER_M ahead and drops back, and leaves by pulling ahead. `still`: straight to its spot
+ */
+export function stepMoto(st: MotoState, spot: { distanceM: number; lane: number } | null, dt: number, still: boolean): MotoState {
+  const s = { ...st }
+  if (spot) {
+    if (!s.on || s.leaving) {
+      if (!s.on) {
+        s.off = still ? 0 : MOTO_ENTER_M
+        s.target = spot.distanceM
+        s.lane = spot.lane
+      } else s.off += s.target - spot.distanceM
+      s.on = true
+      s.leaving = false
+    } else {
+      // A new group: keep the moto where it is, its offset takes up the jump
+      if (Math.abs(spot.distanceM - s.target) > 30) s.off += s.target - spot.distanceM
+    }
+    if (dt > 0) s.speed += ((spot.distanceM - s.target) / dt - s.speed) * Math.min(1, dt * 2)
+    s.target = spot.distanceM
+    s.lane += (spot.lane - s.lane) * Math.min(1, dt * 1.5)
+    if (still) s.off = 0
+    else {
+      const want = s.off * Math.exp(-dt / MOTO_SETTLE_S)
+      const step = Math.max(-MOTO_CLOSE_MS * dt, Math.min(MOTO_CLOSE_MS * dt, want - s.off))
+      s.off += step
+    }
+  } else if (s.on) {
+    s.leaving = true
+    s.target += s.speed * dt
+    s.off += (still ? MOTO_GONE_M : MOTO_CLOSE_MS * dt)
+    if (s.off >= MOTO_GONE_M) {
+      s.on = false
+      s.leaving = false
+    }
+  }
+  return s
+}
+
+// ---------- the finish ----------
+
+const FIN = {
+  arch: C('#1f4fa8'), archDark: C('#183c80'), base: C('#2a2d33'), pole: C('#c9ccd2'), red: C('#d3121b'),
+  barrier: C('#b9bec6'), panels: [C('#f2c21b'), C('#f4f4f2'), C('#1f4fa8'), C('#e8641b')],
+  skin: [C('#e0ae8c'), C('#c98e6b'), C('#8d5a3f'), C('#f1c7a5')],
+  shirts: [C('#d0102a'), C('#1f56b8'), C('#f2b705'), C('#f4f4f2'), C('#3f8f5a'), C('#e8641b'), C('#7a3fa0'), C('#2a2d33'), C('#f2c21b'), C('#5fb3d9')],
+  legs: [C('#2b3b5c'), C('#3a3d44'), C('#6b5b45'), C('#20232a')],
+}
+/** The barriers line the last stretch, this long, on the shoulders */
+export const BARRIER_M = 200
+const BARRIER_LANE = 3.75
+const BARRIER_LEN = 2.2
+/** The arch's feet stand this far from our centre line (beyond the shoulders), its beam this high */
+const ARCH_HALF = 4.7
+const ARCH_H = 5.6
+/**
+ * Static banner atlas: ARRIVÉE (1024 × 160); the chequers (256 × 96) and the step numbers;
+ * SPRINT and KOM banners (512 × 96 each); the climb categories HC, 1-4 (96 × 96 cells)
+ */
+const ATLAS_W = 1024
+const ATLAS_H = 512
+const LINE_Y = 256
+const CAT_Y = 352
+const CATEGORIES = ['HC', '1', '2', '3', '4']
+/** A time trial's check banner (POINTAGE, 512 × 96 right of the categories) and its numbers (64 × 64 cells under them) */
+const CHECK_X = 512
+const NUM_Y = 448
+const CHECK_NUMS = 8
+
+/** A pseudo-random 0..1 from an integer (stable crowd) */
+const hash = (i: number) => {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
+
+export function drawBannerAtlas(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = '#1f4fa8'
+  ctx.fillRect(0, 0, ATLAS_W, 160)
+  ctx.fillStyle = '#f2c21b'
+  ctx.fillRect(0, 0, ATLAS_W, 12)
+  ctx.fillRect(0, 148, ATLAS_W, 12)
+  ctx.fillStyle = '#ffffff'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold 112px sans-serif'
+  ctx.fillText('ARRIVÉE', ATLAS_W / 2, 84)
+  // Chequers, 8 × 3
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
+    ctx.fillStyle = (i + j) % 2 ? '#111111' : '#f4f4f2'
+    ctx.fillRect(i * 32, 160 + j * 32, 32, 32)
+  }
+  ctx.fillStyle = '#f4f4f2'
+  ctx.fillRect(256, 160, ATLAS_W - 256, 96)
+  // The podium's step numbers, 96 × 96 cells from x = 256
+  ctx.fillStyle = '#1f4fa8'
+  ctx.font = 'bold 84px sans-serif'
+  for (let i = 0; i < 3; i++) ctx.fillText(String(i + 1), 256 + i * 96 + 48, 160 + 52)
+  // SPRINT: white on green
+  ctx.fillStyle = '#1f9a4a'
+  ctx.fillRect(0, LINE_Y, 512, 96)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, LINE_Y, 512, 6)
+  ctx.fillRect(0, LINE_Y + 90, 512, 6)
+  ctx.font = 'bold 66px sans-serif'
+  ctx.fillText('SPRINT', 256, LINE_Y + 50)
+  // KOM: red polka dots on white, the word in red on a white plate
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(512, LINE_Y, 512, 96)
+  ctx.fillStyle = '#e23a4e'
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 3; j++) {
+    ctx.beginPath()
+    ctx.arc(512 + 16 + i * 32 + (j % 2) * 16, LINE_Y + 16 + j * 32, 9, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(512 + 150, LINE_Y + 14, 212, 68)
+  ctx.fillStyle = '#c8102e'
+  ctx.font = 'bold 60px sans-serif'
+  ctx.fillText('KOM', 768, LINE_Y + 50)
+  // Categories: red on white with dots round the edge
+  CATEGORIES.forEach((c, i) => {
+    const x = i * 96
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(x, CAT_Y, 96, 96)
+    ctx.fillStyle = '#e23a4e'
+    for (const [dx, dy] of [[12, 12], [84, 12], [12, 84], [84, 84]]) {
+      ctx.beginPath()
+      ctx.arc(x + dx, CAT_Y + dy, 8, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#c8102e'
+    ctx.font = `bold ${c.length > 1 ? 52 : 70}px sans-serif`
+    ctx.fillText(c, x + 48, CAT_Y + 52)
+  })
+  // POINTAGE (the time check): white on near-black, red bands, a stopwatch at the left
+  ctx.fillStyle = '#1b1d22'
+  ctx.fillRect(CHECK_X, CAT_Y, 512, 96)
+  ctx.fillStyle = '#d3121b'
+  ctx.fillRect(CHECK_X, CAT_Y, 512, 8)
+  ctx.fillRect(CHECK_X, CAT_Y + 88, 512, 8)
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 6
+  ctx.beginPath()
+  ctx.arc(CHECK_X + 56, CAT_Y + 52, 24, 0, Math.PI * 2)
+  ctx.moveTo(CHECK_X + 56, CAT_Y + 52)
+  ctx.lineTo(CHECK_X + 56, CAT_Y + 36)
+  ctx.moveTo(CHECK_X + 50, CAT_Y + 22)
+  ctx.lineTo(CHECK_X + 62, CAT_Y + 22)
+  ctx.stroke()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 60px sans-serif'
+  ctx.fillText('POINTAGE', CHECK_X + 290, CAT_Y + 52)
+  // The check numbers: white on red
+  for (let i = 0; i < CHECK_NUMS; i++) {
+    ctx.fillStyle = '#d3121b'
+    ctx.fillRect(i * 64, NUM_Y, 64, 64)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 50px sans-serif'
+    ctx.fillText(String(i + 1), i * 64 + 32, NUM_Y + 35)
+  }
+}
+
+// ---------- intermediate sprint and KOM lines ----------
+
+export interface LineGeometry {
+  solid: THREE.BufferGeometry
+  textured: THREE.BufferGeometry
+  centre: THREE.Vector3
+}
+
+/** A gantry's line: a sprint, a KOM (its category), or a time trial's check (`category`: its number) */
+export type GantryLine = Omit<LineProp, 'kind'> & { kind: LineProp['kind'] | 'check' }
+
+/** A gantry over our road at a sprint, KOM or time-check line: two poles, the bar, the banner on both faces (the KOM with its category, the check with its number) */
+export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number, z: number) => number): LineGeometry {
+  const k = new Kit()
+  const tp: number[] = []
+  const tuv: number[] = []
+  const sAt = Math.max(0, Math.min(track.total, line.atM))
+  const p = trackAt(track, sAt)
+  const [tx, tz] = tangentAt(track, sAt, 4)
+  const rx = -tz
+  const rz = tx
+  const W = (along: number, l: number, y: number) => v(p.x + tx * along + rx * l, y, p.z + tz * along + rz * l)
+  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, u0: number, v0: number, u1: number, v1: number) => {
+    const U = (u: number) => u / ATLAS_W
+    const V = (vv: number) => 1 - vv / ATLAS_H
+    for (const [q, uu, vv] of [[a, U(u0), V(v1)], [b, U(u1), V(v1)], [c, U(u1), V(v0)], [a, U(u0), V(v1)], [c, U(u1), V(v0)], [d, U(u0), V(v0)]] as Array<[THREE.Vector3, number, number]>) {
+      tp.push(q.x, q.y, q.z)
+      tuv.push(uu, vv)
+    }
+  }
+  const y = p.y
+  for (const side of [-1, 1]) {
+    const foot = W(0, side * ARCH_HALF, 0)
+    const g = Math.min(y, groundY(foot.x, foot.z))
+    const h = y + 5.7 - g
+    k.add(new THREE.CylinderGeometry(0.1, 0.12, h + 0.6, 6), new THREE.Matrix4().setPosition(foot.x, g + h / 2 - 0.3, foot.z), FIN.pole)
+  }
+  const bar = new THREE.Matrix4().makeBasis(v(tx, 0, tz), v(0, 1, 0), v(rx, 0, rz)).setPosition(p.x, y + 5.7, p.z)
+  k.add(new THREE.BoxGeometry(0.1, 0.1, ARCH_HALF * 2), bar, FIN.pole)
+  // The banner's backing board
+  const board = new THREE.Matrix4().makeBasis(v(tx, 0, tz), v(0, 1, 0), v(rx, 0, rz)).setPosition(p.x, y + 5.05, p.z)
+  k.add(new THREE.BoxGeometry(0.06, 1.1, 6.4), board, FIN.pole)
+  const kom = line.kind === 'kom'
+  const check = line.kind === 'check'
+  const num = check ? Math.max(1, Math.min(CHECK_NUMS, Number(line.category) || 1)) - 1 : -1
+  const cat = kom ? CATEGORIES.indexOf(String(line.category ?? '').toUpperCase()) : check ? num : -1
+  const wide = cat >= 0 ? 2.4 : 3.1
+  const [u0, u1] = check ? [CHECK_X, CHECK_X + 512] : kom ? [512, 1024] : [0, 512]
+  const bannerY = check ? CAT_Y : LINE_Y
+  for (const face of [-1, 1]) {
+    // Facing the riders coming in (-t) and the other way; the viewer's left is the road's left (-r) from the front
+    const o = face * 0.035
+    const L = (l: number) => (face < 0 ? l : -l)
+    const left = cat >= 0 ? -3.1 : -wide
+    quad(W(o, L(left), y + 4.55), W(o, L(left + wide * 2), y + 4.55), W(o, L(left + wide * 2), y + 5.55), W(o, L(left), y + 5.55), u0, bannerY, u1, bannerY + 96)
+    if (check) quad(W(o, L(2.0), y + 4.55), W(o, L(3.1), y + 4.55), W(o, L(3.1), y + 5.55), W(o, L(2.0), y + 5.55), num * 64, NUM_Y, num * 64 + 64, NUM_Y + 64)
+    else if (cat >= 0) quad(W(o, L(2.0), y + 4.55), W(o, L(3.1), y + 4.55), W(o, L(3.1), y + 5.55), W(o, L(2.0), y + 5.55), cat * 96, CAT_Y, cat * 96 + 96, CAT_Y + 96)
+  }
+  const textured = new THREE.BufferGeometry()
+  textured.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
+  textured.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2))
+  textured.computeVertexNormals()
+  textured.computeBoundingSphere()
+  return { solid: k.geometry(), textured, centre: v(p.x, y, p.z) }
+}
+
+// ---------- road-race team cars and KOM summit crowds / chalk ----------
+
+const CAR_COL = {
+  body: C('#f3f2ee'), glass: C('#26303b'), bumper: C('#2a2d33'), tyre: C('#1b1c20'),
+  lamp: C('#fff6d8'), tail: C('#c81818'), rack: C('#8a8f98'), dark: C('#23262c'), team: C('#ffffff'),
+}
+
+/** Estate team car (~450 tris) with roof rack & 3 spare road bikes; #ffffff band & bike frames take the team colour */
+export function roadTeamCarGeometry(): THREE.BufferGeometry {
+  const k = new Kit()
+  k.box(0, 0.64, 0, 4.7, 0.72, 1.82, CAR_COL.body)
+  k.box(0, 0.78, 0, 4.72, 0.14, 1.84, CAR_COL.team)
+  k.box(-0.45, 1.27, 0, 3.0, 0.56, 1.7, CAR_COL.glass)
+  k.box(-0.45, 1.58, 0, 3.05, 0.07, 1.74, CAR_COL.body)
+  for (const x of [1.04, -1.94]) k.box(x, 1.27, 0, 0.1, 0.56, 1.72, CAR_COL.body)
+  k.box(0, 0.32, 0, 4.76, 0.2, 1.86, CAR_COL.bumper)
+  for (const z of [-0.62, 0.62]) {
+    k.box(2.36, 0.8, z, 0.05, 0.14, 0.34, CAR_COL.lamp)
+    k.box(-2.36, 0.86, z, 0.05, 0.16, 0.3, CAR_COL.tail)
+  }
+  for (const [x, z] of [[1.45, 0.82], [1.45, -0.82], [-1.45, 0.82], [-1.45, -0.82]]) {
+    k.add(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 10), new THREE.Matrix4().compose(v(x, 0.33, z), new THREE.Quaternion().setFromAxisAngle(v(1, 0, 0), Math.PI / 2), v(1, 1, 1)), CAR_COL.tyre)
+  }
+  for (const x of [0.45, -1.35]) k.box(x, 1.66, 0, 0.06, 0.06, 1.8, CAR_COL.rack)
+  for (const z of [-0.6, 0, 0.6]) {
+    const y0 = 1.69
+    for (const x of [0.12, -1.02]) {
+      k.add(new THREE.CylinderGeometry(0.31, 0.31, 0.04, 10), new THREE.Matrix4().compose(v(x, y0 + 0.31, z), new THREE.Quaternion().setFromAxisAngle(v(1, 0, 0), Math.PI / 2), v(1, 1, 1)), CAR_COL.tyre)
+    }
+    k.bar(v(-0.6, y0 + 0.32, z), v(-0.34, y0 + 0.78, z), 0.03, 0.05, CAR_COL.team)
+    k.bar(v(-0.6, y0 + 0.32, z), v(0.0, y0 + 0.72, z), 0.03, 0.05, CAR_COL.team)
+    k.bar(v(-0.34, y0 + 0.78, z), v(0.02, y0 + 0.76, z), 0.025, 0.04, CAR_COL.team)
+    k.bar(v(-0.6, y0 + 0.32, z), v(-1.02, y0 + 0.31, z), 0.02, 0.03, CAR_COL.team)
+  }
+  k.bar(v(-1.9, 1.62, 0), v(-2.2, 2.35, 0), 0.015, 0.015, CAR_COL.dark)
+  return k.geometry()
+}
+
+const CHALK_W = 512
+const CHALK_H = 256
+
+/** Transparent tarmac chalk inscriptions (4 cells of 256 × 128) */
+export function drawChalkAtlas(ctx: CanvasRenderingContext2D): void {
+  ctx.clearRect(0, 0, CHALK_W, CHALK_H)
+  const cells: Array<[number, number, string, string]> = [
+    [0, 0, 'ALLEZ!', 'rgba(248, 248, 244, 0.85)'],
+    [256, 0, 'VAMOS!', 'rgba(247, 218, 72, 0.85)'],
+    [0, 128, 'VAI!', 'rgba(248, 248, 244, 0.85)'],
+    [256, 128, 'HOP! HOP!', 'rgba(247, 218, 72, 0.85)'],
+  ]
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (const [cx, cy, label, col] of cells) {
+    ctx.save()
+    ctx.translate(cx + 128, cy + 64)
+    ctx.rotate((cx === 0 ? -1 : 1) * 0.08)
+    ctx.font = 'bold 54px "Comic Sans MS", "Chalkboard SE", sans-serif'
+    ctx.fillStyle = col
+    ctx.fillText(label, 0, 0)
+    // Polka dots / chalk brush texture
+    ctx.fillStyle = 'rgba(232, 48, 66, 0.7)'
+    for (const [dx, dy] of [[-95, -34], [96, 32]]) {
+      ctx.beginPath()
+      ctx.arc(dx, dy, 10, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+
+/**
+ * KOM summit mountain fans along both verges (70–130 m before the gantry) and painted tarmac
+ * chalk messages across the road surface.
+ */
+export function komSummitGeometry(track: Track, line: LineProp, groundY: (x: number, z: number) => number): LineGeometry {
+  const k = new Kit()
+  const tp: number[] = []
+  const tuv: number[] = []
+  const cat = String(line.category ?? '').toUpperCase()
+  const spanM = cat === 'HC' || cat === '1' ? 130 : cat === '2' ? 95 : 65
+  const sEnd = Math.min(track.total, line.atM)
+  const sStart = Math.max(0, sEnd - spanM)
+  const frame = (s: number) => {
+    const p = trackAt(track, s)
+    const [tx, tz] = tangentAt(track, s, 4)
+    return { p, tx, tz, rx: -tz, rz: tx }
+  }
+  const W = (f: ReturnType<typeof frame>, along: number, l: number, y: number) => v(f.p.x + f.tx * along + f.rx * l, y, f.p.z + f.tz * along + f.rz * l)
+  const boxAt = (f: ReturnType<typeof frame>, c: THREE.Vector3, hu: number, hv: number, hw: number, col: THREE.Color) => {
+    const m = new THREE.Matrix4().makeBasis(v(f.tx, 0, f.tz), v(0, 1, 0), v(f.rx, 0, f.rz)).setPosition(c)
+    k.add(new THREE.BoxGeometry(hu * 2, hv * 2, hw * 2), m, col)
+  }
+  const chalkQuad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, cell: number) => {
+    const colIdx = cell % 2
+    const rowIdx = Math.floor(cell / 2) % 2
+    const u0 = (colIdx * 256) / CHALK_W
+    const u1 = ((colIdx + 1) * 256) / CHALK_W
+    const v0 = 1 - (rowIdx * 128) / CHALK_H
+    const v1 = 1 - ((rowIdx + 1) * 128) / CHALK_H
+    for (const [q, uu, vv] of [[a, u0, v1], [b, u1, v1], [c, u1, v0], [a, u0, v1], [c, u1, v0], [d, u0, v0]] as Array<[THREE.Vector3, number, number]>) {
+      tp.push(q.x, q.y, q.z)
+      tuv.push(uu, vv)
+    }
+  }
+  // Roadside mountain fans (no barriers except a short 20 m chute on HC / cat 1)
+  const stepM = 3.2
+  const seed0 = Math.round(line.atM)
+  for (let s = sStart, idx = 0; s < sEnd + 16; s += stepM, idx++) {
+    const f = frame(s)
+    const busy = s <= sEnd ? 0.45 + 0.55 * ((s - sStart) / Math.max(1, sEnd - sStart)) : 0.45
+    for (const side of [-1, 1]) {
+      const id = seed0 + idx * 7 + (side > 0 ? 3 : 0)
+      if (hash(id) > busy) continue
+      const lp = side * (3.6 + hash(id + 5) * 0.85)
+      const pp = W(f, (hash(id + 2) - 0.5) * 1.4, lp, 0)
+      const roadY = f.p.y + roadProfileY(lp, 3)
+      const gy = Math.max(groundY(pp.x, pp.z), roadY - 0.4)
+      const tall = 0.92 + hash(id + 11) * 0.18
+      const polka = hash(id + 29) < 0.22
+      const shirt = polka ? FIN.red : FIN.shirts[Math.floor(hash(id + 13) * FIN.shirts.length)]
+      boxAt(f, v(pp.x, gy + 0.42 * tall, pp.z), 0.11, 0.42 * tall, 0.16, FIN.legs[Math.floor(hash(id + 17) * FIN.legs.length)])
+      boxAt(f, v(pp.x, gy + 1.1 * tall, pp.z), 0.13, 0.28 * tall, 0.21, shirt)
+      k.add(new THREE.OctahedronGeometry(0.13, 0), new THREE.Matrix4().setPosition(pp.x, gy + 1.52 * tall, pp.z), FIN.skin[Math.floor(hash(id + 19) * FIN.skin.length)])
+      if (hash(id + 23) < 0.6) {
+        for (const e of [-1, 1]) boxAt(f, W(f, 0, lp + e * 0.2, gy + 1.55 * tall), 0.04, 0.22, 0.04, shirt)
+      }
+    }
+  }
+  // Tarmac chalk messages across the road crown
+  const chalkStart = Math.max(0, sEnd - (spanM + 20))
+  for (let s = chalkStart, c = 0; s < sEnd - 8; s += 16, c++) {
+    const f = frame(s)
+    const l0 = -1.7 + (hash(seed0 + c * 11) - 0.5) * 0.8
+    const l1 = l0 + 2.6
+    const y0 = f.p.y + roadProfileY(l0, 3) + 0.02
+    const y1 = f.p.y + roadProfileY(l1, 3) + 0.02
+    chalkQuad(W(f, -0.75, l0, y0), W(f, -0.75, l1, y1), W(f, 0.75, l1, y1), W(f, 0.75, l0, y0), c)
+  }
+  const textured = new THREE.BufferGeometry()
+  textured.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
+  textured.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2))
+  textured.computeVertexNormals()
+  textured.computeBoundingSphere()
+  const cAt = trackAt(track, sEnd)
+  return { solid: k.geometry(), textured, centre: v(cAt.x, cAt.y, cAt.z) }
+}
+
+// ---------- the podium ----------
+
+/** The podium stands this far past the line, on our road */
+export const PODIUM_AFTER_M = 38
+/** Steps: across offset (viewer's left is the second), height, by position */
+const STEP = { 1: { l: 0, h: 1.0 }, 2: { l: -1.3, h: 0.7 }, 3: { l: 1.3, h: 0.45 } } as const
+const POD = { step: C('#f4f4f2'), stepSide: C('#d8dbe0'), back: C('#1f4fa8'), skin: C('#e0ae8c'), bib: C('#1b1e24'), shoe: C('#f5f5f2'), stem: C('#3f8f5a'), flowers: [C('#f2c21b'), C('#e0187a'), C('#f4f4f2')], user: C('#e0187a') }
+
+export interface PodiumGeometry {
+  solid: THREE.BufferGeometry
+  textured: THREE.BufferGeometry
+  /** Its middle at head height, and the way it faces (towards the line) */
+  focus: { x: number; y: number; z: number; fx: number; fz: number }
+}
+
+/** The podium past the finish: three steps with their numbers, the backdrop, the riders in their kits with flowers */
+export function podiumGeometry(track: Track, finishM: number, steps: readonly PodiumStep[]): PodiumGeometry {
+  const k = new Kit()
+  const tp: number[] = []
+  const tuv: number[] = []
+  // Past the line, or before it when the route ends at the line (the arch then stands behind it)
+  const sAt = finishM + PODIUM_AFTER_M <= track.total - 5 ? finishM + PODIUM_AFTER_M : Math.max(0, finishM - PODIUM_AFTER_M)
+  const p = trackAt(track, sAt)
+  const [tx, tz] = tangentAt(track, sAt, 4)
+  // It faces back down the road: front = -t; the viewer's left (facing it) is the road's right
+  const fx = -tx
+  const fz = -tz
+  const lx = tz
+  const lz = -tx
+  const base = p.y + 0.06
+  const P = (front: number, left: number, y: number) => v(p.x + fx * front + lx * left, y, p.z + fz * front + lz * left)
+  const box = (c: THREE.Vector3, hf: number, hv: number, hl: number, col: THREE.Color) => {
+    const m = new THREE.Matrix4().makeBasis(v(fx, 0, fz), v(0, 1, 0), v(lx, 0, lz)).setPosition(c)
+    k.add(new THREE.BoxGeometry(hf * 2, hv * 2, hl * 2), m, col)
+  }
+  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, u0: number, v0: number, u1: number, v1: number) => {
+    const U = (u: number) => u / ATLAS_W
+    const V = (vv: number) => 1 - vv / ATLAS_H
+    for (const [q, uu, vv] of [[a, U(u0), V(v1)], [b, U(u1), V(v1)], [c, U(u1), V(v0)], [a, U(u0), V(v1)], [c, U(u1), V(v0)], [d, U(u0), V(v0)]] as Array<[THREE.Vector3, number, number]>) {
+      tp.push(q.x, q.y, q.z)
+      tuv.push(uu, vv)
+    }
+  }
+  // Backdrop with the ARRIVÉE banner
+  box(P(-1.4, 0, base + 1.6), 0.05, 1.6, 3.4, POD.back)
+  quad(P(-1.33, 3.2, base + 2.6), P(-1.33, -3.2, base + 2.6), P(-1.33, -3.2, base + 3.15), P(-1.33, 3.2, base + 3.15), 0, 0, ATLAS_W, 160)
+  for (const pos of [1, 2, 3] as const) {
+    const st = STEP[pos]
+    box(P(0, -st.l, base + st.h / 2), 0.6, st.h / 2, 0.62, POD.step)
+    box(P(0, -st.l, base + st.h + 0.01), 0.62, 0.015, 0.64, POD.stepSide)
+    // The number on its front face (seen from the front, left to right)
+    const y0 = base + st.h * 0.2
+    const y1 = base + st.h * 0.2 + Math.min(0.5, st.h * 0.62)
+    const half = (y1 - y0) / 2
+    quad(P(0.605, -st.l + half, y0), P(0.605, -st.l - half, y0), P(0.605, -st.l - half, y1), P(0.605, -st.l + half, y1), 256 + (pos - 1) * 96, 160, 256 + pos * 96, 256)
+    const rider = steps.find((x) => x.position === pos)
+    if (!rider) continue
+    const kit = C(rider.colour)
+    const top = base + st.h + 0.03
+    const at = (front: number, left: number, y: number) => P(front, -st.l + left, top + y)
+    // Legs (bib shorts, skin, shoes), the jersey, arms, head (a cap in the team colour)
+    for (const side of [-1, 1]) {
+      box(at(0, side * 0.1, 0.62), 0.08, 0.2, 0.07, POD.bib)
+      box(at(0, side * 0.1, 0.24), 0.06, 0.2, 0.055, POD.skin)
+      box(at(0.03, side * 0.1, 0.03), 0.11, 0.03, 0.05, POD.shoe)
+    }
+    box(at(0, 0, 1.08), 0.12, 0.27, 0.2, kit)
+    k.add(new THREE.OctahedronGeometry(0.13, 0), new THREE.Matrix4().setPosition(at(0, 0, 1.5)), POD.skin)
+    box(at(0, 0, 1.6), 0.13, 0.04, 0.13, kit)
+    // Arms: the winner holds the flowers up, the others hold them in front
+    const up = pos === 1
+    for (const side of [-1, 1]) {
+      const hand = up && side > 0 ? at(0.05, 0.28, 1.75) : at(0.22, side * 0.16, 1.02)
+      k.bar(at(0, side * 0.24, 1.3), hand, 0.07, 0.07, kit)
+    }
+    const hand = up ? at(0.05, 0.28, 1.75) : at(0.24, 0.16, 1.02)
+    k.bar(hand, v(hand.x, hand.y + 0.32, hand.z), 0.03, 0.03, POD.stem)
+    for (let f = 0; f < 5; f++) {
+      const a = (f / 5) * Math.PI * 2
+      const m = new THREE.Matrix4().setPosition(hand.x + Math.cos(a) * 0.07, hand.y + 0.36 + (f % 2) * 0.05, hand.z + Math.sin(a) * 0.07)
+      k.add(new THREE.OctahedronGeometry(0.06, 0), m, POD.flowers[f % POD.flowers.length])
+    }
+    // You: a course-magenta chevron above your head
+    if (rider.isUser) {
+      const c = at(0, 0, 2.2)
+      const g = new THREE.BufferGeometry().setFromPoints([P(0, -st.l - 0.18, top + 2.35), P(0, -st.l + 0.18, top + 2.35), c, P(0, -st.l + 0.18, top + 2.35), P(0, -st.l - 0.18, top + 2.35), c])
+      k.add(g, new THREE.Matrix4(), POD.user)
+    }
+  }
+  const textured = new THREE.BufferGeometry()
+  textured.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
+  textured.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2))
+  textured.computeVertexNormals()
+  textured.computeBoundingSphere()
+  return { solid: k.geometry(), textured, focus: { x: p.x, y: base + 1.9, z: p.z, fx, fz } }
+}
+
+export interface FinishGeometry {
+  solid: THREE.BufferGeometry
+  callers: Caller[]
+  /** Banner faces and the chequered line, on the atlas */
+  textured: THREE.BufferGeometry
+  /** Where it all is, for the draw distance */
+  centre: THREE.Vector3
+}
+
+/**
+ * The finish in world coordinates: the arch at `finishM` (feet beyond the shoulders, the ARRIVÉE
+ * banner on both faces of its beam), the chequered line across the road, barriers on both
+ * shoulders over the last BARRIER_M with a crowd behind them, and the flamme rouge gantry at
+ * `flammeM` with its red triangle hanging over the road
+ */
+export function finishGeometry(track: Track, finishM: number, flammeM: number, groundY: (x: number, z: number) => number): FinishGeometry {
+  const k = new Kit()
+  const tp: number[] = []
+  const tuv: number[] = []
+  const frame = (s: number) => {
+    const p = trackAt(track, s)
+    const [tx, tz] = tangentAt(track, s, 4)
+    // Right of travel: (-tz, tx)
+    return { p, tx, tz, rx: -tz, rz: tx }
+  }
+  /** World point: `s` along, `l` right of the centre line, `y` absolute */
+  const W = (f: ReturnType<typeof frame>, along: number, l: number, y: number) => v(f.p.x + f.tx * along + f.rx * l, y, f.p.z + f.tz * along + f.rz * l)
+  /** A box with its own axes along the road (u), up, across (w), centred at c */
+  const boxAt = (f: ReturnType<typeof frame>, c: THREE.Vector3, hu: number, hv: number, hw: number, col: THREE.Color) => {
+    const m = new THREE.Matrix4().makeBasis(v(f.tx, 0, f.tz), v(0, 1, 0), v(f.rx, 0, f.rz)).setPosition(c)
+    k.add(new THREE.BoxGeometry(hu * 2, hv * 2, hw * 2), m, col)
+  }
+  const texQuad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, u0: number, v0: number, u1: number, v1: number) => {
+    // a b c d counter-clockwise from the viewer, a bottom-left; u, v in atlas pixels (v down)
+    const U = (u: number) => u / ATLAS_W
+    const V = (vv: number) => 1 - vv / ATLAS_H
+    const pts: Array<[THREE.Vector3, number, number]> = [[a, U(u0), V(v1)], [b, U(u1), V(v1)], [c, U(u1), V(v0)], [a, U(u0), V(v1)], [c, U(u1), V(v0)], [d, U(u0), V(v0)]]
+    for (const [q, uu, vv] of pts) {
+      tp.push(q.x, q.y, q.z)
+      tuv.push(uu, vv)
+    }
+  }
+  // ---- the arch ----
+  const f = frame(finishM)
+  const road = f.p.y
+  for (const side of [-1, 1]) {
+    const foot = W(f, 0, side * ARCH_HALF, 0)
+    const g = Math.min(road, groundY(foot.x, foot.z))
+    const h = road + ARCH_H - g
+    const m = new THREE.Matrix4().setPosition(foot.x, g + h / 2 - 0.4, foot.z)
+    k.add(new THREE.CylinderGeometry(0.42, 0.5, h + 0.8, 10), m, FIN.arch)
+    boxAt(f, v(foot.x, g + 0.25, foot.z), 0.7, 0.35, 0.7, FIN.base)
+  }
+  const beamY = road + ARCH_H
+  boxAt(f, v(f.p.x, beamY, f.p.z), 0.45, 0.6, ARCH_HALF + 0.4, FIN.archDark)
+  // The banner on both faces: facing the riders coming in (-u) and the other way
+  const hw = ARCH_HALF - 0.2
+  for (const face of [-1, 1]) {
+    const o = face * 0.47
+    const bl = W(f, o, face < 0 ? -hw : hw, beamY - 0.55)
+    const br = W(f, o, face < 0 ? hw : -hw, beamY - 0.55)
+    const tr = W(f, o, face < 0 ? hw : -hw, beamY + 0.55)
+    const tl = W(f, o, face < 0 ? -hw : hw, beamY + 0.55)
+    texQuad(bl, br, tr, tl, 0, 0, ATLAS_W, 160)
+  }
+  // The chequered line across the road (1.2 m deep, 30 cm squares), on the asphalt's crown
+  const lineY = (l: number) => road + roadProfileY(l, 3) + 0.02
+  for (let q = 0; q < 6; q++) {
+    const l0 = -3 + q
+    const l1 = l0 + 1
+    texQuad(W(f, -0.6, l0, lineY(l0)), W(f, -0.6, l1, lineY(l1)), W(f, 0.6, l1, lineY(l1)), W(f, 0.6, l0, lineY(l0)), 0, 160, 96, 256)
+  }
+  const callers: Caller[] = []
+  // ---- barriers and the crowd, the last BARRIER_M (and 30 m past the line) ----
+  for (let s0 = finishM - BARRIER_M; s0 < finishM + 30; s0 += BARRIER_LEN) {
+    const fb = frame(s0 + BARRIER_LEN / 2)
+    for (const side of [-1, 1]) {
+      const l = side * BARRIER_LANE
+      const y0 = fb.p.y + roadProfileY(l, 3)
+      const n = Math.round(s0 / BARRIER_LEN)
+      // Frame, sponsor panel, feet
+      boxAt(fb, W(fb, 0, l, y0 + 1.05), BARRIER_LEN / 2 - 0.05, 0.03, 0.03, FIN.barrier)
+      boxAt(fb, W(fb, 0, l, y0 + 0.62), BARRIER_LEN / 2 - 0.08, 0.36, 0.02, FIN.panels[n % FIN.panels.length])
+      for (const e of [-1, 1]) boxAt(fb, W(fb, e * (BARRIER_LEN / 2 - 0.08), l, y0 + 0.52), 0.025, 0.52, 0.025, FIN.barrier)
+      // Two rows of people behind, thinning away from the line
+      const busy = 1 - (finishM - s0) / (BARRIER_M * 1.6)
+      // A second row only near the line
+      const rows = finishM - s0 < 90 ? 2 : 1
+      for (let row = 0; row < rows; row++) {
+        for (let j = 0; j < 2; j++) {
+          const id = n * 8 + (side > 0 ? 4 : 0) + row * 2 + j
+          if (hash(id) > busy - row * 0.25) continue
+          const along = (j - 0.5) * 1.0 + (hash(id + 7) - 0.5) * 0.4
+          const lp = side * (BARRIER_LANE + 0.55 + row * 0.75 + hash(id + 3) * 0.2)
+          const pp = W(fb, along, lp, 0)
+          const gy = Math.max(groundY(pp.x, pp.z), y0 - 0.4)
+          const tall = 0.92 + hash(id + 11) * 0.18
+          // Select actual front-row mouths on opposite sides of the run-in.
+          const station = s0 + BARRIER_LEN / 2 + along
+          if (!row && ((callers.length === 0 && side < 0 && station >= finishM - 155) ||
+              (callers.length === 1 && side > 0 && station >= finishM - 36))) {
+            callers.push({ s: station, x: pp.x, y: gy + 1.52 * tall, z: pp.z, index: Math.round(finishM / 37) + callers.length })
+          }
+          const shirt = FIN.shirts[Math.floor(hash(id + 13) * FIN.shirts.length)]
+          boxAt(fb, v(pp.x, gy + 0.42 * tall, pp.z), 0.11, 0.42 * tall, 0.16, FIN.legs[Math.floor(hash(id + 17) * FIN.legs.length)])
+          boxAt(fb, v(pp.x, gy + 1.1 * tall, pp.z), 0.13, 0.28 * tall, 0.21, shirt)
+          const skin = FIN.skin[Math.floor(hash(id + 19) * FIN.skin.length)]
+          const head = new THREE.Matrix4().setPosition(pp.x, gy + 1.52 * tall, pp.z)
+          k.add(new THREE.IcosahedronGeometry(.15, 0), head, skin)
+          const pose = hash(id + 23)
+          const towardRoad = -side
+          if (pose > .62) {
+            boxAt(fb, W(fb, along, lp + towardRoad * .035, gy + 1.64 * tall), .135, .046, .175, shirt)
+          }
+          // Face the riders. Shoulder separation is along the road, not across it.
+          for (const sign of [-1, 1]) {
+            const high = pose < .23 || (pose < .47 && sign > 0)
+            const reach = high ? .32 : .10
+            const shoulder = W(fb, along + sign * .12, lp, gy + 1.29 * tall)
+            const hand = W(fb, along + sign * reach, lp + towardRoad * (high ? .15 : .31),
+              gy + (high ? 1.87 + hash(id + 29) * .16 : 1.12 + pose * .23) * tall)
+            k.bar(shoulder, hand, .094, .096, skin)
+          }
+        }
+      }
+    }
+  }
+  // ---- the flamme rouge: a light gantry, the red triangle hanging over the road ----
+  const fr = frame(flammeM)
+  const ry = fr.p.y
+  for (const side of [-1, 1]) {
+    const foot = W(fr, 0, side * ARCH_HALF, 0)
+    const g = Math.min(ry, groundY(foot.x, foot.z))
+    const h = ry + 5.2 - g
+    k.add(new THREE.CylinderGeometry(0.08, 0.1, h + 0.6, 6), new THREE.Matrix4().setPosition(foot.x, g + h / 2 - 0.3, foot.z), FIN.pole)
+  }
+  boxAt(fr, v(fr.p.x, ry + 5.2, fr.p.z), 0.06, 0.06, ARCH_HALF, FIN.pole)
+  // The triangle, point down, both faces
+  const tri = [W(fr, 0, -1.3, ry + 5.15), W(fr, 0, 1.3, ry + 5.15), W(fr, 0, 0, ry + 2.9)]
+  const triGeo = new THREE.BufferGeometry().setFromPoints([tri[0], tri[2], tri[1], tri[0], tri[1], tri[2]])
+  k.add(triGeo, new THREE.Matrix4(), FIN.red)
+  const textured = new THREE.BufferGeometry()
+  textured.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
+  textured.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2))
+  textured.computeVertexNormals()
+  textured.computeBoundingSphere()
+  return { solid: k.geometry(), textured, centre: v(f.p.x, road, f.p.z), callers }
+}
+
+// ---------- the scene ----------
+
+export interface RacePropsScene {
+  /** Once a frame: the props now (null: none), seconds since the last frame, reduced motion */
+  update(props: RaceProps | null, dt: number, cam: THREE.Vector3, still: boolean, riderM?: number): void
+  setWords(words: SlateWords): void
+  /** A podium stands (the race is over) */
+  hasPodium(): boolean
+  /** The camera on the podium (when there is one), or not */
+  setPodiumView(on: boolean): void
+  /** Review: what is drawn */
+  stats(): string
+  /** Review: where the moto is, and its heading (null when off or not drawn) */
+  where(): { x: number; y: number; z: number; fx: number; fz: number } | null
+  /** The podium to look at once the race is over (the camera orbits it), null otherwise */
+  podiumFocus(): { x: number; y: number; z: number; fx: number; fz: number } | null
+  /** Review: the arch and the flamme rouge (null before the finish is built) */
+  callerAt(s: number): Caller | undefined
+  finishWhere(): { arch: { x: number; y: number; z: number; fx: number; fz: number }; flamme: { x: number; y: number; z: number; fx: number; fz: number } } | null
+  /** Review: the sprint and KOM gantries */
+  linesWhere(): Array<{ x: number; y: number; z: number; fx: number; fz: number }>
+  dispose(): void
+}
+
+const DEFAULT_WORDS: SlateWords = { break: 'Break', chase: 'Chase', peloton: 'Peloton', gruppetto: 'Gruppetto' }
+
+// Created lazily by the active race provider. A training partner uses the
+// rider renderer too, but never owns this group or any of its vehicles.
+export function raceCoverage(
+  scene: THREE.Scene,
+  track: Track,
+  material: THREE.Material,
+  ground: (x: number, z: number) => number,
+) {
+  const root = new THREE.Group()
+  root.name = 'race-coverage'
+  const dark = new THREE.Color('#172032')
+  const glass = new THREE.Color('#366a94')
+  const white = new THREE.Color('#fffbef')
+  const hiVis = new THREE.Color('#ff9f19')
+  const skin = new THREE.Color('#c18252')
+  const mesh = (kit: Kit, name: string) => {
+    const m = new THREE.Mesh(kit.geometry(), material)
+    m.name = name
+    m.userData.kind = 'race-props'
+    root.add(m)
+    return m
+  }
+  const cabin = new Kit()
+  cabin.add(new THREE.IcosahedronGeometry(1, 1), new THREE.Matrix4().makeScale(2.84, 1.26, 1.13), white)
+  cabin.add(
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.Matrix4().makeScale(1.81, 1.06, 1.06).setPosition(1.19, 0.25, 0),
+    glass,
+  )
+  cabin.bar(v(-1, 0, 0), v(-7.3, 0.97, 0), 0.48, 0.46, hiVis)
+  cabin.bar(v(-7, 0.47, 0), v(-7.86, 2.24, 0), 0.17, 0.71, white)
+  cabin.box(-6.48, 0.94, 0, 0.62, 0.16, 3.54, dark)
+  cabin.box(0, 1.46, 0, 0.32, 1.11, 0.32, dark)
+  cabin.box(1.93, -1.06, 0, 0.61, 0.7, 0.62, dark)
+  for (const s of [-1, 1]) {
+    cabin.box(0, -1.6, s, 4.36, 0.16, 0.17, dark)
+    for (const x of [-1, 1]) cabin.bar(v(x, -0.61, s * 0.54), v(x, -1.6, s), 0.13, 0.14, dark)
+  }
+  const heli = mesh(cabin, 'race-helicopter')
+  const blades = new Kit()
+  blades.box(0, 0, 0, 12.41, 0.074, 0.29, dark).box(0, 0, 0, 0.29, 0.074, 12.41, dark)
+  const rotor = mesh(blades, 'race-rotor')
+  heli.add(rotor)
+  rotor.position.y = 2
+  const press = new Kit()
+  press.box(0, 1.09, 0, 0.32, 0.61, 0.47, hiVis).box(0, 1.55, 0, 0.34, 0.34, 0.33, skin)
+  press.box(0.043, 1.76, 0, 0.51, 0.11, 0.39, dark)
+  press
+    .box(0.29, 1.6, 0, 0.21, 0.23, 0.36, dark)
+    .box(0.56, 1.62, 0, 0.4, 0.18, 0.21, white)
+    .box(0.8, 1.62, 0, 0.17, 0.23, 0.24, dark)
+  for (const s of [-1, 1]) {
+    press.bar(v(0, 0.84, s * 0.13), v(-0.12 * s, -0.14, s * 0.29), 0.14, 0.16, dark)
+    press.bar(v(0, 1.29, s * 0.2), v(0.39, 1.56, s * 0.12), 0.1, 0.11, skin)
+  }
+  const photographer = mesh(press, 'race-photographer')
+  const fan = new Kit()
+  fan.box(0, 1.09, 0, 0.37, 0.69, 0.45, white).box(0.06, 1.62, 0, 0.34, 0.34, 0.34, skin)
+  fan.box(0.06, 1.81, 0, 0.48, 0.12, 0.39, hiVis)
+  for (const s of [-1, 1]) fan.bar(v(0, 1.34, 0.18 * s), v(0.23, 1.94, 0.39 * s), 0.1, 0.12, skin)
+  const runner = mesh(fan, 'race-runner')
+  const legs = [-1, 1].map((side) => {
+    const leg = mesh(new Kit().box(0, -0.45, 0, 0.16, 0.98, 0.17, dark), 'race-runner-leg')
+    leg.position.set(0, 0.84, side * 0.13)
+    runner.add(leg)
+    return leg
+  })
+  let time = 0
+  scene.add(root)
+  return {
+    update(props: RaceProps, s: number, dt: number, still: boolean) {
+      if (!still) time += dt
+      const finish = props.finishM
+      let mark = Math.min(finish - 55, Math.round((s - 300) / 1500) * 1500 + 300)
+      for (const line of props.lines) if (Math.abs(line.atM - s - 42) < 216) mark = line.atM - 42
+      if (finish - s < 245) mark = finish - 55
+      const place = (m: THREE.Mesh, at: number, lane: number, above: number) => {
+        const p = trackAt(track, at)
+        const [tx, tz] = tangentAt(track, at)
+        const x = p.x - tz * lane,
+          z = p.z + tx * lane
+        const base = ground(x, z)
+        m.visible = at > 0 && at < finish && (above > 0 || !Number.isFinite(base) || Math.abs(base - p.y) < 1.9)
+        m.position.set(x, Math.max(p.y - 0.36, base) + above, z)
+        m.rotation.y = Math.atan2(-tz, tx)
+      }
+      photographer.visible = runner.visible = false
+      if (Math.abs(mark - s) < 212) {
+        place(photographer, mark, 5.25, 0)
+        photographer.rotation.y += Math.PI * 0.5 + Math.atan2(mark - s, 6)
+        if (!props.tt && mark - s < 108 && mark - s > -48) {
+          place(runner, mark - 12 + Math.max(-8, Math.min(8, (s - mark + 12) * 0.35)), -5.32, 0)
+          const swing = still ? 0 : Math.sin(time * 10) * 0.54
+          legs[0].rotation.z = swing
+          legs[1].rotation.z = -swing
+        }
+      }
+      heli.visible = false
+      if (finish - s < 620 || s % 3400 < 440) {
+        place(
+          heli,
+          Math.min(finish - 2, s + 111 + 27 * Math.sin(time * 0.17)),
+          37 + 14 * Math.cos(time * 0.21),
+          31 + 6 * Math.cos(time * 0.45),
+        )
+        rotor.rotation.y = time * 22
+      }
+    },
+    dispose() {
+      root.removeFromParent()
+      root.traverse((m) => {
+        if (m instanceof THREE.Mesh) m.geometry.dispose()
+      })
+    },
+  }
+}
+
+export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, groundY: (x: number, z: number) => number = () => -Infinity, seg = 1): RacePropsScene {
+  const group = new THREE.Group()
+  group.visible = false
+  scene.add(group)
+  const motoGeo = posedMotoGeometry(seg)
+  const spin = { value: 0 }
+  const motoMat = toon({ vertexColors: true }, true)
+  const prev = motoMat.onBeforeCompile
+  const prevKey = motoMat.customProgramCacheKey()
+  motoMat.onBeforeCompile = (sh, r) => {
+    prev.call(motoMat, sh, r)
+    sh.uniforms.uSpin = spin
+    sh.vertexShader = 'attribute vec4 aWheel;\nuniform float uSpin;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nif (aWheel.w > 0.5) { vec3 wd = transformed - aWheel.xyz; float wc = cos(uSpin); float ws = sin(uSpin); transformed = aWheel.xyz + vec3(wc * wd.x - ws * wd.y, ws * wd.x + wc * wd.y, wd.z); }',
+    )
+  }
+  motoMat.customProgramCacheKey = () => prevKey + '-wheels'
+  const moto = new THREE.Mesh(motoGeo, motoMat)
+  moto.userData.caster = true
+  moto.userData.kind = 'race-props'
+  group.add(moto)
+  const canvas = document.createElement('canvas')
+  canvas.width = CANVAS_W
+  canvas.height = CANVAS_H
+  const ctx = canvas.getContext('2d')
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  const boardMat = toon({ map: tex })
+  const board = new THREE.Mesh(boardGeometry(), boardMat)
+  board.userData.kind = 'race-props'
+  group.add(board)
+  // The finish: built when a race's finish is known and the camera within 3 km (the ground is in)
+  const atlas = document.createElement('canvas')
+  atlas.width = ATLAS_W
+  atlas.height = ATLAS_H
+  const actx = atlas.getContext('2d')
+  if (actx) drawBannerAtlas(actx)
+  const atlasTex = new THREE.CanvasTexture(atlas)
+  atlasTex.colorSpace = THREE.SRGBColorSpace
+  atlasTex.anisotropy = 4
+  const finishSolidMat = toon({ vertexColors: true, side: THREE.DoubleSide })
+  const finishTexMat = toon({ map: atlasTex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -12 })
+  const chalkCanvas = document.createElement('canvas')
+  chalkCanvas.width = CHALK_W
+  chalkCanvas.height = CHALK_H
+  const cctx = chalkCanvas.getContext('2d')
+  if (cctx) drawChalkAtlas(cctx)
+  const chalkTex = new THREE.CanvasTexture(chalkCanvas)
+  chalkTex.colorSpace = THREE.SRGBColorSpace
+  chalkTex.anisotropy = 4
+  const chalkMat = toon({ map: chalkTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })
+  const MAX_CARS = 3
+  const carGeo = roadTeamCarGeometry()
+  const carMat = tintWhiteOnly(toon({ vertexColors: true }, true))
+  const carsMesh = new THREE.InstancedMesh(carGeo, carMat, MAX_CARS)
+  carsMesh.count = 0
+  carsMesh.frustumCulled = false
+  carsMesh.userData.caster = true
+  carsMesh.userData.kind = 'race-props'
+  carsMesh.setColorAt(0, new THREE.Color('#ffffff'))
+  scene.add(carsMesh)
+  const carColours = new Map<string, THREE.Color>()
+  const carColourOf = (hex: string) => {
+    let c = carColours.get(hex)
+    if (!c) carColours.set(hex, (c = new THREE.Color(hex)))
+    return c
+  }
+  const carM = new THREE.Matrix4()
+  const carE = new THREE.Euler(0, 0, 0, 'YZX')
+  const carQ = new THREE.Quaternion()
+  const carP = new THREE.Vector3()
+  const carS = new THREE.Vector3(1, 1, 1)
+  let finish: { callers: Caller[]; key: string; solid: THREE.Mesh; tex: THREE.Mesh; centre: THREE.Vector3; finishM: number; flammeM: number } | null = null
+  const dropFinish = () => {
+    if (!finish) return
+    scene.remove(finish.solid, finish.tex)
+    finish.solid.geometry.dispose()
+    finish.tex.geometry.dispose()
+    finish = null
+  }
+  const placeFinish = (props: RaceProps | null, cam: THREE.Vector3) => {
+    if (!props) {
+      dropFinish()
+      return
+    }
+    const key = `${Math.round(props.finishM)}:${Math.round(props.flammeRougeM)}`
+    if (finish && finish.key !== key) dropFinish()
+    if (!finish) {
+      const p = trackAt(track, props.finishM)
+      const q = trackAt(track, props.flammeRougeM)
+      if (Math.min(Math.hypot(p.x - cam.x, p.z - cam.z), Math.hypot(q.x - cam.x, q.z - cam.z)) > 3000) return
+      const g = finishGeometry(track, props.finishM, props.flammeRougeM, groundY)
+      const solid = new THREE.Mesh(g.solid, finishSolidMat)
+      const tex = new THREE.Mesh(g.textured, finishTexMat)
+      solid.userData.caster = true
+      solid.userData.kind = 'race-props'
+      tex.userData.kind = 'race-props'
+      scene.add(solid, tex)
+      finish = { key, solid, tex, callers: g.callers, centre: g.centre, finishM: props.finishM, flammeM: props.flammeRougeM }
+    }
+    // Drawn within 3 km of the arch (the flamme rouge is 1 km out)
+    const on = Math.hypot(finish.centre.x - cam.x, finish.centre.z - cam.z) < 3000
+    finish.solid.visible = on
+    finish.tex.visible = on
+  }
+  // Sprint and KOM gantries: built for the race's lines, drawn within 1.5 km
+  let gantries: { key: string; items: Array<{ solid: THREE.Mesh; tex: THREE.Mesh; extraSolid?: THREE.Mesh; extraTex?: THREE.Mesh; centre: THREE.Vector3; dir: THREE.Vector3 }> } | null = null
+  const dropGantries = () => {
+    for (const g of gantries?.items ?? []) {
+      scene.remove(g.solid, g.tex)
+      g.solid.geometry.dispose()
+      g.tex.geometry.dispose()
+      if (g.extraSolid) {
+        scene.remove(g.extraSolid)
+        g.extraSolid.geometry.dispose()
+      }
+      if (g.extraTex) {
+        scene.remove(g.extraTex)
+        g.extraTex.geometry.dispose()
+      }
+    }
+    gantries = null
+  }
+  const placeGantries = (props: RaceProps | null, cam: THREE.Vector3) => {
+    // The sprint and KOM lines, and a time trial's checks
+    const lines: GantryLine[] = [...(props?.lines ?? []), ...(props?.tt?.checkpoints ?? []).map((c) => ({ id: `check-${c.n}`, kind: 'check' as const, atM: c.atM, category: String(c.n) }))]
+    const key = lines.map((l) => `${l.id}:${Math.round(l.atM)}:${l.kind}${l.category ?? ''}`).join(',')
+    if (gantries && gantries.key !== key) dropGantries()
+    if (!lines.length) return
+    if (!gantries) {
+      gantries = {
+        key,
+        items: lines.map((l) => {
+          const g = lineGeometry(track, l, groundY)
+          const solid = new THREE.Mesh(g.solid, finishSolidMat)
+          const tex = new THREE.Mesh(g.textured, finishTexMat)
+          solid.userData.caster = true
+          solid.userData.kind = 'race-props'
+          tex.userData.kind = 'race-props'
+          scene.add(solid, tex)
+          let extraSolid: THREE.Mesh | undefined
+          let extraTex: THREE.Mesh | undefined
+          if (l.kind === 'kom') {
+            const ks = komSummitGeometry(track, { id: l.id, kind: 'kom', atM: l.atM, ...(l.category ? { category: l.category } : {}) }, groundY)
+            extraSolid = new THREE.Mesh(ks.solid, finishSolidMat)
+            extraTex = new THREE.Mesh(ks.textured, chalkMat)
+            extraSolid.userData.caster = true
+            extraSolid.userData.kind = 'race-props'
+            extraTex.userData.kind = 'race-props'
+            scene.add(extraSolid, extraTex)
+          }
+          const [dx, dz] = tangentAt(track, Math.max(0, Math.min(track.total, l.atM)), 4)
+          return { solid, tex, extraSolid, extraTex, centre: g.centre, dir: v(dx, 0, dz) }
+        }),
+      }
+    }
+    for (const g of gantries.items) {
+      const on = Math.hypot(g.centre.x - cam.x, g.centre.z - cam.z) < 1500
+      g.solid.visible = on
+      g.tex.visible = on
+      if (g.extraSolid) g.extraSolid.visible = on
+      if (g.extraTex) g.extraTex.visible = on
+    }
+  }
+  const placeCars = (props: RaceProps | null, cam: THREE.Vector3) => {
+    const list = props?.cars
+    if (!list || !list.length) {
+      carsMesh.count = 0
+      return
+    }
+    let k = 0
+    for (const c of list) {
+      if (k >= MAX_CARS) break
+      const s = Math.max(0, Math.min(track.total, c.distanceM))
+      const p = trackAt(track, s)
+      const [tx, tz] = tangentAt(track, s, 4)
+      const lane = c.lane * laneSide()
+      const x = p.x - tz * lane
+      const z = p.z + tx * lane
+      // Keep roof bikes clear of the moving camera as it passes the convoy.
+      const distance = Math.hypot(x - cam.x, z - cam.z)
+      if (distance > 500 || (distance < 7 && cam.y < p.y + 4)) continue
+      carE.set(0, Math.atan2(-tz, tx), Math.atan(gradeAt(track, s)), 'YZX')
+      carM.compose(carP.set(x, p.y + 0.02, z), carQ.setFromEuler(carE), carS)
+      carsMesh.setMatrixAt(k, carM)
+      carsMesh.setColorAt(k, carColourOf(c.colour))
+      k++
+    }
+    carsMesh.count = k
+    carsMesh.instanceMatrix.needsUpdate = true
+    if (carsMesh.instanceColor) carsMesh.instanceColor.needsUpdate = true
+  }
+  let podium: { key: string; solid: THREE.Mesh; tex: THREE.Mesh; focus: PodiumGeometry['focus'] } | null = null
+  const dropPodium = () => {
+    if (!podium) return
+    scene.remove(podium.solid, podium.tex)
+    podium.solid.geometry.dispose()
+    podium.tex.geometry.dispose()
+    podium = null
+  }
+  const placePodium = (props: RaceProps | null) => {
+    const steps = props?.podium ?? null
+    if (!props || !steps || !steps.length) {
+      dropPodium()
+      return
+    }
+    const key = `${Math.round(props.finishM)}:${steps.map((x) => `${x.id}${x.colour}${x.isUser ? 'u' : ''}`).join(',')}`
+    if (podium?.key === key) return
+    dropPodium()
+    const g = podiumGeometry(track, props.finishM, steps)
+    const solid = new THREE.Mesh(g.solid, finishSolidMat)
+    const tex = new THREE.Mesh(g.textured, finishTexMat)
+    solid.userData.caster = true
+    solid.userData.kind = 'race-props'
+    tex.userData.kind = 'race-props'
+    scene.add(solid, tex)
+    podium = { key, solid, tex, focus: g.focus }
+  }
+  let podiumOn = true
+  let words = DEFAULT_WORDS
+  let written = ''
+  let st: MotoState = { on: false, leaving: false, off: 0, target: 0, speed: 0, lane: 0 }
+  let lean = 0
+  /** 0 riding, 1 pulled over (foot down, slate to the road), eased */
+  let stopK = 0
+  let wheelAngle = 0
+  let lastS = NaN
+  const Q = new THREE.Quaternion()
+  const E = new THREE.Euler(0, 0, 0, 'YZX')
+  const write = (lines: string[]) => {
+    const key = lines.join('\n')
+    if (key === written || !ctx) return
+    written = key
+    drawSlate(ctx, lines)
+    tex.needsUpdate = true
+  }
+  write([])
+  let coverage: ReturnType<typeof raceCoverage> | undefined
+  return {
+    setWords(w) {
+      words = w
+      written = ''
+    },
+    update(props, dt, cam, still, riderM) {
+      if (props && riderM !== undefined && !props.podium) {
+        coverage ??= raceCoverage(scene, track, finishSolidMat, groundY)
+        coverage.update(props, riderM, dt, still)
+      } else if (coverage) {
+        coverage.dispose()
+        coverage = undefined
+      }
+      placeFinish(props, cam)
+      placePodium(props)
+      placeGantries(props, cam)
+      placeCars(props, cam)
+      const spot = props?.moto ?? null
+      if (spot) write(slateText(spot.slate, words))
+      // The race moves the moto itself now (lib/race/moto.ts: up the race, stopped for the time
+      // check, alongside each break): the follower snaps to it instead of easing
+      st = stepMoto(st, spot ? { distanceM: spot.distanceM, lane: spot.lane } : null, dt, true)
+      if (!st.on) {
+        group.visible = false
+        lastS = NaN
+        return
+      }
+      const s = Math.max(0, Math.min(track.total, st.target + st.off))
+      const p = trackAt(track, s)
+      const [tx, tz] = tangentAt(track, s, 4)
+      // Its lane mirrors where traffic keeps left (it overtakes on the outside there too)
+      const lane = st.lane * laneSide()
+      const x = p.x - tz * lane
+      const z = p.z + tx * lane
+      if (Math.hypot(x - cam.x, z - cam.z) > MOTO_DRAW_M) {
+        group.visible = false
+        lastS = s
+        return
+      }
+      group.visible = true
+      const speed = spot && 'speedMs' in spot ? spot.speedMs : Number.isFinite(lastS) && dt > 0 ? Math.max(0, (s - lastS) / dt) : st.speed
+      lastS = s
+      // Wheels roll with the speed; the bike leans into the bend (v² κ / g), smoothed
+      if (!still) wheelAngle = (wheelAngle - (speed * dt) / WHEEL_R) % (Math.PI * 2)
+      spin.value = wheelAngle
+      const [ax, az] = tangentAt(track, s - 6, 4)
+      const [bx, bz] = tangentAt(track, s + 6, 4)
+      const turn = Math.atan2(ax * bz - az * bx, ax * bx + az * bz) / 12
+      // Pulled over for the time check: the foot goes down, the bike rests a little on it (left),
+      // the pillion turns to the road; pulling away, all eases back upright over about a second
+      const stopped = !!spot && (spot.phase === 'stopped' || spot.phase === 'timing') && speed < 0.5
+      stopK = still ? (stopped ? 1 : 0) : Math.max(0, Math.min(1, stopK + (stopped ? 1.6 : -1.6) * dt))
+      // Which verge: the left where traffic keeps right, the right where it keeps left
+      const keepLeft = laneSide() < 0
+      for (const m of [moto, board]) {
+        if (!m.morphTargetInfluences) continue
+        m.morphTargetInfluences[0] = keepLeft ? 0 : stopK
+        m.morphTargetInfluences[1] = keepLeft ? stopK : 0
+      }
+      const curve = Math.max(-0.45, Math.min(0.45, Math.atan((speed * speed * turn) / 9.81)))
+      const want = curve * (1 - stopK) + STOP_TILT * laneSide() * stopK
+      lean = still ? want : lean + (want - lean) * Math.min(1, dt * 3)
+      // Yaw along the road, pitch with the grade, roll into the bend (the model's +z is the right of travel)
+      E.set(lean, Math.atan2(-tz, tx), Math.atan(gradeAt(track, s)), 'YZX')
+      Q.setFromEuler(E)
+      group.position.set(x, p.y + 0.06, z)
+      group.quaternion.copy(Q)
+    },
+    where: () => {
+      if (!group.visible) return null
+      const f = new THREE.Vector3(1, 0, 0).applyQuaternion(group.quaternion)
+      return { x: group.position.x, y: group.position.y, z: group.position.z, fx: f.x, fz: f.z }
+    },
+    podiumFocus: () => (podiumOn ? podium?.focus ?? null : null),
+    setPodiumView: (on) => { podiumOn = on },
+    hasPodium: () => !!podium,
+    linesWhere: () => (gantries?.items ?? []).map((g) => {
+      const n = g.centre
+      return { x: n.x, y: n.y, z: n.z, fx: g.dir.x, fz: g.dir.z }
+    }),
+    callerAt: s => finish?.solid.visible ? finish.callers.find(c => Math.abs(c.s - s) < 38) : undefined,
+    finishWhere: () => {
+      if (!finish) return null
+      const at = (sAt: number) => {
+        const p = trackAt(track, sAt)
+        const [fx, fz] = tangentAt(track, sAt, 4)
+        return { x: p.x, y: p.y, z: p.z, fx, fz }
+      }
+      return { arch: at(finish.finishM), flamme: at(finish.flammeM) }
+    },
+    stats: () => (gantries ? `${gantries.items.filter((g) => g.solid.visible).length}/${gantries.items.length} lines · ` : '') + (podium ? 'podium · ' : '') + (finish ? `finish ${finish.solid.visible ? 'on' : 'far'} · ` : '') + (st.on ? `moto ${st.leaving ? 'leaving' : 'on'} at ${Math.round(st.target + st.off)} m (${st.off >= 0 ? '+' : ''}${st.off.toFixed(0)} m) lean ${(lean * 57.3).toFixed(0)}°${written ? ` · "${written.replace(/\n/g, ' / ')}"` : ''}` : 'moto off'),
+    dispose() {
+      dropFinish()
+      dropPodium()
+      dropGantries()
+      coverage?.dispose()
+      finishSolidMat.dispose()
+      finishTexMat.dispose()
+      atlasTex.dispose()
+      chalkMat.dispose()
+      chalkTex.dispose()
+      scene.remove(carsMesh)
+      carGeo.dispose()
+      carMat.dispose()
+      scene.remove(group)
+      motoGeo.dispose()
+      board.geometry.dispose()
+      motoMat.dispose()
+      boardMat.dispose()
+      tex.dispose()
+    },
+  }
+}
+
+/**
+ * Review stand-in for a race (?w3dprops=moto): the moto 8 m ahead of the rider with a sample
+ * slate; `finishM` puts the finish there (?w3dprops=finish: 150 m ahead of where the page opened);
+ * `podium`: the race over, a sample top three with you second (?w3dprops=podium); `lines`: a
+ * sprint 60 m and a category-2 KOM 140 m ahead of where the page opened (?w3dprops=lines);
+ * `userJersey`: the leader's jersey you wear (&w3djersey=yellow|green|polka|white); `stopped`: the
+ * moto pulled over on the verge timing the race (?w3dprops=moto-stopped)
+ */
+export function reviewProps(riderS: number, finishM = riderS + 1200, podium = false, lines = false, userJersey: Jersey | null = null, stopped = false): RaceProps {
+  return {
+    moto: {
+      groupId: 1,
+      distanceM: riderS + 8,
+      lane: stopped ? -3.4 : -1.6,
+      speedMs: stopped ? 0 : 8,
+      phase: stopped ? 'timing' : 'showing',
+      slate: [
+        { id: 0, label: 'break', size: 3, gapS: 0, riders: [] },
+        { id: 1, label: 'peloton', size: 22, gapS: 85, riders: [] },
+      ],
+    },
+    finishM,
+    flammeRougeM: Math.max(0, finishM - 1000),
+    lines: lines
+      ? [
+          { id: 'sprint-1', kind: 'sprint', atM: riderS + 60 },
+          { id: 'kom-1', kind: 'kom', atM: riderS + 140, category: '2' },
+        ]
+      : [],
+    podium: podium
+      ? [
+          { position: 1, id: 4, name: 'Moreau', colour: '#d0102a', isUser: false },
+          { position: 2, id: 0, name: 'You', colour: '#1f56b8', isUser: true },
+          { position: 3, id: 9, name: 'Bernal', colour: '#f2b705', isUser: false },
+        ]
+      : null,
+    userJersey,
+  }
+}

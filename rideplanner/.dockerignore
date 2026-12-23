@@ -1,0 +1,36 @@
+node_modules
+# The backend is its own image; the frontend build only reads the curated col data
+# (race pages, rideplanner/races/vite-plugin.ts), so everything else under backend stays out
+backend/*
+!backend/src
+backend/src/*
+!backend/src/cols
+backend/src/cols/*
+!backend/src/cols/data
+# The bake worker image (Dockerfile.world-bake) bundles the corridor maths and the queue contract
+!backend/src/world-cells
+backend/src/world-cells/*
+!backend/src/world-cells/corridor.ts
+!backend/src/world-cells/world-cells.constants.ts
+k8s
+.git
+*.md
+.env*
+docker-compose.yml
+poi-import
+
+# Shared browser course encoders and their pure helpers
+!backend/src/fit-files
+backend/src/fit-files/*
+!backend/src/fit-files/fit-writer.ts
+!backend/src/fit-files/gpx-writer.ts
+!backend/src/fit-files/course-point-name.ts
+!backend/src/shared
+
+**/node_modules
+**/dist
+**/.env*
+**/coverage
+**/*.rd5
+**/*.gpx
+**/*.fit

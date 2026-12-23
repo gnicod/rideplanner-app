@@ -1,0 +1,1842 @@
+import { canopyScale } from '@terrae/engine/simulation'
+import * as THREE from 'three'
+import { countrySites } from '@terrae/engine/scene-kit'
+import { rangeAir } from '@terrae/engine/scene-kit'
+import { mountainLight } from '@terrae/engine/scene-kit'
+import { RouteIndex } from '@terrae/engine/simulation'
+import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
+import type { Season } from '@terrae/engine/simulation'
+import { countrySection } from '@terrae/engine/simulation'
+import { roadHeight } from '@terrae/engine/scene-kit'
+import { addRoadStrips, newBuf, stripMesh } from '@terrae/engine/scene-kit'
+import type { Meadow, MeadowSite } from '@terrae/engine/scene-kit'
+import { coastalMirror, coastalTerrainLod, frontage } from './coastal-detail'
+import { grazingGroups } from './kangaroos'
+import { alpineFan, crowdProximity } from './alpine-fans'
+import { soaringBirds } from './soaring-birds'
+import { groundContacts } from './ground-contacts'
+import { villageLife } from './village-life'
+import { rideModel } from './world-model'
+import { treeCoverage } from '@terrae/engine/scene-kit'
+import { windy, lodFade, makeToon, seeded, tintWhiteOnly, vnoise } from '@terrae/engine/scene-kit'
+import { withCloudShadow } from '@terrae/engine/scene-kit'
+import { heroMaterial } from './hero-material'
+import type { SharedMats } from '@terrae/engine/scene-kit'
+
+const PALETTE = {
+  spring: ['#9bb955', '#558a3c', '#ffddd6', '#fff4af'],
+  summer: ['#c4b46c', '#4b7f3e', '#86a845', '#ec7853'],
+  autumn: ['#c28240', '#7b572e', '#e3762c', '#ffc350'],
+  winter: ['#d4dedf', '#385868', '#a8b8ba', '#e8eeee'],
+}
+
+const SEEDS = { coast: 893, massif: 932, jura: 1517, outback: 8631, dales: 5773 }
+const STAGE_REGIONS = {
+  chalain: 'jura', herisson: 'jura', clairvaux: 'jura', sapins: 'jura', faucille: 'jura',
+  maresme: 'coast', tossa: 'coast', montseny: 'massif', garraf: 'coast', montserrat: 'massif',
+  // Biome rides (the concept frames' hero landforms): Dolomites, high Alps, Red Centre, Jura cirque, Catalan cingles
+  gardena: 'jura', galibier: 'jura', uluru: 'outback', baume: 'jura', cingles: 'massif',
+} as const
+export type StageStyle = keyof typeof STAGE_REGIONS
+export type ScenicStyle = keyof typeof SEEDS | StageStyle
+
+function regionalPalette(style: ScenicStyle, season: Season) {
+  const base = PALETTE[season]
+  if (style === 'outback')
+    return [{ spring: '#cb7749', summer: '#bd6941', autumn: '#bc6339', winter: '#b98354' }[season], '#57643e', '#828642', '#cda34a']
+  if (style === 'jura')
+    return [{ spring: '#9abd62', summer: '#94bd55', autumn: '#c19b55', winter: '#e4eef6' }[season], '#2d6542', '#4f8a50', base[3]]
+  if (style === 'dales')
+    return [
+      { spring: '#728847', summer: '#7d8c46', autumn: '#94874d', winter: '#869978' }[season],
+      '#435b2a',
+      season === 'autumn' ? '#bb6934' : '#679143',
+      '#9974a7',
+    ]
+  if (style === 'coast') return [base[0], '#65772c', '#9caa38', base[3]]
+  return base
+}
+
+type Shape =
+  | 'palm'
+  | 'margallo'
+  | 'xiringuito'
+  | 'walker'
+  | 'llaut'
+  | 'rockcut'
+  | 'garrigue-far'
+  | 'parasol-far'
+  | 'scree'
+  | 'chalet'
+  | 'sheep'
+  | 'roe'
+  | 'fawn'
+  | 'gorse'
+  | 'fell-wall'
+  | 'field-gate'
+  | 'cottage'
+  | 'gum'
+  | 'ghost-gum-far'
+  | 'spinifex'
+  | 'saltbush'
+  | 'ironstone'
+  | 'red-dome'
+  | 'sandstone-rim'
+  | 'arch'
+  | 'beech'
+  | 'broadleaf'
+  | 'box'
+  | 'rock'
+  | 'cypress'
+  | 'parapet'
+  | 'parasol'
+  | 'spruce'
+  | 'crag'
+  | 'aiguilles'
+  | 'arolla'
+  | 'jura-spruce'
+  | 'wind-larch'
+  | 'dwarf-pine'
+  | 'gneiss'
+  | 'snowrange'
+  | 'escarpment'
+  | 'falaise'
+  | 'cingles'
+  | 'monolith'
+  | 'mesa'
+  | 'towers'
+  | 'boulder'
+  | 'blooms'
+  | 'beacon'
+  | 'roof'
+  | 'sloop'
+  | 'casa_torre'
+  | 'locanda'
+  | 'barn'
+  | 'cow'
+  | 'house'
+  | 'boat'
+  | 'tower'
+  | 'tuft'
+  | 'shrub'
+  | 'garrigue'
+  | 'olive'
+  | 'holm-oak'
+  | 'fir'
+  | 'poplar'
+  | 'hedge'
+interface Prop {
+  matrix: THREE.Matrix4
+  colour: string | number
+  shade: number
+}
+
+// Continue the visual world through a bend in both directions. Keep the
+// rider's Track immutable so results and resistance stop at the actual line.
+const RUNOUT = 960
+const OFFSETS = [
+  -4600, -2400, -1450, -990, -600, -400, -260, -150, -85, -44, -22, -12, -7, -5, 0, 5, 7, 12, 22, 44, 85, 150, 260, 400, 600, 990, 1450,
+  2400, 4600,
+]
+export function scenicBackdrop(ride: Track): Track {
+  // One uniform step across the run-outs and the ride: indexAt assumes it (the ride is
+  // sampled every 4 m; a 5 m run-out put every prop on the wrong sample)
+  const step = ride.n > 1 ? ride.s[1] - ride.s[0] : 4
+  const count = Math.round(RUNOUT / step)
+  const n = ride.n + count * 2
+  const track = { ...ride, n, total: (n - 1) * step }
+  for (const axis of ['x', 'y', 'z', 's'] as const) {
+    track[axis] = new Float64Array(n)
+    track[axis].set(ride[axis].subarray(0, ride.n), count)
+  }
+  for (let i = 0; i < n; i++) track.s[i] = i * step
+  for (const dir of [-1, 1]) {
+    const end = dir > 0 ? ride.total : 0
+    const [tx, tz] = tangentAt(ride, end)
+    const edge = dir > 0 ? count + ride.n - 1 : count
+    const grade = (track.y[edge] - track.y[edge - dir]) / step
+    for (let j = 1; j <= count; j++) {
+      const i = edge + dir * j
+      const d = j * step
+      const angle = Math.atan2(tz, tx) * Math.exp(-d / 110) + 0.72 * Math.sin(d / 94)
+      track.x[i] = track.x[i - dir] + dir * step * Math.cos(angle)
+      track.z[i] = track.z[i - dir] + dir * step * Math.sin(angle)
+      track.y[i] = track.y[edge] + grade * 36 * (1 - Math.exp(-d / 36)) + 6 * (1 - Math.cos(d / 98))
+    }
+  }
+  return track
+}
+
+/** Authored corridors. Local coordinates are metres along the ridden track
+ * and signed offset to its right. Beyond the verge, blend into eastbound
+ * cross sections to keep distant ridges from folding back across tight bends. */
+export function scenicLandscape(
+  world: THREE.Group,
+  ride: Track,
+  stage: ScenicStyle,
+  season: Season,
+  mats: Pick<SharedMats, 'ourBase' | 'ourOver' | 'water'>,
+  meadow?: Meadow,
+  broadcast = false,
+) {
+  const track = scenicBackdrop(ride)
+  const style = stage in STAGE_REGIONS ? STAGE_REGIONS[stage as StageStyle] : stage as keyof typeof SEEDS
+  const tossa = broadcast && stage === 'tossa'
+  const beach = stage === 'maresme'
+  const maresme = broadcast && beach
+  const limestoneCoast = stage === 'garraf'
+  const ridgePass = stage === 'faucille'
+  const falls = stage === 'herisson'
+  const pinewood = stage === 'sapins'
+  const beech = stage === 'montseny'
+  const dolomites = stage === 'gardena'
+  const gardena = broadcast && dolomites
+  const highAlps = stage === 'galibier'
+  const alpine = dolomites || highAlps
+  const cirque = stage === 'baume'
+  const cingles = stage === 'cingles'
+  const uluru = stage === 'uluru'
+  const redCentre = uluru && broadcast
+  const cliffCourse = stage === 'baume' || stage === 'cingles'
+  const inland = ridgePass || falls || pinewood || beech || alpine || cirque
+  // Big pale boulders on the verge and the meadow (the concept frames' alpine and limestone roadsides)
+  const boulders = alpine ? 1 : cirque || cingles ? 0.6 : uluru ? 0.25 : 0
+  const boulderInk = dolomites ? '#d9cfbd' : highAlps ? '#b9b6b4' : uluru ? '#c45a32' : cingles ? '#d4bf98' : '#d8cfba'
+  const coast = style === 'coast'
+  const jura = style === 'jura'
+  const outback = style === 'outback'
+  const dales = style === 'dales'
+  const rand = seeded(SEEDS[style] + Math.round(ride.total))
+  const root = new THREE.Group()
+  world.add(root)
+  const village = villageLife(root)
+  const toon = makeToon()
+  const lit = withCloudShadow(toon({}, true))
+  const painted = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
+  const tussocks = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })))
+  const leaves = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true }, true)), .00042, 'stand')))
+  leaves.userData.isFoliage = true
+  const land = withCloudShadow(toon({ flatShading: limestoneCoast, vertexColors: true, side: THREE.DoubleSide }))
+  land.userData.paintLand = true
+  const contacts = groundContacts(land)
+  rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
+  // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
+  const hero = heroMaterial(toon)
+  const HEROES = new Set<string>(['aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
+  const shapes = {
+    box: new THREE.BoxGeometry(),
+    rock: new THREE.DodecahedronGeometry(1),
+    palm: rideModel('palm'),
+    margallo: rideModel('margallo'),
+    xiringuito: rideModel('xiringuito'),
+    walker: rideModel('walker'),
+    llaut: rideModel('llaut'),
+    rockcut: rideModel('rockcut'),
+    'garrigue-far': rideModel('garrigue-far'),
+    'parasol-far': rideModel('parasol-far'),
+    scree: rideModel('scree'),
+    chalet: rideModel('chalet'),
+    sheep: rideModel('sheep'),
+    roe: rideModel('roe'),
+    fawn: rideModel('fawn'),
+    gorse: rideModel('gorse'),
+    'fell-wall': rideModel('fell-wall'),
+    'field-gate': rideModel('field-gate'),
+    cottage: rideModel('cottage'),
+    gum: rideModel('ghost-gum'),
+    'ghost-gum-far': rideModel('ghost-gum-far'),
+    spinifex: rideModel('spinifex'),
+    saltbush: rideModel('saltbush'),
+    ironstone: rideModel('ironstone'),
+    'red-dome': rideModel('red-dome'),
+    'sandstone-rim': rideModel('sandstone-rim'),
+    arch: rideModel('arch'),
+    beech: rideModel('beech'),
+    broadleaf: rideModel('broadleaf'),
+    parapet: rideModel('parapet'),
+    parasol: rideModel('parasol'),
+    spruce: rideModel('spruce'),
+    beacon: rideModel('beacon'),
+    blooms: rideModel('blooms'),
+    crag: rideModel('crag'),
+    barn: rideModel('barn'),
+    cow: rideModel('montbeliarde'),
+    house: rideModel('house'),
+    boat: rideModel('boat'),
+    tower: rideModel('tower'),
+    tuft: rideModel('tuft'),
+    aiguilles: rideModel('aiguilles'),
+    arolla: rideModel('arolla'),
+    'jura-spruce': rideModel('jura-spruce'),
+    'wind-larch': rideModel('wind-larch'),
+    'dwarf-pine': rideModel('dwarf-pine'),
+    gneiss: rideModel('gneiss'),
+    snowrange: rideModel('snowrange'),
+    escarpment: rideModel('escarpment'),
+    falaise: rideModel('falaise'),
+    cingles: rideModel('cingles'),
+    monolith: rideModel('monolith'),
+    mesa: rideModel('mesa'),
+    towers: rideModel('towers'),
+    boulder: rideModel('boulder'),
+    shrub: rideModel('shrub'),
+    garrigue: rideModel('garrigue'),
+    cypress: rideModel('cypress'),
+    olive: rideModel('olive'),
+    'holm-oak': rideModel('holm-oak'),
+    fir: rideModel('fir'),
+    poplar: rideModel('poplar'),
+    hedge: rideModel('hedge'),
+    roof: new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4),
+    sloop: rideModel('sloop'),
+    casa_torre: rideModel('casa_torre'),
+    locanda: rideModel('locanda'),
+  }
+  let trees = 0
+  let houses = 0
+  const moorings = new Map<THREE.InstancedMesh, Float32Array>()
+  let tide = 0
+  const fawns: THREE.InstancedMesh[] = []
+  const blooms: THREE.InstancedMesh[] = []
+  const sectors: { group: THREE.Group; mid: number; far: THREE.Group }[] = []
+  const treeFades = new Map<THREE.Group, Array<(remaining: number) => void>>()
+  function showSector(group: THREE.Group, remaining: number) {
+    group.visible = remaining > 0
+    if (!group.visible) return
+    const fades = treeFades.get(group)
+    if (fades) for (const fade of fades) fade(remaining)
+  }
+  const far = new Set<THREE.Group>()
+  const distantFir = broadcast && (ridgePass || dolomites) ? rideModel('fir-far') : null
+  const vergeBatches: { mesh: THREE.InstancedMesh; mid: number; reach: number }[] = []
+  const repaints: ((palette: string[]) => void)[] = []
+  const palette = regionalPalette(style, season)
+  const sea = (jura ? 486 : 0) - track.baseAlt
+  let selectReflections: ((x: number, z: number) => void) | undefined
+  const mirror = tossa || maresme ? coastalMirror(sea) : null
+  const side = (s: number, d: number) => {
+    const p = trackAt(track, s)
+    if (limestoneCoast) d = -d
+    const [tx, tz] = tangentAt(track, s)
+    const l = THREE.MathUtils.clamp(d, -10, 10)
+    p.x -= tz * l
+    p.z += tx * l + d - l
+    return p
+  }
+  const slope = (s: number, d: number) => {
+    const w = Math.max(0, Math.abs(d) - 5)
+    if (beach) return d > 0 ? Math.max(0, w - 13) * 0.09 : -Math.max(0, w - 5) * 0.49
+    if (ridgePass) return w * (d > 0 ? 0.54 : -0.56)
+    if (gardena && d < 0) {
+      // A low shelf for a village below the hairpins, then the steeper valley wall.
+      const rise = .31 + .12 * vnoise(s / 104, d / 72)
+      return -(Math.min(w, 27) + .17 * Math.min(75, Math.max(0, w - 27)) + Math.max(0, w - 102)) * rise
+    }
+    if (alpine) return w * (d > 0 ? 0.32 + vnoise(s / 90, d / 60) * 0.25 : -(0.12 + vnoise(s / 70, d / 50) * 0.1))
+    // An open valley floor: the cliff bands make the walls
+    if (cliffCourse) return w * (0.02 + vnoise(s / 80, d / 50) * 0.05)
+    if (pinewood || beech) return w * (0.05 + vnoise(s / 62, d / 45) * 0.22)
+    if (falls) return w * (d > 0 ? 0.74 : 0.18)
+    if (limestoneCoast && d > 0) {
+      // A low shelf for homes above the road cut, then the wooded ridge.
+      const shelf = Math.min(20, w) * (0.66 + 0.18 * Math.sin(s / 60))
+      return shelf + Math.max(0, w - 20) * (0.22 + 0.16 * vnoise(s / 90, d / 72))
+    }
+    if (d < 0 && coast) return -w * (0.95 + 0.48 * Math.cos(s / 80))
+    const noise = vnoise(s / 88, d / 80)
+    if (outback) return w * (0.02 + noise * 0.09)
+    if (dales) return w * ((d < 0 ? -0.14 : 0.17) + noise * 0.13)
+    if (jura) {
+      if (d < 0) return -w * (0.76 + noise * 0.35)
+      return w * (0.24 + noise * 0.22)
+    }
+    if (tossa && d > 0) {
+      // Level the village frontage and taper it back into the hillside at either end.
+      const offset = (s + 320) % 960 - 320
+      const shelf = 1 - THREE.MathUtils.smoothstep(Math.max(-offset, offset - 320), 0, 40)
+      return Math.max(0, w - 9 * shelf) * (.42 + noise * .32)
+    }
+    return w * (d > 0 ? 0.42 + noise * 0.32 : -0.35 + noise * 0.24)
+  }
+
+  /** The terrain's height at (s, d): the near profile, the folded far hills beyond 260 m */
+  function groundY(s: number, d: number, p = side(s, d), x = p.x) {
+    const w = Math.abs(d)
+    const ridge = vnoise(x / 420, d / 290)
+    let y = p.y + slope(s, d) - 0.09
+    if (w >= 260 && !(coast && d < 0)) {
+      // Where the cliff bands stand, they are the relief: the generic hills stay low
+      const relief = cliffCourse ? 55 : { coast: 95, massif: 310, jura: 205, dales: 107, outback: 32 }[style]
+      y = p.y + relief * (1 + ridge) * Math.min(1.7, w / 750)
+      if (style === 'massif' && d < 0) y -= 220
+      if (jura && !inland && d < 0 && w <= 400) y = sea - 14
+      if (ridgePass && d < 0) y -= 300
+      if (gardena && d < 0) y -= 192 + 35 * vnoise(x / 180, d / 140)
+      if (beach && d > 0) y = p.y + w * (0.11 + 0.07 * ridge)
+      if (dales && d < 0) y -= 41
+    }
+    return y
+  }
+
+  /** The height of the terrain mesh itself at (s, d): linear between its lateral rows, as the triangles are */
+  function meshY(s: number, d: number) {
+    let j = 0
+    while (j < OFFSETS.length - 2 && OFFSETS[j + 1] < d) j++
+    const a = OFFSETS[j]
+    const b = OFFSETS[j + 1]
+    const t = Math.max(0, Math.min(1, (d - a) / (b - a)))
+    return groundY(s, a) * (1 - t) + groundY(s, b) * t
+  }
+
+  // The authored corridors advance along +X. Beyond the near shoulder
+  // side() runs parallel to Z, mirrored on the Garraf coast.
+  const birds = soaringBirds(root, (x, z) => {
+    let lo = 0, hi = track.n - 1
+    if (x < track.x[lo] || x > track.x[hi]) return null
+    while (hi > lo + 1) {
+      const mid = (hi + lo) >> 1
+      if (track.x[mid] < x) lo = mid
+      else hi = mid
+    }
+    const s = track.s[lo]
+    const d = (limestoneCoast ? -1 : 1) * (z - track.z[lo])
+    return meshY(s, d)
+  }, coast || (jura && !inland) ? sea : null, track.baseAlt)
+
+  // Route crowns, kerbs, paint and wet asphalt use the same material as GPS rides.
+  const base = newBuf()
+  const paint = newBuf()
+  // The concept frames' road: blue-grey asphalt, crisp white edge lines, the verge right beyond
+  const tarmac = new THREE.Color(outback ? '#565462' : dales ? '#5e5f6a' : '#5f6170')
+  addRoadStrips(base, paint, track, Array.from(track.s).slice(0, track.n), {
+    half: 3.25,
+    section: s => countrySection(track, s, 3.25, Math.abs(s - RUNOUT), Infinity, alpine || pinewood || dales || cliffCourse),
+    asphalt: tarmac,
+    edgeLines: !beach && !dales,
+    shoulder: limestoneCoast ? new THREE.Color('#977864') : undefined,
+    dashes: !dales && !beach,
+  })
+  const asphalt = stripMesh(base, mats.ourBase)
+  const markings = stripMesh(paint, mats.ourOver)
+  if (asphalt) root.add(asphalt)
+  if (markings) root.add(markings)
+
+  // A continuous terrain ribbon, with a second layer of distant folded hills.
+  const offsets = OFFSETS
+  const positions: number[] = []
+  const colours: number[] = []
+  const faces: number[] = []
+  const grass: [number, number][] = []
+  const colour = new THREE.Color()
+  const ochre = new THREE.Color('#d76536'), sand = new THREE.Color('#e79c6b')
+  const rows = Math.ceil(track.total / 5)
+  for (let i = -30; i <= rows + 100; i++) {
+    const s = THREE.MathUtils.clamp(i / rows, 0, 1) * track.total
+    const extension = i < 0 ? i * 18 : i > rows ? (i - rows) * 18 : 0
+    for (let j = 0; j < offsets.length; j++) {
+      const d = offsets[j]
+      const w = Math.abs(d)
+      const p = side(s, d)
+      const x = p.x + extension
+      const ridge = vnoise(x / 420, d / 290)
+      const y = groundY(s, d, p, x)
+      const k = positions.length / 3
+      positions.push(x, y, p.z)
+      const shade = w > 85 ? 0.92 + 0.16 * ridge : 0.88 + 0.32 * vnoise(x / 16, d / 21) + 0.1 * rand()
+      if (redCentre && w < 600) {
+        const scrub = vnoise(x / 65, d / 29)
+        const wash = Math.abs(Math.sin(x / 157 + d / 92) + .32 * Math.sin(d / 28))
+        colour.set('#a43621').lerp(ochre, .54 + .46 * scrub)
+          .lerp(sand, .7 * (1 - THREE.MathUtils.smoothstep(wash, .04, .24)))
+      } else if (beach && d < -5) colour.set(d >= -12 ? '#ebd6b7' : '#f5cb83')
+      else if (limestoneCoast && w < 260) {
+        const scrub = d >= 22 && (d > 44 || ridge > -0.02)
+        colour.set(scrub ? (d > 85 ? '#607d61' : '#859041') : d < 0 ? '#b38979' : '#ccac96')
+      } else if (gardena && d <= -150 && w < 990) {
+        colour.set('#346551').lerp(new THREE.Color('#a2ac5c'), .46 + .4 * vnoise(x / 120, d / 66))
+      } else if (gardena && w < 150 && w > 7) {
+        const meadowShade = .77 + .17 * vnoise(x / 39, d / 22)
+        grass.push([k, shade * meadowShade])
+        colour.set(palette[0]).multiplyScalar(meadowShade)
+      } else if (tossa && d > 7 && d <= 85 && vnoise(x / 54, d / 28) > -.23) {
+        colour.set('#799343')
+      } else if (broadcast && ridgePass && d > 7 && d <= 44 && vnoise(x / 47, d / 18) > -.32) {
+        grass.push([k, shade * .74])
+        colour.set(palette[0]).multiplyScalar(.74)
+      } else if (ridgePass && d > 7) colour.set('#aba8a1')
+      else if ((w <= 22 && d >= -12) || (dales && w <= 600) || (outback && w <= 400) || (jura && w <= 44 && d >= -12)) {
+        grass.push([k, shade])
+        colour.set(palette[0])
+      } else if (outback) colour.set('#b05b43').lerp(new THREE.Color('#c79a88'), Math.min(1, w / 2900))
+      else if (jura && w < 990) colour.set(d < 0 && w < 260 ? '#a6b0a1' : d < 0 ? '#3f7448' : '#285b50')
+      else if (w >= 400) colour.set('#557580').lerp(new THREE.Color('#bacbd0'), Math.min(1, w / 3800))
+      else if ((d < 0 && coast) || (d > 12 && ridge > 0.2)) colour.set(coast ? '#c88c63' : '#ba8268')
+      else colour.set('#507457')
+      colour.multiplyScalar(shade)
+      colours.push(colour.r, colour.g, colour.b)
+      if (i > -30 && j) {
+        const a = k - offsets.length
+        faces.push(a - 1, a, k - 1, a, k, k - 1)
+      }
+    }
+  }
+  const terrain = new THREE.BufferGeometry()
+  terrain.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  terrain.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+  terrain.setIndex(limestoneCoast ? faces.reverse() : faces)
+  terrain.computeVertexNormals()
+  const updateTerrain = maresme || redCentre ? coastalTerrainLod(terrain, offsets.length) : null
+  updateTerrain?.(30 + rows * RUNOUT / track.total)
+  root.add(new THREE.Mesh(terrain, land))
+  repaints.push((p) => {
+    const c = terrain.getAttribute('color')
+    for (const [k, shade] of grass) {
+      colour.set(p[0]).multiplyScalar(shade)
+      c.setXYZ(k, colour.r, colour.g, colour.b)
+    }
+    c.needsUpdate = true
+  })
+  if (limestoneCoast) {
+    // Two distant folds of the Garraf massif. The near outline falls into
+    // coves, leaving open water between successive points on the horizon.
+    for (const layer of [0, 1]) {
+      const strip = new THREE.BufferGeometry()
+      const xyz: number[] = []
+      const rgb: number[] = []
+      const index: number[] = []
+      const z = trackAt(ride, 0).z
+      for (let i = -65; i <= track.total / 23 + 130; i++) {
+        const x = track.x[0] + i * 23
+        const reach = 0.5 + 0.5 * Math.cos(i * 0.066 - layer * 1.8)
+        const height = (layer ? 238 : 135) * (0.29 + 0.66 * Math.cos(i * 0.088 + layer) + 0.22 * vnoise(i / 8, layer))
+        const front = z + 635 + 780 * layer - 130 * reach
+        const row = xyz.length / 3
+        for (let j = 0; j < 5; j++) {
+          const k = row + j
+          const h = height * [0, 0.35, 0.48, 0.79, 1][j] + 8 * Math.sin(i * 1.67 + j)
+          xyz.push(x, sea + h - 9, front + [0, 18, 42, 105, 235][j] + 8 * Math.sin(i * 0.29 + j))
+          colour.set(layer ? '#6288bd' : ['#a78d87', '#d2ab92', '#647e5f', '#75916b', '#607778'][j])
+          colour.multiplyScalar(0.61 + 0.2 * Math.sin(i + j))
+          rgb.push(colour.r, colour.g, colour.b)
+          if (j && row) index.push(k - 6, k - 5, k, k - 6, k, k - 1)
+        }
+      }
+      strip.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+      strip.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3))
+      strip.setIndex(index)
+      strip.computeVertexNormals()
+      root.add(new THREE.Mesh(strip, land))
+    }
+  }
+  if (coast || (jura && !inland)) {
+    // Sample the same cross sections as the cliffs. On each row, find where
+    // the beach or rock slope reaches the water and feather out to deep blue.
+    const bands = [-320, 0, 5, 14, 26, 42, 64, 96, 142, 230, 420, 810, 1600, 3800, 14000]
+    const segments = Math.ceil(track.total / 12)
+    const ocean = new THREE.PlaneGeometry(1, 1, segments + 2, bands.length - 1)
+    const pos = ocean.getAttribute('position')
+    const n = pos.count
+    const shore = new Float32Array(n)
+    const depth = new Float32Array(n)
+    for (let i = -1; i <= segments + 1; i++) {
+      const s = THREE.MathUtils.clamp(i / segments, 0, 1) * track.total
+      const edge = side(s, -10)
+      const lip = (beach ? 10 : 5) + Math.max(0, edge.y - sea) * 100 / Math.max(1, -slope(s, beach ? -110 : -105))
+      const x = edge.x + (i < 0 ? -14000 : i > segments ? 14000 : 0)
+      for (let j = 0; j < bands.length; j++) {
+        const d = bands[limestoneCoast ? j : bands.length - 1 - j]
+        const k = j * (segments + 3) + i + 1
+        pos.setXYZ(k, x, sea, edge.z + (limestoneCoast ? 1 : -1) * (d - 10))
+        shore[k] = Math.max(0, d - lip)
+        depth[k] = Math.min(jura ? 5 : 14, shore[k] * 0.12)
+      }
+    }
+    ocean.computeVertexNormals()
+    ocean.setAttribute('wSea', new THREE.BufferAttribute(new Float32Array(n).fill(jura ? 0 : 1), 1))
+    ocean.setAttribute('wShore', new THREE.BufferAttribute(shore, 1))
+    ocean.setAttribute('wDepth', new THREE.BufferAttribute(depth, 1))
+    ocean.setAttribute('wClass', new THREE.BufferAttribute(new Float32Array(n), 1))
+    ocean.setAttribute('wFlow', new THREE.BufferAttribute(new Float32Array(n * 3), 3))
+    root.add(new THREE.Mesh(ocean, mats.water))
+  }
+
+  // Small props share a handful of instance batches per sector. Large
+  // silhouettes remain visible on the skyline independent of near detail.
+  const obj = new THREE.Object3D()
+  let batch = new Map<Shape, Prop[]>()
+  function prop(
+    shape: Shape,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    depth: number,
+    ink: string | number,
+    yaw = 0,
+    lean = 0,
+    shade = .82 + rand() * .28,
+  ) {
+    obj.position.set(x, y, z)
+    obj.rotation.set(0, yaw, lean)
+    obj.scale.set(w, h, depth)
+    obj.updateMatrix()
+    if (!batch.has(shape)) batch.set(shape, [])
+    batch.get(shape)!.push({ matrix: obj.matrix.clone(), colour: ink, shade })
+  }
+  function flush(parent: THREE.Group, mid?: number) {
+    for (const [shape, props] of batch) {
+      const tree = ['arolla', 'jura-spruce', 'wind-larch', 'parasol-far', 'parasol', 'cypress', 'spruce', 'beech', 'broadleaf', 'gum', 'ghost-gum-far', 'palm', 'olive', 'holm-oak', 'fir', 'poplar'].includes(shape)
+      const material = HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
+      const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
+      const mesh = new THREE.InstancedMesh(geometry, geometry.hasAttribute('aPart') ? village.material(shape, material) : material, props.length)
+      mesh.name = shape
+      if (broadcast && mid !== undefined) {
+        // Each batch spans 320 m. Leave at least 160 m of detail beyond its nearest edge.
+        if (shape === 'tuft' || shape === 'blooms' || (redCentre && (shape === 'spinifex' || shape === 'ironstone'))) vergeBatches.push({ mesh, mid, reach: 320 })
+        if (shape === 'hedge' || shape === 'shrub') vergeBatches.push({ mesh, mid, reach: 480 })
+      }
+      mesh.userData.caster = parent !== root && shape !== 'blooms' && shape !== 'tuft' && shape !== 'spinifex' && shape !== 'ironstone' && !far.has(parent) && !HEROES.has(shape)
+      if (shape === 'fawn') {
+        fawns.push(mesh)
+        mesh.visible = season === 'spring' || season === 'summer'
+      }
+      if (shape === 'blooms') {
+        blooms.push(mesh)
+        mesh.visible = season !== 'winter'
+      }
+      if (tree) {
+        trees += mesh.count
+        const fades = treeFades.get(parent) ?? []
+        fades.push(treeCoverage(mesh))
+        treeFades.set(parent, fades)
+      }
+      if (shape === 'house' || shape === 'barn' || shape === 'roof' || shape === 'chalet' || shape === 'cottage' || shape === 'casa_torre' || shape === 'locanda') houses += mesh.count
+      props.forEach((v, i) => mesh.setMatrixAt(i, v.matrix))
+      const floating = shape === 'boat' || shape === 'sloop' || (maresme && shape === 'llaut')
+      if (floating) moorings.set(mesh, Float32Array.from(mesh.instanceMatrix.array))
+      contacts.register(mesh, tree)
+      village.register(shape, mesh)
+      const repaint = (p: string[]) => {
+        props.forEach((v, i) =>
+          mesh.setColorAt(i, colour.set(typeof v.colour === 'number' ? p[v.colour] : v.colour).multiplyScalar(v.shade)),
+        )
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
+      repaint(palette)
+      if (props.some((v) => typeof v.colour === 'number')) repaints.push(repaint)
+      parent.add(mesh)
+      if (mirror && (floating || (shape === 'crag' && parent === root))) {
+        const reflection = new THREE.InstancedMesh(geometry, mirror, mesh.count)
+        if (shape === 'crag') {
+          // The headlands share one course-wide batch. Avoid projecting every
+          // cape on the 11 km route just to draw the one across this bay.
+          let lastX = Infinity
+          selectReflections = (x, z) => {
+            if (Math.abs(x - lastX) < 80) return
+            lastX = x
+            reflection.count = 0
+            for (const { matrix } of props) {
+              if (Math.hypot(matrix.elements[12] - x, matrix.elements[14] - z) < 1900)
+                reflection.setMatrixAt(reflection.count++, matrix)
+            }
+            reflection.instanceMatrix.needsUpdate = true
+            reflection.boundingSphere = null
+          }
+        } else reflection.instanceMatrix = mesh.instanceMatrix
+        reflection.name = 'Bay reflections'
+        reflection.userData.lookSkip = true
+        parent.add(reflection)
+      }
+    }
+    batch = new Map()
+  }
+
+  /**
+   * The hero landforms of the concept frames (tools/ride-models.py): far set pieces seen down the road, a few kilometres off,
+   * their face turned to the route. `ahead` and `lat` are metres along and across the road at s; the base sinks under the ground
+   */
+  const heroQueue: { s: number; place: () => void }[] = []
+  const skyChunks: { group: THREE.Group; mid: number }[] = []
+  const SKY_CHUNK_M = 2000
+  /**
+   * A cliff band (falaise, cingles) laid end to end along the route, `lat` metres to the side (wandering by `wander`), on the
+   * landscape's own ground there, its face square to the road. One piece is 600 m long at k = 1
+   */
+  function band(shape: 'falaise' | 'cingles', lat: number, k: number, wander = 140, sink = 6, from = 0, to = track.total) {
+    for (let s = from; s < to; s += 600 * k * (0.78 + rand() * 0.1)) {
+      const d = lat + Math.sign(lat) * (vnoise(s / 1700, lat / 500) - 0.5) * 2 * wander
+      const kk = k * (0.9 + rand() * 0.22)
+      const hk = 0.85 + rand() * 0.35
+      heroQueue.push({ s, place: () => {
+        const a = side(s, d)
+        const p = trackAt(track, s)
+        const yaw = Math.atan2(-(p.x - a.x), -(p.z - a.z)) + (rand() - 0.5) * 0.08
+        // Seated on the lowest ground under the piece (its ends, its foot, its back), so nothing floats
+        const half = 300 * kk
+        const sd = Math.sign(d)
+        const y = Math.min(meshY(s - half, d), meshY(s, d), meshY(s + half, d), meshY(s, d - sd * 150 * kk), meshY(s, d + sd * 120 * kk))
+        prop(shape, a.x, y - sink, a.z, kk, kk * hk, kk, '#ffffff', yaw)
+      } })
+    }
+  }
+  function heroAt(shape: Shape, s: number, ahead: number, lat: number, k: number, sink = 30, baseY?: number) {
+    heroQueue.push({ s, place: () => placeHero(shape, s, ahead, lat, k, sink, baseY) })
+  }
+  function placeHero(shape: Shape, s: number, ahead: number, lat: number, k: number, sink: number, baseY?: number) {
+    const p = trackAt(track, Math.min(track.total, s))
+    const [tx, tz] = tangentAt(track, Math.min(track.total, s))
+    const x = p.x + tx * ahead - tz * lat
+    const z = p.z + tz * ahead + tx * lat
+    const yaw = Math.atan2(-(p.x - x), -(p.z - z)) + (rand() - 0.5) * 0.3
+    prop(shape, x, (baseY ?? p.y) - sink, z, k, k * (0.9 + rand() * 0.2), k, '#ffffff', yaw)
+  }
+  function skyline() {
+    const montserrat = stage === 'montserrat'
+    const montseny = () => beech
+    const end = track.total
+    // Continuous cliff bands: the Jura falaise across the lake and round the cirque, the Catalan cingles in tiers
+    if (jura && !inland) band('falaise', -950, 1.3, 160, 4)
+    if (cirque) {
+      band('falaise', -520, 1.1, 110, 6)
+      band('falaise', 600, 1.2, 120, 6)
+    }
+    if (cingles) {
+      band('cingles', 560, 1.15, 120, 8)
+      band('cingles', -900, 1.4, 180, 10)
+      band('cingles', 2400, 2, 300, 14)
+    }
+    if (limestoneCoast) band('cingles', 1500, 1.6, 250, 10)
+    if (montseny()) band('cingles', -1800, 1.6, 300, 12)
+    if (dales) band('falaise', 900, 0.5, 200, 3, 0, end)
+    for (let s = 0; s < track.total + 1500; s += 1400 + rand() * 700) {
+      const side = rand() < 0.5 ? -1 : 1
+      if (uluru) {
+        if (s < 1) {
+          if (redCentre) heroAt('monolith', RUNOUT + 60, 2600, -730, 4.3, 32)
+          else heroAt('monolith', track.total * .55, 0, -2800, 5.5, 6)
+        }
+        heroAt('red-dome', s, 2380, side * (1200 + rand() * 800), 1.56 + rand(), 8)
+      } else if (outback) {
+        heroAt('sandstone-rim', s, 2470, side * (1040 + rand() * 820), 2.26 + rand(), 8)
+      } else if (jura && !inland) {
+        // The falaise across the lake is laid as a band below
+      } else if (dolomites) {
+        // The towers ahead, close enough to fill the frame, more ranges behind
+        heroAt('towers', s, 3400 + rand() * 900, side * (300 + rand() * 900), 1.8 + rand() * 0.4, -260)
+        heroAt(rand() < 0.5 ? 'towers' : 'snowrange', s + 600, 4200 + rand() * 1200, -side * (900 + rand() * 1500), 2 + rand() * 0.6, 120)
+      } else if (highAlps) {
+        heroAt('aiguilles', s, 2900 + rand() * 900, side * (500 + rand() * 1100), 2 + rand() * 0.6, 60)
+        heroAt('snowrange', s + 700, 4400 + rand() * 1200, -side * (900 + rand() * 1500), 2.6 + rand() * 0.6, 150)
+      } else if (cirque || cingles) {
+        // Their cliff bands are laid below
+      } else if (ridgePass) {
+        // From the Faucille, the Alps across the basin
+        heroAt('snowrange', s, 5200 + rand() * 1200, side * (800 + rand() * 1800), 2.6 + rand() * 0.8, 120)
+      } else if (jura) {
+        if (rand() < 0.5) heroAt('escarpment', s, 1600 + rand() * 900, side * (500 + rand() * 900), 1.2 + rand() * 0.5, 10)
+      } else if (dales) {
+        // Limestone scars on the fell sides
+        if (rand() < 0.6) heroAt('escarpment', s, 1300 + rand() * 900, side * (400 + rand() * 800), 0.45 + rand() * 0.2, 8)
+      } else if (montserrat) {
+        heroAt('escarpment', s, 3200 + rand() * 900, side * (700 + rand() * 1400), 1.7 + rand() * 0.6, 20)
+      } else if (beech) {
+        // From Montseny, the snowy Pyrenees on the northern skyline
+        heroAt('snowrange', s, 5600 + rand() * 1000, side * (900 + rand() * 1600), 2.4 + rand() * 0.6, 150)
+      } else if (limestoneCoast) {
+        // The Garraf's cingles are laid as a band below
+      } else if (!coast) {
+        heroAt(rand() < 0.5 ? 'towers' : 'snowrange', s, 3600 + rand() * 1500, side * (700 + rand() * 1500), 2 + rand() * 0.8, 60)
+      }
+    }
+  }
+
+  for (let s = 140; s < track.total; s += 340 + rand() * 200) {
+    if (outback) {
+      // Isolated outcrops leave stretches of open red plain between ranges.
+      if (rand() < .34) {
+        const d = (rand() < .5 ? 1 : -1) * (480 + rand() * 230)
+        const a = side(s, d)
+        const k = .44 + rand() * .56
+        prop(uluru ? 'red-dome' : 'sandstone-rim', a.x, meshY(s, d) - 6, a.z,
+          k, k * (uluru ? 1.4 : .92), k, '#ffffff', rand() * 6)
+      }
+    } else if (inland) {
+      for (let j = 0; j < 5; j++) {
+        const a = side(s + j * 57, ridgePass ? -740 : 260)
+        prop('crag', a.x, a.y - (ridgePass ? 260 : 10), a.z, 67, ridgePass ? 380 + rand() * 200 : 118, 72, ridgePass ? '#979ca4' : '#4c6c56', rand() * 5)
+      }
+    } else if (jura) {
+      const boat = side(s, -178 - rand() * 95)
+      prop('sloop', boat.x, sea, boat.z, 0.84, 0.84, 0.84, '#ffffff', rand() * 2.4)
+      const bluff = side(s, 145)
+      for (let j = 0; j < 5; j++)
+        prop('crag', bluff.x + j * 29, bluff.y + 14, bluff.z + rand() * 26, 33, 51 + rand() * 44, 34, '#c7c3ac', rand())
+    } else if (dales) {
+      if (s === 140 || rand() < 0.18) {
+        const a = side(s, -105)
+        // Each bay includes its left pier. The end abutments close the span.
+        for (let j = -5; j <= 5; j++) prop('arch', a.x + j * 18, a.y - 8, a.z, 1, 1, 1, '#ffffff')
+        for (const sign of [-1, 1]) prop('box', a.x + sign * 99, a.y - 10, a.z, 5, 46, 7, '#817665')
+      }
+    } else if (coast) {
+      const { x, z } = side(s, -115 - rand() * 170)
+      if (!beach && !limestoneCoast && (s === 140 || rand() < 0.25)) {
+        const c = side(s + 20, -87)
+        prop('crag', c.x, sea, c.z, 47, 21, 33, '#a67559')
+        prop('beacon', c.x + 6, sea + 20, c.z, 1.36, 1.36, 1.36, '#ffffff')
+      }
+      prop('sloop', x, sea, z, 1.25, 1.25, 1.25, '#ffffff', Math.sin(s * 0.045) * 2.1)
+      const a = side(s + 110, -760)
+      // A broken blue-grey cape across the bay. Overlap the rock masses
+      // along the horizon so distant stacks read as a continuous coastline.
+      if (!beach && !limestoneCoast && Math.cos(s / 510) > -0.5) {
+        const height = 48 + rand() * 83
+        for (let j = 0; j < 4; j++) {
+          const size = height * (1 - 0.18 * j)
+          prop('crag', a.x + j * 110, sea - 9, a.z - j * 35, 155, size, 90, j < 2 ? '#8294a0' : '#9da6ac', rand() * 2)
+        }
+      }
+    } else if (!stage.startsWith('cingles')) {
+      const a = side(s, 210 + rand() * 145)
+      // Opposite wall of the valley, framing the approach to each bend.
+      const far = side(s + 410, -485)
+      for (let j = 0; j < 8; j++) {
+        const height = 190 + 125 * Math.sin(j * 0.54) + rand() * 88
+        prop('crag', far.x + j * 51, far.y - 95, far.z + rand() * 120, 74, height, 94, '#d6a483', rand() * 6)
+      }
+      for (let j = -5; j <= 5; j++) {
+        const radius = 27 + rand() * 35
+        const height = 180 + rand() * 170 - Math.abs(j) * 19
+        const x = a.x + j * 38
+        const z = a.z + rand() * 80
+        prop('crag', x, a.y, z, radius * 1.3, height, radius * 1.4, rand() < 0.5 ? '#e7b894' : '#dba07a', rand() * 6)
+      }
+    }
+  }
+  skyline()
+  flush(root)
+  heroQueue.sort((a, b) => a.s - b.s)
+  for (let c = 0, i = 0; i < heroQueue.length; c++) {
+    const group = new THREE.Group()
+    group.userData.sky = true
+    while (i < heroQueue.length && heroQueue[i].s < (c + 1) * SKY_CHUNK_M) heroQueue[i++].place()
+    flush(group)
+    root.add(group)
+    skyChunks.push({ group, mid: (c + 0.5) * SKY_CHUNK_M })
+  }
+
+  // The regional landmarks sit on the same lateral profile as the terrain.
+  const atGround = (s: number, d: number) => {
+    const a = side(s, d)
+    a.y += slope(s, d) - 0.09
+    return a
+  }
+  function dressSector(start: number, end: number) {
+    for (let s = start; s < end; s += 4) {
+      if (dales && s % 132 < 112) {
+        const d = Math.floor(s / 396) % 2 ? -5.3 : 5.3
+        const a = atGround(s, d)
+        const b = atGround(s + 4, d)
+        const yaw = -Math.atan2(b.z - a.z, b.x - a.x)
+        const span = Math.hypot(b.x - a.x, b.z - a.z)
+        prop(s % 132 === 48 ? 'field-gate' : 'fell-wall', (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2,
+          span / 4, .87 + Math.cos(s / 7) * .075, 1, '#e8e4d7', yaw, Math.atan2(b.y - a.y, span))
+        if (s % 20 === 0) {
+          const bush = atGround(s, d * 1.52)
+          prop('gorse', bush.x, bush.y, bush.z, 1, 1.1, 1, '#ffffff', yaw)
+        }
+      } else if (outback && s % 32 === 0) {
+        for (const sign of [-1, 1]) {
+          const a = atGround(s, sign * 4.8)
+          prop('box', a.x, a.y + 0.44, a.z, 0.12, 1.1, 0.13, '#fff8df')
+          prop('box', a.x, a.y + 0.84, a.z, 0.13, 0.14, 0.14, '#bb4025')
+        }
+      }
+      const d = (rand() < 0.5 ? -1 : 1) * (4.7 + rand() * (outback ? 11 : 1.6))
+      const a = atGround(s, d)
+      if (!outback && rand() < 0.5) prop('blooms', a.x, a.y, a.z, 1.4, 0.74 + rand() * 0.6, 1, '#ffffff', rand() * 6)
+      else if (outback) prop('ironstone', a.x, a.y - .06, a.z, .72, .64, .75, '#ffffff', rand() * 6)
+      else prop('rock', a.x, a.y, a.z, 0.58, 0.21 + rand() * 0.48, 0.6, 1, rand() * 6)
+    }
+    for (let s = start + 4; s < end; s += jura ? 4 + rand() * 6 : outback ? 14 + rand() * 24 : 17 + rand() * 31) {
+      const d = (rand() < (jura ? 0.16 : 0.45) ? -1 : 1) * (6.6 + rand() * (jura ? 9 : 17))
+      const a = atGround(s, d)
+      const scale = 0.62 + rand() * 0.74
+      prop(jura ? 'spruce' : outback ? 'gum' : 'broadleaf', a.x, a.y - 0.12, a.z, scale, scale, scale, rand() < 0.55 ? 1 : 2, rand() * 6)
+    }
+    if (jura) {
+      for (let i = 0; i < 36; i++) {
+        const s = start + rand() * (end - start)
+        const a = atGround(s, 21 + rand() * 45)
+        const scale = 0.82 + rand() * 0.78
+        prop('spruce', a.x, a.y - 1, a.z, scale, scale, scale, 1, rand() * 6)
+      }
+      if (start % 640 === 0)
+        for (let i = 0; i < 3; i++) {
+          const a = atGround(start + 56 + i * 24, 16 + (i % 2) * 4)
+          prop('chalet', a.x, a.y - 0.35, a.z, 1.25, 1.25, 1.25, '#ffffff', 0.25 + rand() * 0.45)
+        }
+      if (!inland && start % 640 === 320) {
+        // A timber hay barn up the meadow, the herd grazing below it, a village tower beyond
+        const b = atGround(start + 120, 30)
+        const [tx, tz] = tangentAt(track, start + 120)
+        prop('barn', b.x, b.y - 0.4, b.z, 1.1, 1.1, 1.1, '#ffffff', Math.PI - Math.atan2(tz, tx))
+        for (let i = 0; i < 7; i++) {
+          const c = atGround(start + 40 + rand() * 160, 10 + rand() * 22)
+          prop('cow', c.x, c.y - 0.05, c.z, 1, 1, 1, '#ffffff', rand() * 6)
+        }
+        const t = atGround(start + 300, 70)
+        prop('tower', t.x, t.y - 1, t.z, 1.15, 1.15, 1.15, '#ffffff', 0.4)
+        for (let i = 0; i < 3; i++) {
+          const h = atGround(start + 284 + i * 14, 62 + i * 9)
+          prop('chalet', h.x, h.y - 0.4, h.z, 1, 1, 1, '#ffffff', 0.3 + rand() * 0.3)
+        }
+      }
+    } else if (dales) {
+      for (let j = 0; j < 2; j++) {
+        for (let i = 0; i < 12; i++) {
+          const s = start + 24 + j * 165 + rand() * 36
+          const a = atGround(s, (j ? -1 : 1) * (7 + rand() * 12))
+          prop('sheep', a.x, a.y - 0.04, a.z, 1.16, 1.16, 1.16, '#ffffff', rand() * 6)
+        }
+      }
+      if (start % 640 === 0)
+        for (let j = 0; j < 3; j++) {
+          const a = atGround(start + 112 + j * 18, 24)
+          const b = atGround(start + 116 + j * 18, 24)
+          prop('cottage', a.x, a.y - .24, a.z, 1, 1 + .09 * j, 1, '#ffffff', -Math.atan2(b.z - a.z, b.x - a.x))
+          for (const x of [-3, 0, 3]) for (const y of [1.4, 3.9]) prop('box', a.x + x, a.y + y, a.z - 3.04, 1.1, 1.36, 0.1, '#324556')
+        }
+    } else {
+      // Spinifex in the sun, layered red ledges and isolated wind pumps.
+      for (let i = 0; i < 108; i++) {
+        const s = start + rand() * (end - start)
+        const a = atGround(s, (i % 2 ? -1 : 1) * (5 + rand() * 39))
+        const r = 0.34 + rand() * 0.8
+        prop('rock', a.x, a.y, a.z, r, r * 0.79, r, rand() < 0.6 ? 3 : 2, rand() * 6)
+      }
+      if (start % 960 === 0) {
+        const a = atGround(start + 85, -19)
+        for (const sign of [-1, 1]) {
+          prop('box', a.x + sign, a.y + 5, a.z, 0.22, 11, 0.22, '#604536', 0, sign * 0.15)
+          prop('box', a.x, a.y + 5, a.z + sign, 0.22, 11, 0.22, '#604536', Math.PI / 2, sign * 0.15)
+        }
+        prop('box', a.x, a.y + 10.5, a.z, 2.2, 1.15, 1.1, '#c1b6a1')
+        for (let i = 0; i < 16; i++) {
+          const t = (i * Math.PI) / 8
+          prop(
+            'box',
+            a.x - 1.25,
+            a.y + 10.5 + Math.cos(t) * 2,
+            a.z + Math.sin(t) * 2,
+            0.58,
+            2.48,
+            0.21,
+            i % 4 === 0 ? '#ab422c' : '#d7c8a9',
+            Math.PI / 2,
+            -t,
+          )
+        }
+      }
+    }
+  }
+  // Along-road coordinates keep the promenade, galleries and stonework
+  // parallel to the local tangent, including the bends after the finish.
+  function block(s: number, d: number, lift: number, w: number, h: number, depth: number, ink: string, shade?: number) {
+    const p = side(s, d)
+    const [tx, tz] = tangentAt(track, s)
+    prop('box', p.x, p.y + lift, p.z, w, h, depth, ink, -Math.atan2(tz, tx), 0, shade)
+  }
+
+  // The concept frames' low dry-stone parapet: two staggered courses of pale blocks with
+  // open joints, each block its own warm tone, a flat coping course on top
+  const STONE = ['#e2c99a', '#d4b585', '#ead6ad', '#c9a878', '#dcc196']
+  function parapet(start: number, end: number, d: number, tall = 1) {
+    for (const course of [0, 1]) {
+      let s = start + (course ? 0.55 : 0)
+      while (s < end) {
+        const len = 0.95 + rand() * 0.75
+        const mid = Math.min(end, s + len / 2)
+        const h = (course ? 0.36 : 0.44) * tall
+        block(mid, d, (course ? 0.44 * tall + h / 2 : h / 2) - 0.05, len - 0.07, h - 0.05, 0.62, STONE[Math.floor(rand() * STONE.length)])
+        s += len
+      }
+    }
+  }
+
+  function balconies(group: THREE.Group, trim: Prop[], start: number, end: number) {
+    if (!trim.length) return
+    const detail = new THREE.InstancedMesh(shapes.box, lit, trim.length)
+    detail.name = 'Village balconies'
+    trim.forEach((v, i) => {
+      detail.setMatrixAt(i, v.matrix)
+      detail.setColorAt(i, colour.set(v.colour as string))
+    })
+    group.add(detail)
+    vergeBatches.push({ mesh: detail, mid: (start + end) / 2 - RUNOUT, reach: 275 })
+  }
+
+  // Bright, translucent fabric reads from either side even in the shade.
+  const pennantCloth = maresme ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }) : null
+  // Model the cable and flags together, one draw per stretch of promenade.
+  function bunting(group: THREE.Group, start: number, end: number) {
+    const xyz: number[] = [], rgb: number[] = []
+    const inks = ['#fa5143', '#ffbe18', '#fff4dc', '#00a2a3', '#ffbe18']
+    for (let s = start + 24; s < end; s += 64) {
+      for (const sign of [-1, 1]) {
+        block(s, sign * 5.42, 3.34, .095, 6.56, .095, '#264954', 1)
+        block(s, sign * 5.42, 6.67, .18, .18, .18, '#eab252', 1)
+      }
+      const point = (t: number, drop = 0, wind = 0) => {
+        const a = side(s + wind, 10.84 * (t - .5))
+        return [a.x, a.y + 6.56 - 4.8 * t * (1 - t) - drop, a.z]
+      }
+      for (let j = 0; j < 17; j++) {
+        const u = j / 17, v = (j + 1) / 17
+        const a = point(u), b = point(v), c = point(u, .035), d = point(v, .035)
+        xyz.push(...a, ...b, ...c, ...c, ...b, ...d)
+        for (let i = 0; i < 6; i++) rgb.push(.09, .12, .14)
+        const tip = point((u + v) / 2, .54, .16 + .14 * Math.sin(s + j))
+        const l = point(u + .005), r = point(v - .005)
+        xyz.push(...l, ...r, ...tip)
+        colour.set(inks[(j + s) % inks.length])
+        for (let i = 0; i < 3; i++) rgb.push(colour.r, colour.g, colour.b)
+      }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3))
+    group.add(new THREE.Mesh(geometry, pennantCloth!))
+  }
+
+  function promenade(group: THREE.Group, start: number, end: number) {
+    const trim: Prop[] = []
+    if (maresme) bunting(group, start, end)
+    for (let s = start; s < end; s += 4) {
+      // Pitch the paving between adjacent road samples so neither a
+      // climb nor a descent opens transverse gaps between slabs.
+      for (const [offset, width, lift, depth, colour] of [
+        [-7.12, 6.1, 0, .21, '#d6bc9d'], [-4.26, .31, .12, .08, '#f4e3c7'], [5.26, 2.4, .01, .25, '#d5b59a'],
+      ] as const) {
+        const a = side(s, offset), b = side(s + 4, offset)
+        const length = Math.hypot(b.x - a.x, b.z - a.z)
+        prop('box', (a.x + b.x) / 2, (a.y + b.y) / 2 + lift, (a.z + b.z) / 2,
+          length + .13, depth, width, colour, -Math.atan2(b.z - a.z, b.x - a.x), Math.atan2(b.y - a.y, length))
+      }
+      const beachClub = (s + 48) % 288 === 0
+      if (beachClub) {
+        const a = side(s + 8, -8)
+        const [tx, tz] = tangentAt(track, s + 8)
+        prop('xiringuito', a.x, a.y + .1, a.z, 1, 1, .83, '#ffffff', Math.atan2(tz, -tx))
+        for (const [u, d] of [[4, -5.3], [9, -5.7], [12, -6.7]]) {
+          const walker = side(s + u, d)
+          prop('walker', walker.x, walker.y + .1, walker.z, 1, 1, 1, u === 4 ? '#b45634' : '#32777b', u)
+        }
+      }
+      if (s % 96 === 16 && !beachClub) {
+        for (const [step, offset] of [[1, -5.3], [3, -6.2]]) {
+          const person = side(s + step, offset)
+          prop('walker', person.x, person.y + .1, person.z, 1, 1, 1, step === 1 ? '#a86e40' : '#51818a', s * .03)
+        }
+      }
+      if (s % 88 === 0) {
+        const b = side(s, -114 - 37 * Math.sin(s / 152))
+        prop('llaut', b.x, sea - .1, b.z, 1.15, 1.15, 1.15, '#ffffff', s * .03)
+      }
+      if (s % 16 === 0) {
+        const a = side(s, -6.4)
+        const k = 0.79 + rand() * 0.21
+        prop('palm', a.x, a.y, a.z, k, k, k, '#4d8142', rand() * 6)
+        if (beachClub) continue
+        block(s + 6, -8, 0.57, 2.3, 0.16, 0.65, '#965238')
+        for (const x of [-0.88, 0.88]) block(s + 6 + x, -8, 0.3, 0.12, 0.6, 0.55, '#374957')
+      }
+      if (s % 32 === 0) {
+        const a = atGround(s, -17)
+        prop('box', a.x, a.y + 1.1, a.z, 0.08, 2.4, 0.08, '#efe9ce')
+        prop('roof', a.x, a.y + 2.35, a.z, 2.2, 0.81, 2.2, s % 64 ? '#f06948' : '#29818c', 0.7)
+      }
+    }
+    const pastel = ['#ede2c9', '#d2a07b', '#d9b677', '#98b7ad', '#f2eddb']
+    for (let s = start + 7; s < end - 7; s += 14) {
+      if (s % 470 > 335 || rand() < 0.12) continue
+      const floors = 2 + Math.floor(rand() * 3)
+      const h = 3.2 * floors
+      block(s, 10.8, h / 2 - 0.35, 12, h + 1, 7.6, pastel[Math.floor(rand() * pastel.length)])
+      block(s, 10.8, h + 0.24, 12.6, 0.35, 8.3, '#fff4db')
+      for (let f = 0; f < floors; f++) {
+        const y = 1.55 + f * 3.2
+        for (const j of [-3.6, 0, 3.6]) block(s + j, 6.87, y, 1.72, 2.14, 0.24, '#27525a')
+        block(s, 6.4, y - 1.04, 10.6, 0.2, 1.56, '#fff6db')
+        block(s, 5.69, y - 0.32, 10.4, 0.09, 0.1, '#294154')
+      }
+      const awning = rand() < .5 ? '#ad5140' : '#387976'
+      block(s, 6, 2.77, 9.2, .29, 2.04, awning)
+      if (maresme) {
+        // Keep small details in one nearby batch and align them with the building.
+        const wall = side(s, 0)
+        const [tx, tz] = tangentAt(track, s)
+        const add = (x: number, z: number, y: number, w: number, height: number, depth: number, ink: string) => {
+          obj.position.set(wall.x + tx*x - tz*z, wall.y + y, wall.z + tz*x + tx*z)
+          obj.rotation.set(0, -Math.atan2(tz, tx), 0)
+          obj.scale.set(w, height, depth)
+          obj.updateMatrix()
+          trim.push({ matrix: obj.matrix.clone(), colour: ink, shade: 1 })
+        }
+        // Window surrounds and sills on the exposed gable ends.
+        for (let j = 0; j < floors; j++) {
+          const y = 1.65 + j * 3.2
+          for (const sign of [-1, 1]) for (const z of [8.8, 12.6]) {
+            add(sign * 6.03, z, y, .13, 1.92, 1.57, '#fff3d4')
+            add(sign * 6.11, z, y, .08, 1.69, 1.34, '#32646b')
+            add(sign * 6.14, z, y - .96, .34, .15, 1.81, '#fff3d4')
+          }
+        }
+        for (let j = -7; j <= 7; j++)
+          add(j * .61, 4.96, 2.66, .61, .48, .1, j % 2 ? awning : '#fff3d4')
+        for (let f = 1; f < floors; f++) {
+          const y = 1.55 + f * 3.2
+          for (let i = -6; i <= 6; i++) add(i * .85, 5.69, y - .64, .055, .65, .07, '#28404a')
+          for (const x of [-3.6, 0, 3.6]) {
+            for (const sign of [-1, 1]) add(x + sign * 1.16, 6.77, y, .49, 2.08, .19, '#437775')
+            add(x, 6.73, y, .08, 2.06, .12, '#fff0d4')
+            if ((s + f + x) % 4 < 2) {
+              add(x, 5.55, y - .48, 1.57, .33, .36, '#aa5035')
+              add(x, 5.55, y - .25, 1.64, .24, .38, '#468144')
+              for (const k of [-.54, 0, .54]) add(x + k, 5.42, y - .12, .32, .19, .29, '#f44966')
+            }
+          }
+        }
+      }
+      if (s % 5 < 2) {
+        const shrub = side(s + 3.4, 5.42)
+        prop('margallo', shrub.x, shrub.y + .1, shrub.z, .83, .91, .84, '#ffffff', s)
+      }
+      houses++
+    }
+    balconies(group, trim, start, end)
+  }
+
+  function limestone(start: number, end: number) {
+    // Hilltop watch house and a tall cypress group above the first inlet.
+    if (start % 960 === 0) {
+      const centre = start + 173
+      const p = atGround(centre, 30)
+      prop('casa_torre', p.x, p.y - 0.4, p.z, 1.3, 1.8, 1.3, '#ffffff', 0.2)
+      for (let i = 0; i < 4; i++) {
+        const c = atGround(centre - 10 - i * 4, 29 + i % 2)
+        prop('cypress', c.x, c.y - 0.4, c.z, 1.2, 1.28 + i % 2 * 0.35, 1.2, '#42633a', i)
+      }
+    }
+    if (start % 960 === 0) {
+      for (let i = 0; i < 3; i++) {
+        const p = atGround(start + 184 + i * 18, 40)
+        prop(i === 1 ? 'casa_torre' : 'locanda', p.x, p.y - 1, p.z, 1, 1.2, 1, '#fff4df', 0.18 * i)
+      }
+    }
+    for (let s = start; s < end; s += 4) {
+      if (s % 8 === 0) {
+        const tuft = side(s, -3.58)
+        prop('blooms', tuft.x, tuft.y - 0.06, tuft.z, 0.32, 0.55, 0.23, '#f4c655', rand() * 6)
+        for (let i = 0; i < 3; i++) {
+          const p = atGround(s + i * 2, 20 + i * 13 + rand() * 8)
+          const r = 2.8 + rand() * 3.7
+          prop('rock', p.x, p.y + 0.45, p.z, r, r * 0.71, r, i % 2 ? 1 : 2, rand() * 6)
+        }
+      }
+      if (s % 12 === 0) {
+        const shrub = atGround(s, -6.4)
+        prop('rock', shrub.x, shrub.y + 0.34, shrub.z, 1.81, 1.52, 1.35, s % 36 ? 1 : 2, rand() * 6)
+      }
+      const gallery = s % 1440 >= 400 && s % 1440 < 416
+      const tunnel = s % 1440 >= 416 && s % 1440 < 482
+      const covered = gallery || tunnel
+      const left = side(s - 2, -3.98)
+      const right = side(s + 2, -3.98)
+      const dx = right.x - left.x
+      const dz = right.z - left.z
+      const len = Math.hypot(dx, dz)
+      prop('parapet', (left.x + right.x) / 2, (left.y + right.y) / 2, (left.z + right.z) / 2,
+        len / 4, 1, 1, '#ffffff', -Math.atan2(dz, dx), Math.atan2(right.y - left.y, len))
+      if (covered) {
+        block(s, 5.32, 1.38, 4.62, 3.6, 1.42, '#998672')
+        block(s, 5.28, 3.22, 4.72, 0.21, 1.69, '#d6c6ab')
+      } else {
+        const verge = atGround(s, 5.52)
+        const r = 0.38 + rand() * 0.84
+        prop('rock', verge.x, verge.y, verge.z, r, r * 0.87, r, s % 12 ? '#ddbc9f' : 1, rand() * 6)
+        if (s % 12 === 0) {
+          const flowers = atGround(s, 4.64)
+          prop('blooms', flowers.x, flowers.y, flowers.z, 1, 0.8, 1, '#fff3d2', rand() * 6)
+        }
+        // Uneven groves leave long, unobstructed windows onto the sea.
+        if (s % 44 === 36 || (s % 84 === 0 && s % 44 < 15)) {
+          const p = atGround(s, 5.34)
+          const k = 0.74 + rand() * 0.16
+          prop('parasol', p.x, p.y - 0.21, p.z, k, k, k, rand() < 0.5 ? 2 : 1, -1.6 + rand() * 0.38)
+        }
+        if (s % 196 === 0) {
+          const p = atGround(s, -5.85)
+          prop('parasol', p.x, p.y - 0.24, p.z, 0.93, 1.15, 0.93, 2, rand() * 6)
+        }
+      }
+      if (covered) {
+        block(s, 5.4, 4.7, 4.66, 4.3, 1.72, '#746559')
+        block(s, 0, 6.68, 4.7, 1.28, 12.5, '#817363')
+        block(s, -4.98, 3.2, tunnel && s % 12 ? 4.62 : 0.96, 6.6, 1.17, '#cabba2')
+        block(s, 0, 6, 0.35, 0.18, 1.5, '#ffdb84')
+        if (s % 8 === 0) {
+          const p = side(s, 0)
+          prop('crag', p.x, p.y + 10, p.z, 7.3, 8, 7, '#c5b7a3', rand())
+          const a = side(s, 7)
+          prop('crag', a.x, a.y + 11, a.z, 6, 16, 5, '#ab9e8d', rand())
+        }
+      }
+      if (!covered && s % 8 === 0) {
+        // Stagger broken scree and scrub on the sunlit terraces.
+        for (let j = 0; j < 3; j++) {
+          const d = 6.55 + j * 2.8 + rand()
+          const p = atGround(s + rand() * 4, d)
+          const r = 1.65 + 1.17 * j
+          prop('rock', p.x, p.y - 0.32, p.z, r, r * (0.9 + rand() * 0.95), r, j === 1 ? '#d69d64' : '#f1d0a6', rand() * 6)
+          const bush = atGround(s - 2, d + 2)
+          prop('rock', bush.x, bush.y + 0.45, bush.z, 1.45, 1.24, 1.7, rand() < 0.6 ? 1 : 2, rand() * 6)
+        }
+        if (s % 16 === 0 && s % 1440 < 1380 && Math.sin(s / 94) > -.67) {
+          const a = side(s, 9.7)
+          const [tx, tz] = tangentAt(track, s)
+          prop('rockcut', a.x, a.y - .35, a.z, .91, .65 + Math.sin(s / 89) * .28, .94,
+            '#ffffff', Math.atan2(tz, -tx))
+        } else {
+          const a = side(s, 15.5)
+          prop('crag', a.x, a.y, a.z, 5.6, 13 + 6 * Math.sin(s / 67), 5.6, '#dbad74', rand() * 6)
+        }
+        if (s % 56 === 0) {
+          const palm = atGround(s, 5.86)
+          prop('margallo', palm.x, palm.y, palm.z, 1.05, 1, 1, '#ffffff', s)
+        }
+        const b = atGround(s, 9.84)
+        prop('rock', b.x, b.y - 1.45, b.z, 2.85, 3.65, 2.7, rand() < 0.5 ? '#eac595' : '#c99066', rand() * 6)
+        if (s % 24 === 0) {
+          const pine = atGround(s, 25 + rand() * 7)
+          prop('parasol', pine.x, pine.y - 0.75, pine.z, 1.24, 1.1, 1.24, 1, rand() * 6)
+        }
+      }
+    }
+  }
+
+  function uplands(start: number, end: number) {
+    for (let s = start; s < end; s += 8) {
+      for (const sign of [-1, 1]) {
+        const d = sign * (7.5 + rand() * 4)
+        const p = atGround(s, d)
+        const k = 0.7 + rand() * 0.7
+        if (gardena) {
+          // Leave windows between small stands of spruce along the valley edge.
+          const cluster = vnoise(s / 48, sign * 2.71)
+          if (cluster > (sign < 0 ? .42 : -.15)) {
+            const offset = sign * (13 + rand() * 14)
+            const a = side(s, offset)
+            prop('spruce', a.x, meshY(s, offset) - .24, a.z, k, k * 1.08, k, 1, rand() * 6)
+          }
+          if (sign < 0 && s % 24 === 0) {
+            block(s, -4.13, .39, .16, .86, .16, '#f4eee2')
+            block(s, -4.13, .69, .18, .2, .18, '#232933')
+            block(s, -4.13, .7, .19, .08, .097, '#fbb541')
+          }
+        } else if (ridgePass) {
+          if (sign > 0) {
+            // Vary the skyline without shifting the seed used by the rest of the stage.
+            const h = 4 + rand() * 6
+            const yaw = rand()
+            const scale = broadcast ? .64 + .43 * Math.sin(s * .082) : 1
+            prop('scree', p.x, p.y, p.z, 3, h * scale, 3, '#bdb8ae', yaw)
+          }
+          else {
+            block(s, -4.6, 0.39, 0.18, 1, 0.18, '#666c6d')
+            block(s, -4.6, 0.7, 8.75, 0.26, 0.17, '#d7dfdb')
+          }
+        } else if (falls && sign > 0) {
+          const high = 13 + 3 * Math.sin(s / 22)
+          prop('crag', p.x, p.y, p.z, 3.5, high, 3.5, '#747762', rand())
+          if ((s + 132) % 192 < 16) {
+            for (let j = 0; j < 5; j++) {
+              const step = s + j * 1.45
+              const lift = high * (0.32 + rand() * 0.07)
+              block(step, 5.98, lift, 1.68, lift * 2, 0.64, j % 2 ? '#c1e9ed' : '#79bbbf')
+              for (let k = 0; k < 3; k++) {
+                const b = side(step + rand(), 5 + rand() * 0.7)
+                prop('rock', b.x, b.y + 0.24, b.z, 0.69, 0.25 + 0.6 * rand(), 0.46, k ? '#e5f9f8' : '#638383')
+              }
+            }
+            block(s + 2.8, 5.3, 0.12, 8.5, 0.39, 2.1, '#407e83')
+          }
+        } else {
+          prop(beech ? 'beech' : 'spruce', p.x, p.y - 0.25, p.z, k, k * (pinewood ? 1.39 : 1), k, beech && rand() > 0.45 ? 2 : 1, rand() * 6)
+        }
+        if (!ridgePass && !gardena && s % 16 === 0) {
+          const b = atGround(s, sign * (19 + rand() * 29))
+          prop(beech ? 'beech' : 'spruce', b.x, b.y - 0.5, b.z, 1.4, 1.67, 1.4, 1, rand() * 6)
+        }
+      }
+      if (ridgePass && s % 32 === 0) {
+        block(s, 4.42, 1.42, 0.13, 3, 0.13, '#d64629')
+        block(s, 4.42, 2.28, 0.14, 0.6, 0.14, '#fffbea')
+      }
+      if (pinewood && s % 144 === 0) {
+        for (let i = 0; i < 3; i++) block(s, 5.7, 0.35 + i * 0.5, 5.8, 0.46, 1.55 - i * 0.38, '#914a2e')
+      }
+    }
+  }
+
+  // The concept frames are full: tufts and shrubs all along the verges, groves in the middle
+  // distance and dots of trees on the far hills. Species and density by region
+  const FLORA: Record<string, { mid: Shape[]; shrub: Shape[]; far: Shape; tufts: number; groves: number; farN: number }> = {
+    coast: { mid: ['parasol', 'holm-oak', 'olive', 'cypress'], shrub: ['garrigue', 'shrub'], far: 'holm-oak', tufts: 1, groves: 5, farN: 70 },
+    massif: { mid: ['holm-oak', 'parasol', 'cypress', 'broadleaf'], shrub: ['garrigue', 'shrub'], far: 'holm-oak', tufts: 1, groves: 6, farN: 80 },
+    jura: { mid: ['fir', 'jura-spruce', 'spruce', 'broadleaf'], shrub: ['shrub', 'hedge'], far: 'fir', tufts: 1.2, groves: 5, farN: 90 },
+    dales: { mid: ['broadleaf', 'poplar'], shrub: ['hedge', 'shrub'], far: 'broadleaf', tufts: 1.3, groves: 3, farN: 40 },
+    outback: { mid: ['ghost-gum-far'], shrub: ['saltbush', 'spinifex'], far: 'ghost-gum-far', tufts: .64, groves: 3, farN: 23 },
+  }
+  const flora = highAlps || gardena
+    ? { mid: ['wind-larch', 'fir', 'arolla'] as Shape[], shrub: ['dwarf-pine', 'gneiss'] as Shape[], far: 'fir' as Shape, tufts: .83, groves: 3, farN: 48 }
+    : FLORA[style]
+  const pick = <T,>(list: T[]) => list[Math.floor(rand() * list.length)]
+  const onLand = (d: number) => !(coast && d < -6) && !(jura && !inland && d < -6) && !(beach && d < 0)
+  const vergeSites: MeadowSite[] = []
+  function fill(farGroup: THREE.Group, start: number, end: number) {
+    // Verge tufts, both sides, thick by the road
+    if (!limestoneCoast && !beach)
+      for (let s = start; s < end; s += 1.6 / flora.tufts) {
+        for (const sign of [-1, 1]) {
+          const d = sign * (4.55 + Math.pow(rand(), 2) * 5)
+          if (tossa && start % 960 === 0 && d > 0) continue
+          if (!onLand(d) && Math.abs(d) > 5.2) continue
+          const station = s + rand()
+          const a = side(station, d)
+          const k = 0.7 + rand() * 0.7
+          if (meadow && !outback && Math.abs(d) > 5.5 && onLand(d) && k > .91 && a.y + ride.baseAlt < 2420) {
+            const wave = Math.sin(station * .14 + sign * 2)
+            const petals = wave < -.25 ? '' : alpine || dales ? '#b9a2df' : coast ? '#eb7657' : wave > .65 ? '#fff1cb' : '#f5cb70'
+            vergeSites.push({ x: a.x, y: meshY(station, d), z: a.z, petals })
+          }
+          prop(outback ? 'spinifex' : 'tuft', a.x, meshY(s, d) - 0.04, a.z, k, k * (0.8 + rand() * 0.6), k, outback ? 3 : 2, rand() * 6)
+        }
+      }
+    // Shrubs from the verge up the slope
+    for (let s = start; s < end; s += 2.4 + rand() * 3) {
+      const sign = rand() < 0.5 ? -1 : 1
+      const d = sign * ((maresme ? 15.5 : 5.5) + Math.pow(rand(), 1.6) * 30)
+      if (gardena && Math.abs(d) < 8) continue
+      if (tossa && start % 960 === 0 && d > 0 && d < 16) continue
+      if (!onLand(d) || (limestoneCoast && d > 0)) continue
+      const a = side(s, d)
+      const k = 0.6 + rand() * 0.9
+      const shrub = maresme ? 'garrigue-far' : highAlps && a.y + track.baseAlt > 2120 ? 'gneiss' : pick(flora.shrub)
+      prop(shrub, a.x, meshY(s, d) - 0.15, a.z, k, k * (0.7 + rand() * 0.5), k, shrub === 'spinifex' ? 3 : shrub === 'gneiss' ? '#9a9392' : rand() < 0.5 ? 1 : 2, rand() * 6)
+    }
+    // Boulders: a few big ones by the road, more scattered up the meadow
+    if (boulders)
+      for (let s = start; s < end; s += (4 + rand() * 7) / boulders) {
+        const sign = rand() < 0.5 ? -1 : 1
+        const d = sign * (6 + Math.pow(rand(), 1.4) * 70)
+        if (!onLand(d) || (gardena && Math.abs(d) < 8)) continue
+        const a = side(s, d)
+        const k = (Math.abs(d) < 12 ? 0.9 : 1.2) * (0.8 + Math.pow(rand(), 2) * 2.6)
+        prop('boulder', a.x, meshY(s, d) - k * 0.15, a.z, k * 1.1, k * (0.75 + rand() * 0.4), k, boulderInk, rand() * 6)
+      }
+    // The big ones right by the road, in twos and threes on the uphill verge (the alpine frames' roadside)
+    if (boulders >= 0.6)
+      for (let s = start; s < end; s += 22 + rand() * 30) {
+        const sign = rand() < 0.75 ? 1 : -1
+        const n = 1 + Math.floor(rand() * 3)
+        for (let i = 0; i < n; i++) {
+          const ss = s + i * (2.5 + rand() * 3)
+          const d = sign * ((gardena ? 10 : 6.4) + rand() * 7)
+          if (!onLand(d)) continue
+          const a = side(ss, d)
+          const k = 1.3 + rand() * 1.9
+          prop('boulder', a.x, meshY(ss, d) - k * 0.2, a.z, k * 1.15, k * (0.7 + rand() * 0.35), k, boulderInk, rand() * 6)
+        }
+      }
+    // The Garraf headland: dense dark scrub and stone pine clumps over the pale rock
+    if (limestoneCoast)
+      for (let i = 0; i < 230; i++) {
+        const ss = start + rand() * (end - start)
+        const d = 14 + Math.pow(rand(), 0.8) * 230
+        const a = side(ss, d)
+        const k = 1.8 + rand() * 2.2
+        const scrub = rand() < .8
+        const distant = d > 32
+        const kind = scrub ? distant ? 'garrigue-far' : 'garrigue' : distant ? 'parasol-far' : 'parasol'
+        prop(kind, a.x, meshY(ss, d) - .5, a.z, k, k * .8, k, rand() < .5 ? '#5d703c' : '#737f42', rand() * 6)
+      }
+    // Groves in the middle distance
+    for (let g = 0; g < flora.groves; g++) {
+      const s0 = start + rand() * (end - start)
+      const sign = rand() < (coast ? 0.85 : 0.5) ? 1 : -1
+      const d0 = sign * (16 + rand() * 110)
+      const kind = pick(flora.mid)
+      const n = 4 + Math.floor(rand() * 9)
+      for (let i = 0; i < n; i++) {
+        const s = s0 + (rand() - 0.5) * 40
+        const d = d0 + (rand() - 0.5) * 30
+        if (!onLand(d) || Math.abs(d) < (maresme ? 16 : 8) || (limestoneCoast && d > 0 && d < 40)) continue
+        const a = side(s, d)
+        const k = (kind === 'cypress' || kind === 'poplar' ? 0.9 : 1) * (0.75 + rand() * 0.6)
+        if (highAlps && a.y + track.baseAlt > 2000 + 80 * Math.sin(s / 240)) continue
+        prop(maresme ? 'parasol-far' : kind, a.x, meshY(s, d) - 0.4, a.z, k, k * canopyScale(a.x, a.z), k, rand() < 0.6 ? 1 : 2, rand() * 6)
+      }
+    }
+    // Dots of trees on the far hills, big enough to read, kept in view to 1.6 km
+    for (let i = 0; i < flora.farN; i++) {
+      const s = start + rand() * (end - start)
+      const sign = rand() < (coast ? 0.9 : 0.5) ? 1 : -1
+      const d = sign * (130 + Math.pow(rand(), 1.3) * 800)
+      if (!onLand(d)) continue
+      const a = side(s, d)
+      const y = meshY(s, d)
+      if (y < sea + 2) continue
+      const k = 1.6 + rand() * 1.4
+      if ((highAlps || gardena) && y + track.baseAlt > 2080) continue
+      prop(tossa || maresme ? 'parasol-far' : flora.far, a.x, y - 1, a.z, k, k, k, rand() < 0.6 ? 1 : 2, rand() * 6)
+    }
+    if (gardena) {
+      // Place dark stands below the pass in the existing low-detail tree batch.
+      const grove = seeded(start + 177)
+      for (let j = 0; j < 6; j++) {
+        const station = start + grove() * (end - start)
+        const offset = -110 - grove() * 410
+        for (let i = 0; i < 13; i++) {
+          const s = station + (grove() - .5) * 90
+          const d = offset + (grove() - .5) * 62
+          const a = side(s, d)
+          const k = 1.1 + grove() * 1.62
+          prop('fir', a.x, meshY(s, d) - .8, a.z, k, k, k, '#205841', grove() * 6)
+        }
+      }
+      if (start % 960 === 0) hamlet(start + 236, -65, 10, 'chalet')
+    }
+    if (start % 960 === 480) landmarks(start)
+    if (meadow) {
+      const houses = [...batch.entries()].filter(([k]) => ['cottage', 'house', 'chalet', 'locanda', 'casa_torre'].includes(k))
+      const town = (x: number, z: number) => houses.some(([, list]) => list.some(({ matrix: m }) =>
+        (m.elements[12] - x) ** 2 + (m.elements[14] - z) ** 2 < 42 ** 2))
+      countrySites(vergeSites, track, start, end, () => true, town, (x, z, s, d) => {
+        if (!onLand(d) || Math.abs(d) < 6.35) return null
+        const y = meshY(s, d)
+        if (Math.abs(meshY(s, d + 1.4) - meshY(s, d - 1.4)) > .23 || y < sea + .6) return null
+        for (const [k, list] of batch) {
+          if (k === 'tuft' || k === 'blooms') continue
+          if (list.some(({ matrix: m }) => Math.abs(m.elements[12] - x) < 3 && Math.abs(m.elements[14] - z) < 3)) return null
+        }
+        return y
+      }, jura || dales, jura ? 'jura' : dales ? 'dales' : alpine ? 'alps' : outback ? 'outback'
+        : beach || limestoneCoast ? 'catalunya' : '')
+    }
+    flush(farGroup, (start + end) / 2 - RUNOUT)
+  }
+
+  // The skyline of the concept frames: a village round its bell tower up the far slope, a
+  // chapel or castle on a summit ahead, a stone bridge over the lake
+  function hamlet(s: number, d: number, n: number, kind: 'house' | 'chalet', tower = true) {
+    const centre = side(s, d)
+    const yc = meshY(s, d)
+    if (yc < sea + 2) return
+    if (tower) prop('tower', centre.x, yc - 1.5, centre.z, 1.3, 1.3, 1.3, '#ffffff', rand() * 6)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rand() * 0.5
+      const r = 14 + rand() * 22 + (i % 3) * 8
+      const ss = s + Math.cos(a) * r
+      const dd = d + Math.sin(a) * r * 0.8
+      const p = side(ss, dd)
+      const k = kind === 'house' ? 1 + rand() * 0.3 : 1.1
+      prop(kind, p.x, meshY(ss, dd) - 0.8, p.z, k, k * (0.8 + rand() * 0.5), k, '#ffffff', rand() * 6)
+      if (i % 2 === 0) {
+        const t = side(ss + 6, dd + 5)
+        prop(kind === 'house' ? 'cypress' : 'broadleaf', t.x, meshY(ss + 6, dd + 5) - 0.5, t.z, 1.2, 1.2, 1.2, 1, rand() * 6)
+      }
+    }
+  }
+  function landmarks(start: number) {
+    if (outback) return
+    const kind = jura || dales ? 'chalet' : 'house'
+    if (limestoneCoast) {
+      // A white village spilling down the headland ahead, a chapel above it
+      hamlet(start + 260, 70, 12, 'house')
+      hamlet(start + 120, 260, 4, 'house')
+      return
+    }
+    if (beach) return hamlet(start + 200, 180, 10, 'house')
+    const sideSign = coast ? 1 : jura && !inland ? -1 : rand() < 0.5 ? -1 : 1
+    // On a lake the village sits on the far shore, in view across the water
+    hamlet(start + 180, jura && !inland ? -(640 + rand() * 60) : sideSign * (190 + rand() * 120), 10 + Math.floor(rand() * 6), kind)
+    // A chapel or castle keep on a summit further off
+    const d = sideSign * (520 + rand() * 260)
+    hamlet(start + 400, d, 3, kind)
+    if (jura && !inland) {
+      // A long stone bridge across the lake's far arm
+      const a = side(start + 120, -330)
+      const [tx, tz] = tangentAt(track, start + 120)
+      for (let j = -6; j <= 6; j++) prop('arch', a.x + tx * j * 9.5, sea - 2.5, a.z + tz * j * 9.5, 0.55, 0.55, 0.55, '#ffffff', -Math.atan2(tz, tx))
+    }
+    if (coast && !beach) {
+      const c = side(start + 300, -140)
+      prop('crag', c.x, sea - 4, c.z, 40, 24, 30, '#d9c3a0', rand())
+      prop('beacon', c.x + 4, sea + 19, c.z, 1.4, 1.4, 1.4, '#ffffff')
+    }
+  }
+
+  const deerRoad = jura || dales ? new RouteIndex(track) : null
+  function clearing(s: number) {
+    if (!deerRoad || s > track.total - RUNOUT || s < RUNOUT) return
+    const [tx, tz] = tangentAt(track, s)
+    for (const d of [11, 17, -14]) {
+      const pair = [s, s + 3].map(at => ({ ...side(at, d), y: meshY(at, d) }))
+      if (pair.some(({ x, z, y }, i) => {
+        if (y + track.baseAlt > 1990 || (jura && !inland && y < sea + 1) || deerRoad.distanceToLine(x, z, 16).d < 8) return true
+        const at = s + i * 3
+        if (Math.abs(meshY(at, d + .5) - meshY(at, d - .5)) > .17) return true
+        for (const [k, list] of batch) {
+          const pad = k === 'blooms' || k === 'tuft' ? 0 : ['cottage', 'barn', 'chalet', 'tower', 'box'].includes(k) ? 10 : 2
+          if (pad && list.some(({ matrix: m }) => Math.abs(m.elements[12] - x) < pad && Math.abs(m.elements[14] - z) < pad)) return true
+        }
+        return false
+      })) continue
+      pair.forEach(({ x, y, z }, i) => {
+        const k = i ? .72 : 1
+        const m = new THREE.Matrix4().makeRotationY(Math.atan2(-tz, tx) + (i ? 2.45 : .78) * Math.sign(d))
+        m.scale(new THREE.Vector3(k, k, k)).setPosition(x, y, z)
+        batch.set(i ? 'fawn' : 'roe', [{ matrix: m, colour: '#ffffff', shade: 1 }])
+      })
+      break
+    }
+  }
+
+  // The straight approaches leave open ground between the road and the gums.
+  const wildlife = redCentre ? grazingGroups(root, painted,
+    Array.from({ length: Math.floor(ride.total / 1920) }, (_, i) => ({
+      s: RUNOUT + 86 + i * 1920, d: i % 2 ? 8.5 : -8.5,
+      sample: (s, d) => {
+        const a = side(s, d)
+        const [tx, tz] = tangentAt(track, s)
+        return { x: a.x, z: a.z, y: meshY(s, d), yaw: Math.atan2(-tz, tx) }
+      },
+    }))) : null
+
+  function station(group: THREE.Group, start: number) {
+    for (const [name, along, d, turn] of [
+      ['station-house', 169, 20, Math.PI], ['rain-tank', 156, 20, 0], ['windpump', 144, 14, -.88],
+    ] as const) {
+      const s = start + along
+      const a = side(s, d)
+      const [tx, tz] = tangentAt(track, s)
+      const building = new THREE.Mesh(rideModel(name), painted)
+      building.position.set(a.x, meshY(s, d) - .15, a.z)
+      building.rotation.y = turn - Math.atan2(tz, tx)
+      building.userData.caster = true
+      group.add(building)
+    }
+    for (let s = start + 112; s < start + 223; s += 5) {
+      if (s > start + 165 && s < start + 180) continue
+      const d = 9
+      const y = meshY(s, d) - side(s, d).y
+      block(s, d, y + .5, .15, 1.16, .15, '#654731', 1)
+      if (s < start + 222 && s !== start + 162)
+        for (const h of [.46, .92]) block(s + 2.5, d, y + h, 5.05, .06, .06, '#95775c', 1)
+    }
+  }
+
+  const centres: number[] = []
+  const callers: { s: number; x: number; y: number; z: number; index: number }[] = []
+  const extraStops = broadcast && !(ridgePass || tossa || gardena || maresme || redCentre)
+  const catalan = tossa || maresme || limestoneCoast || beech || cingles || stage === 'montserrat'
+  const fans = broadcast ? [alpineFan('flag', catalan ? 'catalonia' : gardena ? 'italy' : 'france'), alpineFan('clap'), alpineFan('wave')] : []
+  const crowdBatches: { mesh: THREE.InstancedMesh; mid: number }[] = []
+  function alpineSector(group: THREE.Group, start: number, end: number) {
+    // Separate seed keeps the route, rocks and all existing vegetation stable.
+    const pick = seeded(start + 1317)
+    const plant = (shape: Shape, s: number, d: number, scale: number, ink: string) => {
+      const a = side(s, d)
+      obj.position.set(a.x, meshY(s, d) - .025, a.z)
+      obj.rotation.set(0, pick() * Math.PI * 2, 0)
+      obj.scale.setScalar(scale)
+      obj.updateMatrix()
+      if (!batch.has(shape)) batch.set(shape, [])
+      batch.get(shape)!.push({ matrix: obj.matrix.clone(), colour: ink, shade: .83 + pick() * .28 })
+    }
+    // Leave open stretches between clusters so flowers don't form a continuous stripe.
+    for (let s = start; s < end; s += 3 + pick() * 5) {
+      const d = 4.5 + pick() * 1.65
+      const petals = pick() < .35 ? '#ffebc1' : '#ffc134'
+      for (let j = 0; j < 4; j++) {
+        const at = Math.min(end, s + pick() * 2.8)
+        const offset = d + pick() * .86
+        plant('tuft', at, offset, .61 + pick() * .78, j % 2 ? '#53873b' : '#87a943')
+        if (j === 0 || j === 2) plant('blooms', at, offset, .75 + pick() * .45, petals)
+      }
+      if (pick() < .35) plant('shrub', s, 6.8 + pick() * 3, .46 + pick() * .72, '#477a39')
+    }
+    // The treeline behind the rail needs a distinct silhouette at middle distance.
+    for (let s = start; s < end; s += 55 + pick() * 45) {
+      for (let i = 0; i < 4; i++) {
+        plant('fir', Math.min(end, s + pick() * 24), -19 - pick() * 40, .65 + pick() * 1.12, '#2d6246')
+      }
+    }
+    // Keep the taller trees in small stands, with windows onto the valley.
+    const grove = seeded(start + 378)
+    for (let s = start + 8; s + 12 < end; s += 42 + grove() * 30) {
+      for (let j = 0; j < 3; j++) {
+        const d = -10 - 9 * grove()
+        const at = s + j * 4
+        const a = side(at, d)
+        const scale = .42 + grove() * .52
+        obj.position.set(a.x, meshY(at, d) - .21, a.z)
+        obj.rotation.set(0, grove() * 6, 0)
+        obj.scale.set(scale, scale * 1.15, scale)
+        obj.updateMatrix()
+        if (!batch.has('fir')) batch.set('fir', [])
+        batch.get('fir')!.push({ matrix: obj.matrix.clone(), colour: '#285e43', shade: .8 + grove() * .4 })
+      }
+    }
+    supporters(group, start, end, pick)
+  }
+  function supporters(group: THREE.Group, start: number, end: number, pick: () => number) {
+    const shirts = ['#ffcc11', '#7231b4', '#1d9eef', '#f65937', '#00ac78', '#fe7292', '#f7efe0']
+    const poses = [[1, 2], [0, 1, 2, 1, 2], [2, 1, 0], [1, 2, 1, 2], [2, 0, 1, 2]]
+    const crowds = fans.map(({ geometry }) => {
+      const mesh = new THREE.InstancedMesh(geometry, painted, 6)
+      mesh.count = 0
+      mesh.userData.caster = true
+      return mesh
+    })
+    const paved = maresme || (tossa && start % 960 === 0)
+    for (let base = start + 48; base + 5 < end; base += 128) {
+      const index = centres.length
+      const sideSign = (extraStops || gardena || maresme || redCentre) && index % 2 === 0 ? -1 : 1
+      const lineup = poses[(index * 3 + 1) % poses.length]
+      const centre = base + 1.9
+      centres.push(centre - RUNOUT)
+      for (const [j, pose] of lineup.entries()) {
+        const crowd = crowds[redCentre && pose === 0 ? 2 : pose]
+        const s = centre + (j - (lineup.length - 1) / 2) * 1.42 + (pick() - .5) * .32
+        const d = sideSign * (4.65 + pick() * (maresme ? .45 : paved ? 1.23 : .69))
+        const a = side(s, d)
+        const [tx, tz] = tangentAt(track, s)
+        obj.position.set(a.x, paved ? a.y + (maresme ? .12 : .09) : meshY(s, d) - .01, a.z)
+        const turn = .66 + pick() * .74
+        obj.rotation.set(0, (sideSign === 1 ? turn : Math.PI - turn) - Math.atan2(tz, tx), 0)
+        const scale = .84 + pick() * .25
+        obj.scale.set(scale * (.91 + pick() * .2), scale, scale)
+        obj.updateMatrix()
+        crowd.setMatrixAt(crowd.count, obj.matrix)
+        crowd.setColorAt(crowd.count++, colour.set(shirts[Math.floor(pick() * shirts.length)]))
+        if (j === Math.floor(lineup.length / 2) && (extraStops || gardena || maresme || redCentre || index % 3 === 1)) {
+          callers.push({ s: s - RUNOUT, x: a.x, y: obj.position.y + scale * 1.58, z: a.z, index })
+        }
+      }
+    }
+    for (const mesh of crowds) {
+      if (!mesh.count) { mesh.dispose(); continue }
+      crowdBatches.push({ mesh, mid: (start + end) / 2 - RUNOUT })
+      group.add(mesh)
+    }
+  }
+
+  const span = 320
+  for (let start = 0; start < track.total; start += span) {
+    const group = new THREE.Group()
+    const farGroup = new THREE.Group()
+    far.add(farGroup)
+    sectors.push({ group, mid: start + span / 2, far: farGroup })
+    root.add(group, farGroup)
+    const end = Math.min(track.total, start + span)
+    fill(farGroup, start, end)
+    if (broadcast && ridgePass) alpineSector(group, start, end)
+    if (redCentre && (start - RUNOUT) % 1920 === 0) {
+      station(group, start)
+      supporters(group, start, end, seeded(start + 531))
+    }
+    if (tossa || gardena || maresme || (extraStops && (start - RUNOUT) % (span * 4) === 0)) supporters(group, start, end, seeded(start + 531))
+    if (beach || limestoneCoast || inland) {
+      if (beach) promenade(group, start, end)
+      else if (limestoneCoast) limestone(start, end)
+      else uplands(start, end)
+      flush(group, (start + end) / 2 - RUNOUT)
+      continue
+    }
+    if (stage === 'clairvaux') {
+      for (let s = start + 10; s < end; s += 20) {
+        const p = atGround(s, -7.3)
+        prop('broadleaf', p.x, p.y, p.z, 0.86, 1.12, 0.85, 2, rand() * 5)
+      }
+      for (let i = 0; i < 6; i++) {
+        const p = atGround(start + 36 + i * 18, 12.5)
+        prop('chalet', p.x, p.y - 0.21, p.z, 1, 1, 1, '#ffffff', rand() * 0.4)
+      }
+    }
+    if (stage === 'tossa' && start % 960 === 0) {
+      for (let j = 0; j < 4; j++) {
+        const s = start + 56 + j * 22
+        const a = side(s, 22)
+        prop('box', a.x, a.y + 6, a.z, 11, 28, 11, '#b78251')
+        for (const i of [-4, 0, 4]) block(s + i, 17, 20.7, 1.6, 2, 1.8, '#d8ac71')
+        for (let i = 0; i < 5; i++) block(s + i * 4, 19, 3, 5, 23, 3, '#c39464')
+      }
+    }
+    if (jura && !inland) parapet(start, end, -4.75)
+    if (jura || outback || dales) {
+      dressSector(start, end)
+      if (start % 960 === 0) clearing(start + 178 + 72 * Math.cos(start * .017))
+      flush(group, redCentre ? (start + end) / 2 - RUNOUT : undefined)
+      continue
+    }
+    const street = tossa && start % 960 === 0
+    parapet(start, end, -4.75, tossa ? .8 : 1)
+    if (street) {
+      // Pitch the limestone pavement with the street, leaving the race lane clear.
+      for (let s = start; s < end; s += 4) {
+        const a = side(s, 6.32), b = side(s + 4, 6.32)
+        const length = Math.hypot(b.x - a.x, b.z - a.z)
+        prop('box', (a.x+b.x)/2, (a.y+b.y)/2 - .04, (a.z+b.z)/2, length + .05, .26, 4.65,
+          '#e2c29b', -Math.atan2(b.z-a.z, b.x-a.x), Math.atan2(b.y-a.y, length))
+      }
+    }
+    for (let s = start; s < end; s += 4) {
+      const d = 8 + rand() * 27
+      const a = side(s, d)
+      const r = Math.min(d - 4.8, 1.4 + rand() * Math.min(5, d * 0.37))
+      if (!street && (s - start) % 12 === 0)
+        prop('crag', a.x, a.y + slope(s, d) - r * 0.15, a.z, r, r * 1.5, r, coast ? '#c78762' : '#cb916b', rand() * 6)
+      if (street) continue
+      for (let j = 0; j < 3; j++) {
+        const b = side(s + rand() * 3, (rand() > 0.3 ? 1 : -1) * (4.38 + rand() * 0.65))
+        if (j === 0) prop('blooms', b.x, b.y - 0.05, b.z, 1.5, 0.65 + rand(), 1, '#ffffff', rand() * 3)
+        else prop('rock', b.x, b.y, b.z, 0.54, 0.12 + rand() * 0.32, 0.42, rand() < 0.18 ? 3 : 1, rand() * 3)
+      }
+    }
+    for (let s = start + 1; s < end; s += 3 + rand() * 9) {
+      const d = rand() < 0.17 ? -5.7 : 6 + rand() * 10
+      if (street && d > 0) continue
+      const a = side(s, d)
+      const y = a.y + slope(s, d)
+      const h = 5 + rand() * 7
+      const tree = coast || rand() < 0.35 ? 'parasol' : 'spruce'
+      const scale = h / (tree === 'parasol' ? 9 : 11)
+      prop(tree, a.x, y - 0.15, a.z, scale, scale, scale, rand() < 0.33 ? 2 : 1, rand() * 6)
+    }
+    // Small groups break up the bare hillside between the road and the ridge.
+    for (let j = 0; j < 36; j++) {
+      const s = start + rand() * (end - start)
+      const d = (coast || j % 2 === 0 ? 1 : -1) * (22 + rand() * 61)
+      const a = side(s, d)
+      const h = 3 + rand() * 5
+      prop('rock', a.x, a.y + slope(s, d) - h * 0.6, a.z, h, h * 1.35, h, 1, rand() * 6)
+    }
+    if (coast && start % 960 === 0) {
+      // A whitewashed fishing village along the road, the boats moored in the bay below it
+      const trim: Prop[] = []
+      let houseIndex = 0
+      for (let s = start + 20; s < Math.min(end, start + 300); s += 10 + rand() * 4) {
+        const [tx, tz] = tangentAt(track, s)
+        const a = atGround(s, 9.6 + rand() * 0.8)
+        const k = 0.9 + rand() * 0.25
+        prop('house', a.x, a.y + (street ? .06 : -.3), a.z, k, k * (0.85 + rand() * 0.45), k, '#ffffff', Math.PI - Math.atan2(tz, tx))
+        if (street) frontage(obj.matrix, houseIndex++, (matrix, colour) => trim.push({ matrix, colour, shade: 1 }))
+      }
+      balconies(group, trim, start, end)
+      for (let i = 0; i < 9; i++) {
+        const b = side(start + 30 + rand() * 260, -26 - rand() * 90)
+        prop('boat', b.x, sea - 0.55, b.z, 1, 1, 1, '#ffffff', rand() * 6)
+      }
+    }
+    // Whitewashed coastal hamlets and hillside chapels, with inset shutters.
+    if (!coast && start % 960 === 0) {
+      for (let i = 0; i < 5; i++) {
+        const s = start + 75 + i * 16
+        const { x, y, z } = side(s, 15)
+        const h = i === 2 ? 18 : 7 + rand() * 5
+        prop('box', x, y + h / 2, z, 8, h, 7, coast ? '#fff1cf' : '#dba370')
+        prop('roof', x, y + h + 1.4, z, 6.7, 3, 5.9, '#aa4933')
+        for (let j = -1; j <= 1; j++) {
+          prop('box', x + j * 2.3, y + h - 2, z - 3.52, 0.96, 1.75, 0.1, '#254857')
+          prop('box', x - 4.02, y + h - 2, z + j * 2, 0.1, 1.75, 0.88, '#254857')
+        }
+        if (i === 2) {
+          prop('box', x, y + h + 4, z, 0.3, 4, 0.3, '#544139')
+          prop('box', x, y + h + 5, z, 2.4, 0.28, 0.3, '#544139')
+        }
+      }
+    }
+    flush(group, (start + end) / 2 - RUNOUT)
+  }
+  meadow?.set(root, vergeSites)
+  return {
+    callerAt: (s: number) => callers.find(c => Math.abs(c.s - s) < 38),
+    roadsideCrowd: (s: number) => crowdProximity(s, centres),
+    pavement: asphalt ? roadHeight(asphalt.geometry) : undefined,
+    trees,
+    houses,
+    update(s: number, dt = 0, elevation = 45, fair = true) {
+      const p = trackAt(ride, s)
+      wildlife?.(p.x, p.z, dt)
+      birds.update(p.x, p.z, dt, fair && elevation > 8)
+      updateTerrain?.(30 + rows * (s + RUNOUT) / track.total)
+      contacts.update(p.x, p.z)
+      village.update(p.x, p.z, dt, season, elevation)
+      tide += dt
+      if (mirror) mirror.uniforms.tide.value = tide
+      selectReflections?.(p.x, p.z)
+      if (dt > 0) for (const [mesh, source] of moorings) {
+        if (!mesh.visible || !mesh.parent?.visible) continue
+        const a = mesh.instanceMatrix.array
+        for (let i = 0; i < a.length; i += 16) {
+          const phase = source[i + 12] * .38
+          a[i + 12] = source[i + 12] + .42 * Math.sin(.32 * tide + phase)
+          a[i + 13] = source[i + 13] + .085 * Math.sin(1.36 * tide + phase)
+        }
+        mesh.instanceMatrix.needsUpdate = true
+      }
+      if (dt > 0) for (const fan of fans) fan.update(tide)
+      for (const { mesh, mid, reach } of vergeBatches) {
+        mesh.visible = Math.abs(mid - s) < reach && (mesh.name !== 'blooms' || season !== 'winter')
+      }
+      for (const { mesh, mid } of crowdBatches) mesh.visible = Math.abs(mid - s) < 280
+      for (const sector of sectors) {
+        const gap = Math.abs(sector.mid - RUNOUT - s)
+        showSector(sector.group, 560 - gap)
+        showSector(sector.far, (maresme ? 680 : limestoneCoast ? 1100 : 1600) - gap)
+      }
+      // The hero landforms: drawn within 5 km of the rider (the fog has taken the rest)
+      for (const c of skyChunks) c.group.visible = Math.abs(c.mid - RUNOUT - s) < 5000 + SKY_CHUNK_M / 2
+    },
+    repaint(next: Season) {
+      season = next
+      for (const mesh of fawns) mesh.visible = next === 'spring' || next === 'summer'
+      for (const mesh of blooms) mesh.visible = next !== 'winter'
+      for (const paint of repaints) paint(regionalPalette(style, next))
+    },
+    dispose() {
+      moorings.clear()
+      village.dispose()
+      birds.dispose()
+      contacts.dispose()
+      world.remove(root)
+      root.traverse((o) => {
+        if (o instanceof THREE.InstancedMesh) o.dispose()
+        else if (o instanceof THREE.Mesh) o.geometry.dispose()
+      })
+      pennantCloth?.dispose()
+      mirror?.dispose()
+      distantFir?.dispose()
+      for (const fan of fans) fan.geometry.dispose()
+      for (const shape of Object.values(shapes)) shape.dispose()
+      painted.dispose()
+      leaves.dispose()
+      tussocks.dispose()
+      lit.dispose()
+      land.dispose()
+    },
+  }
+}

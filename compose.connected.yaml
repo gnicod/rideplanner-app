@@ -1,0 +1,72 @@
+services:
+  web:
+    build:
+      args:
+        VITE_LOCAL_ONLY: "0"
+        VITE_API_URL: http://localhost:5173/api/v1
+        VITE_AUTH0_DOMAIN: ${AUTH0_DOMAIN:?Supply the tenant}
+        VITE_AUTH0_CLIENT_ID: ${AUTH0_CLIENT_ID:?Supply the public SPA ID}
+        VITE_AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?Supply the audience}
+    depends_on:
+      - backend
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: fitplanner
+      POSTGRES_USER: fitplanner
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Supply a URL-safe password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fitplanner"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  brouter:
+    build: ./rideplanner/brouter
+    volumes:
+      - ${BROUTER_SEGMENTS:-./segments4}:/segments4:ro
+
+  backend:
+    build:
+      context: ./rideplanner/backend
+      dockerfile: Dockerfile
+      target: production
+    environment:
+      NODE_ENV: production
+      LOCAL_SCHEMA_SYNC: "true"
+      REDIS_HOST: redis
+      PORT: 3000
+      DATABASE_URL: postgresql://fitplanner:${DB_PASSWORD:?Supply a URL-safe password}@postgres:5432/fitplanner
+      REDIS_URL: redis://redis:6379
+      AUTH0_DOMAIN: ${AUTH0_DOMAIN}
+      AUTH0_AUDIENCE: ${AUTH0_AUDIENCE}
+      BROUTER_URL: http://brouter:17777/brouter
+      CORS_ORIGIN: http://localhost:5173
+      OSRM_URL: https://router.project-osrm.org
+      VALHALLA_URL: https://valhalla1.openstreetmap.de
+      OVERPASS_URL: https://overpass-api.de/api/interpreter
+      ROUTE_CACHE_TTL: 3600
+      POI_CACHE_TTL: 86400
+    depends_on:
+      brouter:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:

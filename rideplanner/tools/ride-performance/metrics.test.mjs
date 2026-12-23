@@ -1,0 +1,51 @@
+import { expect, it } from 'vitest'
+import { frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
+
+const ride = { ...summarize(Array(40).fill(25)), sizes: ['1280x720'] }
+
+it('includes the last long frame in the average and reports stalls separately', () => {
+  const intervals = [...Array(18).fill(25), 100, 150]
+  expect(summarize(intervals)).toEqual({ frames: 20, fps: 28.6, p95: 100, max: 150, stalls: 1 })
+  expect(() => summarize([])).toThrow()
+  expect(() => summarize([NaN])).toThrow()
+})
+
+it('rejects slow frames and changed resolution even with a good average', () => {
+  expect(evaluateRide(ride)).toEqual([])
+  expect(evaluateRide({ ...ride, p95: 40, stalls: 2, sizes: ['1280x720', '960x540'] })).toHaveLength(3)
+})
+
+it('reports stream and geometry defects independently of the baseline', () => {
+  expect(evaluateRide({ ...ride, cold: 1, roadBad: 2, diagnostics: { bad: 3 } })).toHaveLength(3)
+  expect(evaluateRide({ ...ride, cellsLive: '9', clearance: 2 })).toHaveLength(2)
+  expect(evaluateRide({ ...ride, fps: 35, p95: 30 }, ride)).toHaveLength(2)
+})
+
+it('locates both uphill and downhill steps and ignores gaps and rounding on steep roads', () => {
+  const point = (s, y, drawn = 1) => ({ s, y, onRoad: 1, drawn })
+  const elevation = auditElevations([point(1, 0), point(2, .28), point(3, 10, 0),
+    point(4, 3), point(5, 3.5), point(6, 2.7), point(6, 2.7)])
+  expect(elevation).toEqual({ checked: 3, bad: 2, worst: { from: 5, to: 6, dy: -.8, grade: -80 } })
+  expect(evaluateRide({ ...ride, diagnostics: { elevation } })).toContain('abrupt road elevation')
+  expect(evaluateRide({ ...ride, diagnostics: { elevation: auditElevations([]) } })).toContain('no mapped elevation samples')
+})
+
+it('separates large colour changes and blank frames from small changes', () => {
+  expect(frameDistance([10, 20], [12, 19])).toBe(1.5)
+  expect(evaluateRide({ ...ride, signature: [20, 20], frameDelta: 23 })).toHaveLength(2)
+  expect(() => frameDistance([], [1])).toThrow()
+})
+
+it('requires a nonempty surface sample and reports buried road sections', () => {
+  const sample = (points, above) => evaluateRide({ ...ride, cellsLive: 9, diagnostics: { surface: { points, above } } })
+  expect(sample(0, 0)).toContain('no road surface checks')
+  expect(sample(10, 0)).toEqual([])
+  expect(sample(10, 1)).toContain('terrain conflicts around rider')
+})
+
+it('distinguishes background shader links from blocking shader queries', () => {
+  const shaders = { links: 1, slow: [] }
+  expect(evaluateRide({ ...ride, shaders })).toEqual([])
+  shaders.slow.push({ method: 'getProgramInfoLog', atMs: 23109, ms: 28.4 })
+  expect(evaluateRide({ ...ride, shaders })).toEqual(['blocking shader calls over 8 ms'])
+})

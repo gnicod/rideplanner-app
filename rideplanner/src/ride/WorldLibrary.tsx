@@ -1,0 +1,152 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Compass, Search, Trophy } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { compiledWorld, OPEN_WORLDS } from '../../packages/terrae-worlds'
+import { WorldStartMap } from './WorldStartMap'
+import { lastWorld, rememberWorld } from './world-selection'
+import { WORLD_RIDES, WORLD_TOURS } from './scenic-tours'
+import { hrefFor } from './use-hash-route'
+import { passport, passportStorage } from '../lib/free-ride/passport'
+import { WorldPercent, WeeklyWorlds } from './LivingWorlds'
+import { HighRoadCard } from './HighRoadCard'
+import { SignatureStage } from './SignatureStage'
+import { AroundCard } from './AroundCard'
+import { AdventureBook } from './AdventureBook'
+import { WorldPassport } from './WorldPassport'
+import { RideShortcuts } from './RideShortcuts'
+import { FreeRideLink } from './FreeRideLink'
+
+const searchNames: Record<string,string> = {
+  rio:'Brasil Brésil Rio', cape:'Afrique du Sud Sudáfrica Cape Town Le Cap', nepal:'Népal Himalaya',
+  vietnam:'Viêt Nam Hà Giang', greece:'Grèce Grecia Santorini Cyclades',
+  lapland:'Laponie Laponia', jordan:'Jordanie Jordania Petra Pétra',
+  egypt:'Égypte Egipto', sweden:'Suède Suecia', scotland:'Écosse Escocia',
+}
+const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+function usePassport(id?: string) {
+  return useMemo(() => id ? passport(compiledWorld(id), passportStorage()) : undefined, [id])
+}
+
+export function WorldLibrary() {
+  const { t } = useTranslation()
+  const strip = useRef<HTMLDivElement>(null)
+  function scroll(direction: number) {
+    const row = strip.current
+    if (row) row.scrollBy({ left: direction * Math.max(168, row.clientWidth - 168) })
+  }
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState(lastWorld)
+  const search = normalize(query.trim())
+  const matches = WORLD_TOURS.filter(item =>
+    normalize([item.name,item.signatureRide.name,item.highRoad ? item.highRoad.name + ' spectacular roads routes spectaculaires carreteras espectaculares' : '', searchNames[item.world], OPEN_WORLDS[item.world].title, ...item.stages.map(s => s.name), ...OPEN_WORLDS[item.world].stops.filter(s => !s.secret).map(s => s.name)].join(' ')).includes(search))
+  const tour = matches.includes(selected) ? selected : matches[0]
+  useEffect(() => {
+    const row = strip.current
+    const active = row?.querySelector('button[aria-pressed=true]')
+    if (!row || !active) return
+    const bounds = row.getBoundingClientRect()
+    const tile = active.getBoundingClientRect()
+    if (tile.left < bounds.left || tile.right > bounds.right) row.scrollBy({ left: tile.left - bounds.left })
+  }, [tour?.id, query])
+  const ride = WORLD_RIDES.find(r => r.world?.id === tour?.world)
+  const filtered = tour?.stages.filter(s => normalize(s.name).includes(search))
+  const wholeWorld = tour && [tour.name, OPEN_WORLDS[tour.world].title].some(name => normalize(name).includes(search))
+  const stages = filtered?.length && !wholeWorld ? filtered : tour?.stages ?? []
+  const world = tour && compiledWorld(tour.world)
+  const progress = usePassport(tour?.world)
+  const climb = tour && [...tour.stages].sort((a, b) => (b.ascentM ?? 0) - (a.ascentM ?? 0))[0]
+  const km = world && Array.from(world.roads.values()).reduce((m, r) => m + r.track.total, 0) / 1000
+  // Put the expansion first in the picker. The stage race keeps its original order.
+  const groups = tour?.stages.some(s => s.district) ? [
+    { title: t('rideApp.mountainDistrict'), stages: stages.filter(s => s.district) },
+    { title: t('rideApp.originalStages'), stages: stages.filter(s => !s.district) },
+  ] : [{ title: '', stages }]
+
+  return (
+    <section aria-label={t('rideApp.navExplore')}>
+      {!search && <AroundCard />}
+      {!search && <WeeklyWorlds />}
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <label className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-bg-card px-3 text-text-muted focus-within:border-accent">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" aria-label={t('rideApp.searchLibrary')} placeholder={t('rideApp.searchLibrary')}
+            className="w-full bg-transparent text-base text-text-main outline-none placeholder:text-text-muted"
+            value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+      </div>
+      {!tour || !ride || !progress ? <p role="status">{t('rideApp.libraryEmpty')}</p> : <>
+        <div className="mb-3 flex min-w-0 items-center gap-2">
+          <button type="button" className="hidden min-h-14 min-w-11 place-items-center rounded-lg bg-bg-card hover:text-accent sm:grid"
+            aria-label={t('rideApp.hub.backWorlds')} onClick={() => scroll(-1)}><ChevronLeft size={20} /></button>
+          <div ref={strip} className="flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto py-1 [scrollbar-width:thin] motion-safe:scroll-smooth">
+          {matches.map(item => (
+            <button type="button" key={item.id} aria-pressed={tour === item}
+              onClick={() => {
+                setSelected(item)
+                rememberWorld(item.id)
+              }}
+              className="relative isolate flex min-h-20 w-32 shrink-0 snap-start items-end overflow-hidden rounded-xl border-2 border-transparent p-2 text-left text-sm font-bold text-white focus-visible:outline-offset-[-4px] aria-pressed:border-accent sm:w-40">
+              <img src={'/ride/thumbs/' + item.id + '.webp'} alt="" className="absolute inset-0 -z-20 size-full object-cover" />
+              <span className="absolute inset-0 -z-10 bg-gradient-to-t from-black/85 to-transparent" />
+              <WorldPercent id={item.world} />
+              {OPEN_WORLDS[item.world].title}
+            </button>
+          ))}
+          </div>
+          <button type="button" className="hidden min-h-14 min-w-11 place-items-center rounded-lg bg-bg-card hover:text-accent sm:grid"
+            aria-label={t('rideApp.hub.nextWorlds')} onClick={() => scroll(1)}><ChevronRight size={20} /></button>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-border bg-bg-card text-text-main">
+          <div className="relative isolate grid min-h-72 items-end md:min-h-96 md:grid-cols-[1fr_36%]">
+            <img alt="" src={'/ride/thumbs/' + tour.id + '.webp'} className="absolute inset-0 -z-20 size-full object-cover" />
+            <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/95 via-black/55 to-black/5" />
+            <div className="p-5">
+              <p className="mb-1 text-sm font-bold text-accent">{Math.round(100 * progress.covered / Math.max(progress.total, 1))}% {t('rideApp.hub.discovery')}</p>
+              <h3 className="font-display text-3xl font-semibold leading-tight text-white sm:text-5xl">{tour.name}</h3>
+              <p className="mt-1 text-sm font-bold text-white">{t('rideApp.roadNetwork', { km: km.toFixed(1) })} · {t('rideApp.stageCount', { count: tour.stages.length })}</p>
+              <p className="mt-1 text-sm text-white/85">{t('rideApp.exploreRoads')}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <a href={hrefFor({ name: 'route', id: ride.id })} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 font-bold text-accent-foreground hover:bg-accent-hover">
+                  <Compass size={18} /> {t('rideApp.hub.quick')}
+                </a>
+                <WorldStartMap world={world} routeId={ride.id} progress={progress} preview />
+                <a href={hrefFor({ name: 'raceNew', tour: tour.id })} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-black/60 px-4 font-bold">
+                  <Trophy size={17} /> {t('rideApp.stageRace')}
+                </a>
+              </div>
+              <RideShortcuts route={ride.id} />
+            </div>
+          </div>
+          {tour.highRoad && <HighRoadCard stage={tour.highRoad} world={world} />}
+          <SignatureStage key={'signature-'+world.def.id} world={world} stage={tour.signatureRide} progress={progress} />
+          {!search && <AdventureBook key={world.def.id} world={world} progress={progress} />}
+          {climb && <a className="mx-3 mt-3 flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-xl bg-bg-sunken px-4 py-2 text-sm hover:text-accent" href={hrefFor({ name: 'route', id: climb.id })}>
+            <span className="text-text-muted">{t('rideApp.hub.climb')}</span><strong>{climb.name} · ↗ {climb.ascentM} m</strong>
+          </a>}
+          <div className="m-3"><WorldPassport key={world.def.id} world={world} progress={progress} /></div>
+          {groups.filter(group => group.stages.length).map(group => <div key={group.title} className="divide-y divide-white/15 px-4 pb-2">
+            {group.title && <h4 className="pt-4 pb-2 text-sm font-bold text-accent">{group.title}</h4>}
+            {group.stages.map(stage => (
+              <div className="flex items-center gap-2" key={stage.id}>
+                <a className="flex min-h-14 flex-1 items-center justify-between gap-2 text-sm font-semibold hover:underline"
+                  href={hrefFor({ name: 'route', id: stage.id })}>
+                  {stage.name}
+                  <span className="flex shrink-0 flex-col items-end gap-x-3 text-text-muted tabular-nums sm:flex-row">
+                    <span>{t('rideApp.km', { km: stage.km.toFixed(1) })}</span>
+                    <span className="text-xs sm:min-w-20 sm:text-right sm:text-sm">↗ {stage.ascentM} m</span>
+                  </span>
+                </a>
+                <a href={hrefFor({ name: 'raceNew', scenic: stage.id })} title={t('rideApp.scenicRaceOneDay')}
+                  aria-label={t('rideApp.scenicRaceOneDay') + ' · ' + stage.name} className="grid size-11 shrink-0 place-items-center rounded-lg text-accent hover:bg-accent-soft">
+                  <Trophy size={18} />
+                </a>
+              </div>
+            ))}
+          </div>)}
+        </div>
+      </>}
+      <div className="mt-4"><FreeRideLink /></div>
+    </section>
+  )
+}

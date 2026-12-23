@@ -1,0 +1,384 @@
+@import 'tailwindcss';
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
+@variant dark (&:is(.dark, .dark *));
+
+/* Shared design tokens for Plan, Ride and Companion. See DESIGN.md.
+   Canvas and MapLibre paint cannot read CSS variables cheaply: the same values
+   live in src/config/palette.ts. Change a colour here AND there. */
+@theme {
+  /* Type */
+  --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: 'Barlow Condensed', 'Geist', ui-sans-serif, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --text-stat: 1.625rem; /* 26px ride card figures */
+  --text-stat--line-height: 1;
+  --text-stat-sm: 1.25rem; /* 20px mobile peek row, chips */
+  --text-stat-sm--line-height: 1;
+  --text-stat-xl: 2.5rem; /* 40px Present mode, roadbook header */
+  --text-stat-xl--line-height: 1;
+  --text-label: 0.75rem; /* 12px stat labels, sentence case */
+  --text-label--line-height: 1rem;
+
+  /* Shape */
+  --radius-control: 0.625rem; /* 10px buttons, inputs, chips */
+  --radius-card: 0.875rem; /* 14px floating cards, popovers */
+  --radius-sheet: 1.25rem; /* 20px bottom sheet top corners */
+  --shadow-float: 0 1px 0 rgb(21 24 29 / 0.04), 0 10px 28px -10px rgb(21 24 29 / 0.28);
+
+  /* Surfaces and text (light) */
+  --color-bg-main: #eef0f3;
+  --color-bg-sidebar: #ffffff;
+  --color-bg-card: #ffffff;
+  --color-bg-sunken: #e4e7ec;
+  --color-bg-inverse: #15181d;
+  --color-border: #d6dbe1;
+  --color-border-strong: #b4bcc6;
+  --color-text-main: #15181d; /* 17.8:1 on card */
+  --color-text-muted: #5a6472; /* 6.0:1 on card, 5.3:1 on bg-main */
+  --color-text-inverse: #ffffff;
+  /* Constant in both themes: ink and paper on data colours (grade chips), scrims */
+  --color-ink: #15181d;
+  --color-paper: #ffffff;
+  --color-scrim: #0b0d11;
+
+  /* Brand */
+  --color-accent: #c8175f; /* buttons, active state, links, focus */
+  --color-accent-hover: #a8104f;
+  --color-accent-foreground: #ffffff; /* 5.6:1 */
+  --color-accent-soft: #fce7f0; /* accent text on it 4.8:1 */
+  --color-course: #e0187a; /* map route line, profile selection, your position */
+  --color-course-casing: #ffffff;
+  --color-course-halo: rgb(21 24 29 / 0.35);
+
+  /* Status */
+  --color-success: #15803d;
+  --color-warning: #a16207;
+  --color-danger: #b91c1c;
+  --color-info: #1d4ed8;
+
+  /* Gradient ramp: same thresholds as gradeColor() */
+  --color-grade-down: #3f86d6; /* < -1% */
+  --color-grade-flat: #6fb25a; /* -1 to 1% */
+  --color-grade-easy: #c3cc3d; /* 1 to 4% */
+  --color-grade-moderate: #edb12e; /* 4 to 7% */
+  --color-grade-hard: #e4602a; /* 7 to 11% */
+  --color-grade-steep: #b0122e; /* 11% and more */
+  --color-grade-casing: rgb(21 24 29 / 0.55);
+
+  /* Route data */
+  --color-gap: #b91c1c;
+  --color-gap-tint: rgb(185 28 28 / 0.08);
+  --color-gap-stale: #a16207;
+  --color-wind-head: #6a48d7;
+  --color-wind-tail: #0e9384;
+  --color-wind-cross: #4d6a86; /* slate, not ochre: the loose-gravel brown sits right under it. Always hatched, hatch leans to the echelon side */
+  --color-stage-odd: rgb(21 24 29 / 0.035);
+  --color-stage-even: rgb(21 24 29 / 0.09);
+  --color-stage-marker: #15181d;
+  --color-effort-endurance: #f3b6ce;
+  --color-effort-tempo: #e0187a;
+  --color-effort-race: #7a0a36;
+
+  /* Route notes */
+  --color-note-danger: #b91c1c;
+  --color-note-feed: #4d7c0f;
+  --color-note-sprint: #1d4ed8;
+  --color-note-meeting: #334155;
+
+  /* POI categories (existing names, new values) */
+  --color-water: #0284c7;
+  --color-food: #b45309;
+  --color-rest: #9a3412;
+  --color-bicycle: #334155;
+  --color-mountain: #6b4f3a;
+  --color-viewpoint: #15803d;
+  --color-firstaid: #0f766e;
+  --color-generic: #5a6472;
+  --color-toilets: #6b5b8c;
+}
+
+@layer base {
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  :where(input, progress) {
+    accent-color: var(--color-accent);
+  }
+
+  html.dark {
+    color-scheme: dark;
+    --color-bg-main: #0f1216;
+    --color-bg-sidebar: #13171d;
+    --color-bg-card: #161a21;
+    --color-bg-sunken: #0b0d11;
+    --color-bg-inverse: #eceff3;
+    --color-border: #2a313b;
+    --color-border-strong: #3b4450;
+    --color-text-main: #eceff3; /* 15.1:1 on card */
+    --color-text-muted: #9aa4b2; /* 6.9:1 on card */
+    --color-text-inverse: #15181d;
+    --color-accent: #ff5ca2; /* 6.1:1 on card */
+    --color-accent-hover: #ff7db5;
+    --color-accent-foreground: #15181d; /* 6.2:1 */
+    --color-accent-soft: #3a1426; /* accent text on it 5.6:1 */
+    --color-course: #ff3d96;
+    --color-course-halo: rgb(0 0 0 / 0.5);
+    --color-success: #4ade80;
+    --color-warning: #facc15;
+    --color-danger: #f87171;
+    --color-info: #60a5fa;
+    --color-grade-down: #6aa6ee;
+    --color-grade-flat: #7cc766;
+    --color-grade-easy: #d2da4f;
+    --color-grade-moderate: #f2be45;
+    --color-grade-hard: #f07040;
+    --color-grade-steep: #ef4056;
+    --color-grade-casing: rgb(0 0 0 / 0.6);
+    --color-gap: #f87171;
+    --color-gap-tint: rgb(248 113 113 / 0.12);
+    --color-gap-stale: #facc15;
+    --color-wind-head: #8b6cf0;
+    --color-wind-tail: #2bb5a3;
+    --color-wind-cross: #8aa4bf;
+    --color-stage-odd: rgb(236 239 243 / 0.03);
+    --color-stage-even: rgb(236 239 243 / 0.08);
+    --color-stage-marker: #eceff3;
+    --color-effort-endurance: #6b2344;
+    --color-effort-tempo: #ff3d96;
+    --color-effort-race: #ffb3d1;
+    --color-note-danger: #f87171;
+    --color-note-feed: #a3e635;
+    --color-note-sprint: #60a5fa;
+    --color-note-meeting: #cbd5e1;
+    --color-water: #38bdf8;
+    --color-food: #fbbf24;
+    --color-rest: #fb923c;
+    --color-bicycle: #cbd5e1;
+    --color-mountain: #d6b89c;
+    --color-viewpoint: #4ade80;
+    --color-firstaid: #2dd4bf;
+    --color-generic: #9aa4b2;
+    --color-toilets: #c4b5fd;
+  }
+
+  /* Shared interaction colours. Plan keeps its magenta course on the light basemap. */
+  html.dark:is([data-planner], [data-ride]) {
+    --color-accent: #d9ff67;
+    --color-accent-hover: #c2ee40;
+    --color-accent-foreground: #122d29;
+    --color-accent-soft: #293625;
+  }
+
+  html.dark[data-ride] {
+    --ride-accent: var(--color-accent);
+    --color-course: var(--color-accent);
+    --color-course-casing: var(--color-bg-sunken);
+  }
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--color-bg-main);
+  color: var(--color-text-main);
+}
+
+/* Figures: Geist with tabular numbers. URLs, coordinates and code keep font-mono.
+   (.font-display is now the --font-display token utility, Barlow Condensed.) */
+.font-mono-data {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* MapLibre popup override */
+.maplibregl-popup-content {
+  background: var(--color-bg-card) !important;
+  color: var(--color-text-main) !important;
+  padding: 12px !important;
+  border-radius: var(--radius-card) !important;
+  box-shadow: var(--shadow-float) !important;
+  border: 1px solid var(--color-border) !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: var(--color-bg-card) !important;
+}
+
+/* Custom scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 10px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+/* Sidebar panel */
+.glass {
+  background: var(--color-bg-sidebar);
+  border-right: 1px solid var(--color-border);
+  box-shadow: 4px 0 32px -4px rgb(21 24 29 / 0.1);
+}
+
+/* Planner waypoint: ink disc with a white rim, sits on the course line */
+.planner-marker {
+  width: 24px;
+  height: 24px;
+  background: var(--color-bg-inverse);
+  color: var(--color-text-inverse);
+  border: 2px solid var(--color-course-casing);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1px var(--color-course-halo), 0 2px 4px rgb(21 24 29 / 0.2);
+  cursor: pointer;
+  transition: transform 0.15s ease-in-out;
+}
+
+.planner-marker:hover {
+  transform: scale(1.1);
+}
+
+/* Route drag handle: course colour, it previews where the course will bend */
+.route-drag-handle {
+  width: 22px;
+  height: 22px;
+  background: var(--color-course);
+  border: 3px solid var(--color-course-casing);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--color-course-halo), 0 2px 12px rgb(21 24 29 / 0.35);
+  cursor: grabbing;
+}
+
+/* Position marker (profile hover): course colour, your place on the course */
+.position-marker {
+  width: 16px;
+  height: 16px;
+  background: var(--color-course);
+  border: 2px solid var(--color-course-casing);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--color-course-halo), 0 0 0 5px rgb(224 24 122 / 0.18);
+}
+
+.flyover-marker {
+  position: relative;
+  width: 24px;
+  height: 24px;
+}
+
+.flyover-marker-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  background: var(--color-course);
+  border: 2.5px solid var(--color-course-casing);
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(21 24 29 / 0.25);
+  z-index: 1;
+}
+
+.flyover-marker-pulse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  background: rgb(224 24 122 / 0.3);
+  border-radius: 50%;
+  animation: flyover-pulse 1.5s ease-out infinite;
+}
+
+@keyframes flyover-pulse {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; }
+}
+
+/* User location marker: the platform "you are here" blue (info token) */
+.user-location-marker {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
+
+.user-location-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  background: var(--color-info);
+  border: 2.5px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(29 78 216 / 0.4);
+  z-index: 1;
+}
+
+.user-location-pulse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  background: rgb(29 78 216 / 0.25);
+  border-radius: 50%;
+  animation: user-location-pulse 2s ease-out infinite;
+}
+
+@keyframes user-location-pulse {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(3); opacity: 0; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes slide-up {
+  from { opacity: 0; transform: translateX(-50%) translateY(20px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flyover-marker-pulse,
+  .user-location-pulse {
+    animation: none;
+  }
+}
+
+/* History, the plan and the recommendation resolve in sequence. Keep one
+   footprint through all three, without unmounting their data providers. */
+.workout-loading { display: none; }
+.workout-content:has([data-workout-pending]) > .workout-loading {
+  display: grid;
+  place-items: center;
+  min-height: 28rem;
+}
+.workout-content:has([data-workout-pending]) > :not(.workout-loading) {
+  display: none;
+}
