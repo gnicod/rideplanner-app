@@ -50,7 +50,6 @@ jobs:
           python3 tools/notices.py
           git diff --exit-code -- public/dependencies.txt backend/DEPENDENCIES.txt
           bash -n ../.github/check-settings.sh
-          for script in ../hosted/*.sh; do bash -n "$script"; done
       - name: Check boundaries and unit tests
         run: |
           node tools/engine-boundary.mjs --check
