@@ -1,3 +1,4 @@
+import { CLOSE_CHASE, chaseAimHeight } from '../../lib/world3d/tv-shots'
 import type { WorldOptions as BaseOptions } from '@terrae/engine/contracts'
 import type { RiderKit } from '../../../packages/terrae-cycling/riders'
 import type { CompiledWorld } from '../../../packages/terrae-worlds'
@@ -1308,13 +1309,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     if (state.cam === 'chase' || inTunnel) {
       const [tx, tz] = tangentAt(track, state.s + (reducedMotion || inTunnel ? 4 : previewDistance(state.v, state.lean)), 10)
       const gr = Math.max(0, gradeAt(track, state.s))
-      const boom = close ? 4.8 : opts.openWorld ? CHASE_BACK_M + .71 : CHASE_BACK_M
+      const boom = close ? CLOSE_CHASE.back : opts.openWorld ? CHASE_BACK_M + .71 : CHASE_BACK_M
       want.set(R.x - tx * boom, R.y + CHASE_UP_M + (opts.openWorld ? .46 : 0) + gr * 6 + (reducedMotion || inTunnel ? 0 : surfaceMotion(surface.idAt(state.s), state.s, state.v)), R.z - tz * boom)
       if (close) {
         // Offset the chase slightly to the right so the riders ahead remain visible.
-        want.x -= tz * .87
-        want.z += tx * .87
-        want.y = R.y + (coastal ? 1.94 : sakura ? 1.72 : fjord ? 1.78 : vignoble ? 1.67 : redCentre ? 1.59 : gardena ? 1.47 : opts.openWorld ? 1.66 : 1.20) - gr * boom
+        want.x -= tz * CLOSE_CHASE.right
+        want.z += tx * CLOSE_CHASE.right
+        want.y = R.y + (coastal ? 1.94 : sakura ? CLOSE_CHASE.up : fjord ? 1.78 : vignoble ? 1.67 : redCentre ? 1.59 : gardena ? 1.47 : opts.openWorld ? 1.66 : 1.20) - gr * boom
       }
     } else {
       // Drone: the flyover's smoothed bearing (1.5 km window), high behind the rider
@@ -1332,7 +1333,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       // Inside the tube: under its vault, never up through the hill
       want.y = Math.min(want.y, R.y + 3.6)
     } else {
-      const gy = groundY(want.x, want.z) + (close ? 1.05 : 1.8)
+      const gy = groundY(want.x, want.z) + (close ? CLOSE_CHASE.clearance : 1.8)
       if (want.y < gy) want.y = gy
     }
     const k = camInit ? 1 - Math.exp(-dt * 3.2) : 1
@@ -1351,11 +1352,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       const f = clearFraction(R.x, hy, R.z, camPos.x, camPos.y, camPos.z)
       if (f < 1) camPos.set(R.x + (camPos.x - R.x) * f, hy + (camPos.y - hy) * f, R.z + (camPos.z - R.z) * f)
     }
-    let fov = close ? 46 : state.cam === 'chase' || inTunnel ? chaseFov(state.v) : 58 + Math.max(0, Math.min(1, (state.v * 3.6 - 20) / 25)) * 8
+    let fov = close ? CLOSE_CHASE.fov : state.cam === 'chase' || inTunnel ? chaseFov(state.v) : 58 + Math.max(0, Math.min(1, (state.v * 3.6 - 20) / 25)) * 8
     if (close) {
       // Keep the rear tyre in frame even as the spring stretches at speed.
       const distance = Math.hypot(R.x - camPos.x, R.z - camPos.z)
-      camLook.set(R.x, R.y + .8 + distance * .164, R.z)
+      camLook.set(R.x, R.y + chaseAimHeight(distance), R.z)
     } else if (state.cam === 'chase' || inTunnel) aimChase(camPos, R, fov, camLook)
     else camLook.lerp(wantLook, k)
     // Free look: orbit the normal view around the rider, kept apart from camPos so the normal

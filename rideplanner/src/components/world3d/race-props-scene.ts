@@ -1310,7 +1310,10 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
         coverage.dispose()
         coverage = undefined
       }
-      placeFinish(props, cam)
+      // A loop may start beside its finish on a different bearing. Keep
+      // the finish barriers off the grid until the final approach.
+      const approaching = riderM === undefined || !props || props.podium || props.flammeRougeM - riderM <= 3000
+      placeFinish(approaching ? props : null, cam)
       placePodium(props)
       placeGantries(props, cam)
       placeCars(props, cam)

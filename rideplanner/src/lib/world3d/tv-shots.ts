@@ -14,6 +14,10 @@ import { RACER_DRAW_M, type RaceGroupPosition, type RaceRacerPosition } from './
 
 export type { Pose } from '../../../packages/terrae-cycling'
 
+// Same shoulder offset, lens and tyre clearance as the Sakura Lakeside chase.
+export const CLOSE_CHASE = { back: 4.8, right: .87, up: 1.72, clearance: 1.05, fov: 46 } as const
+export const chaseAimHeight = (distance: number) => .8 + distance * .164
+
 export interface ShotPlan {
   /** Follow from behind for the entire scoring-line shot. */
   followMoto?: boolean
@@ -45,6 +49,9 @@ export interface PoseInput {
   still: boolean
   /** A race group's length to fit in the frame, metres */
   spreadM?: number
+  grade?: number
+  /** Distance from the race start, independent of the current shot clock. */
+  raceMetres?: number
 }
 
 /** Minimum height over the ground under the camera, by shot */
@@ -364,6 +371,19 @@ export function raceTrackingPose(plan: ShotPlan, i: PoseInput, heightAt: HeightA
   const k = i.still ? 0.5 : easeInOut(i.k)
   const side = plan.side
   const moto = plan.kind === 'moto'
+  if (moto && i.aspect > 1.2) {
+    const { right, up, clearance, fov } = CLOSE_CHASE
+    // See over the packed grid, then settle over the shoulder. A new cut
+    // must not replay the opening move halfway through a race.
+    const progress = i.still ? 1 : Math.max(0, Math.min(1, ((i.raceMetres ?? 40) - 16) / 24))
+    const start = 1 - progress * progress * (3 - 2 * progress)
+    const back = CLOSE_CHASE.back + 2.4 * start
+    const x = s.x - tx * back - tz * right
+    const z = s.z - tz * back + tx * right
+    const y = Math.max(s.y + up + 3.2 * start - Math.max(0, i.grade ?? 0) * back, heightAt(x, z) + clearance)
+    const look = { x: s.x, y: s.y + lerp(chaseAimHeight(Math.hypot(back, right)), 1.15, start), z: s.z }
+    return { pos: { x, y, z }, look, fov, near: .3 }
+  }
   if (moto && plan.followMoto) {
     // Look past the player's shoulder so the road, arch and sprinting riders
     // stay visible above the player's back.

@@ -17,7 +17,7 @@ import { damp, easeOut, frameSkyline, lerp, lerpVec, sightBlocked, skylineAngle 
 import { racerPose, type RaceRacerPosition } from '../../lib/world3d/ghost-riders'
 import { findHairpins } from '../../lib/world3d/hairpins'
 import type { Summit, Stretch } from '@terrae/engine/landscape'
-import { tangentAt, trackAt, type Track } from '@terrae/engine/routes'
+import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
 import { BLEND_BACK_S, chooseShot, effortSurge, scoreShots, SHOT_KINDS, ShotDirector, type SceneAhead, type ShotKind, type TvPick } from '../../lib/world3d/tv-director'
 import { AERIAL, CLEAR_M, clearPose, coveredAhead, gapCaption, heliGeometry, heliViewScore, raceGroupShot, raceGroups, REACH_M, raceTrackingPose, sceneAhead, shotPose, WIDE_RIDER_Y, WIDE_SKY_Y, type HeliSpot, type Pose, type RaceGroupShot, type ShotPlan } from '../../lib/world3d/tv-shots'
 
@@ -558,9 +558,13 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           if (plan.kind === 'moto' && (cue === 'lineApproach' || cue === 'sprint' || cue === 'summit')) {
             plan.followMoto = true
           }
-          const pose = raceTrackingPose(plan, { k, tSec: clock - shot.t0, subject: at, dir: tangentAt(d.track, s, 9), aspect: f.aspect, still: f.still }, d.groundY)
+          const pose = raceTrackingPose(plan, {
+            k, tSec: clock - shot.t0, subject: at, dir: tangentAt(d.track, s, 9),
+            grade: plan.kind === 'moto' ? gradeAt(d.track, s) : 0,
+            raceMetres: f.s, aspect: f.aspect, still: f.still,
+          }, d.groundY)
           const { pos, look } = pose
-          const target = plan.followMoto ? { x: at.x, y: at.y + 1, z: at.z } : look
+          const target = plan.kind === 'moto' ? { x: at.x, y: at.y + 1, z: at.z } : look
           if (d.clearFraction(target.x, target.y + 0.55, target.z, pos.x, pos.y, pos.z) < 0.98 ||
               sightBlocked(d.groundY, pos, target, { marginM: 0.25, skipEndM: 1 })) {
             director.cancel(clock)
