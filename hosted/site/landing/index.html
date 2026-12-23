@@ -4,11 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RidePlanner | Plan cycling routes and ride indoors</title>
-  <meta name="description" content="Plan cycling routes, ride them indoors, train with Coach and race an AI peloton. Explore 34 virtual worlds and control your ride from your phone.">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta name="description" content="Plan cycling routes and ride indoors for free. Explore 34 virtual worlds without an account or subscription.">
   <link rel="icon" href="/landing/rideplanner.svg">
   <link rel="canonical" href="https://rideplanner.app/">
   <script type="module" src="/worlds/analytics.js"></script>
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rideplanner.app/">
+  <meta property="og:title" content="RidePlanner | Ride your route before you hit the road">
+  <meta property="og:description" content="Map your next ride and try the climbs on your smart trainer. Or explore 34 virtual worlds for free.">
+  <meta property="og:image" content="https://rideplanner.app/landing/alpine.webp">
+  <meta property="og:image:alt" content="A cyclist descending an alpine road above a mountain lake">
+  <meta name="twitter:card" content="summary_large_image">
   <script type="module" src="/about/start/copy.js"></script>
   <style>
     * { box-sizing: border-box }
@@ -20,7 +26,7 @@
     header, footer, nav, .brand, .actions, .button, h2 { display: flex; align-items: center }
     header, footer { justify-content: space-between; min-height: 78px }
     .brand { gap: 10px; font-size: 26px; font-weight: 900; letter-spacing: -1.5px }
-    nav { gap: clamp(20px,3vw,54px); font-size: 15px; font-weight: bold }
+    nav { gap: clamp(20px,2.5vw,46px); font-size: 15px; font-weight: bold }
     nav a:hover, footer a:hover { color: var(--pink) }
     .hero { display: grid; min-height: max(540px,46vw); color: white; background: linear-gradient(90deg,#00252f88 25%,transparent 58%), url(/landing/alpine.webp) center / cover #032832 }
     .hero .wrap { padding-block: 55px }
@@ -28,6 +34,15 @@
     h1 { font-size: clamp(52px,5.25vw,100px); line-height: 1.01; letter-spacing: -.065em; font-weight: 800 }
     .hero p { margin: 26px 0 32px; font-size: clamp(18px,1.43vw,25px); max-width: 24em; line-height: 1.45; color: #edf6f6 }
     .actions { gap: 13px }
+    .freedom { background: #d7edeb }
+    .freedom .wrap { display: grid; grid-template-columns: repeat(3,1fr); gap: 3vw; padding-block: clamp(32px,3vw,54px) }
+    .freedom h2 { font-size: clamp(22px,2.2vw,36px); gap: .35em }
+    .freedom p { margin-top: 10px; max-width: 46ch }
+    .freedom a { text-decoration: underline; text-underline-offset: 3px; font-weight: bold }
+    .freedom a:hover { color: var(--pink) }
+    @media(max-width:800px) {
+      .freedom .wrap { grid-template-columns: 1fr; gap: 26px }
+    }
     .button { justify-content: center; gap: 10px; font-size: 16px; font-weight: bold; border-radius: 12px; background: var(--paper); color: var(--ink); padding: 16px 24px }
     .button:first-child { color: white; background: var(--pink) }
     .button:hover { background: #d7edeb }
@@ -40,7 +55,16 @@
     article p, details p, .worlds p { color: var(--muted); margin: 16px 0 22px; max-width: 56ch }
     article a { display: block; font-weight: bold; color: var(--pink) }
     article a:hover { text-decoration: underline }
-    .preview { display: block; width: 100%; aspect-ratio: 1.65; object-fit: cover; border-radius: 16px; margin-bottom: 18px }
+    video { display: block; width: 100%; aspect-ratio: 16/9; border-radius: 16px; background: var(--ink); object-fit: contain }
+    video:fullscreen { border-radius: 0 }
+    .products article { display: flex; flex-direction: column }
+    .products video { margin-top: auto }
+    .demo-links { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-top: 16px; flex-wrap: wrap }
+    .demo-links a:last-child { color: var(--muted); font-weight: normal; font-size: 15px; text-decoration: underline }
+    .worlds .feature { padding-block: 0 }
+    .worlds .feature p { color: #d5e5e6 }
+    .training { border-bottom: 1px solid #ccdad8 }
+    @media(min-width:801px) { .training video { grid-column: 1; grid-row: 1 } .feature.training { grid-template-columns: 3fr 2fr } }
     .worlds { background: var(--ink); color: white }
     .worlds p { color: #d5e5e6 }
     .gallery { grid-template-columns: repeat(3,1fr); gap: 22px; margin-top: 32px }
@@ -67,6 +91,11 @@
     #transfer button:disabled { opacity: .6 }
     #transfer a, footer a { text-decoration: underline }
     #transfer output { display: block; margin-top: 12px }
+    .start { background: var(--ink); color: white; text-align: center; padding-block: clamp(42px,5vw,84px) }
+    .start h2, .start .actions { justify-content: center }
+    .start p { margin: 14px auto 0; color: #d5e5e6; max-width: 46ch }
+    .start .button { flex: none; max-width: none; padding-inline: 24px }
+    .start .actions { margin-top: 24px }
     footer { flex-wrap: wrap; gap: 12px; font-size: 15px }
     article { scroll-margin-top: 28px }
     .feature { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 6%; padding-block: clamp(60px,7vw,118px); scroll-margin-top: 12px }
@@ -104,6 +133,7 @@
       nav { width: 100%; justify-content: space-between; gap: 4px; font-size: clamp(13px,3.6vw,16px) }
       nav a { padding-block: 12px }
       nav a:last-child { display: none }
+      @media(max-width:440px) { nav a[href="#coach"] { display: none } }
       .feature, .peloton .feature { grid-template-columns: 1fr; gap: 30px; padding-block: 46px }
       .feature .button { max-width: none; padding: 13px 20px; font-size: 16px }
       .peloton img { grid-row: auto }
@@ -131,17 +161,33 @@
   <header class="wrap">
     <a class="brand" href="#top"><img src="/landing/rideplanner.svg" width="38" height="38" alt="">RidePlanner</a>
     <nav aria-label="Explore RidePlanner">
-      <a href="#plan">Plan</a><a href="#ride">Ride</a><a href="/worlds">Worlds</a><a href="#coach">Coach</a><a href="#race">Race</a><a href="#companion">Companion</a><a href="#faq">FAQ</a>
+      <a href="#plan">Plan</a><a href="#ride">Ride</a><a href="/worlds">Worlds</a><a href="#workouts">Train</a><a href="#coach">Coach</a><a href="#race">Race</a><a href="#companion">Companion</a><a href="#faq">FAQ</a>
     </nav>
   </header>
   <main>
     <section class="hero">
       <div class="wrap">
         <h1>One platform.<br>Two ways to ride.</h1>
-        <p>Map your next cycling route, then ride it in 3D on your smart trainer before you head out.</p>
+        <p>Plan your weekend ride. Try the climbs on your smart trainer, then take the same route out on the road.</p>
         <div class="actions">
           <a class="button" href="https://plan.rideplanner.app/"><svg aria-hidden="true"><use href="#map"/></svg>Plan a route</a>
           <a class="button" href="https://ride.rideplanner.app/"><svg aria-hidden="true"><use href="#bike"/></svg>Ride indoors</a>
+        </div>
+      </div>
+    </section>
+    <section class="freedom" id="open-source">
+      <div class="wrap">
+        <div>
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 7-5 5 5 5m12-10 5 5-5 5M15 3 9 21"/></svg>Open-source license</h2>
+          <p>You can use, modify and share RidePlanner under the <a href="https://spdx.org/licenses/AGPL-3.0-only.html">GNU AGPL v3</a>. <a href="https://github.com/gnicod/rideplanner-app">View source on GitHub</a>.</p>
+        </div>
+        <div>
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="10" width="17" height="12" rx="3"/><path d="M7 10V6a5 5 0 0 1 10 0M12 15v2"/></svg>No account needed</h2>
+          <p>Open the map, import a GPX file or try a practice ride right in your browser.</p>
+        </div>
+        <div>
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3M3 22 21 2"/></svg>No subscription</h2>
+          <p>Plan routes, export courses and explore all 34 virtual worlds for free.</p>
         </div>
       </div>
     </section>
@@ -156,19 +202,27 @@
     <div class="products wrap">
       <article id="plan">
         <h2><svg aria-hidden="true"><use href="#map"/></svg>Plan your route</h2>
-        <p>Plot a route on the map, check the road surfaces and see where the steepest climbs start. Export it to your bike computer.</p>
-        <a href="https://plan.rideplanner.app/"><img class="preview" src="/about/hero-desktop.webp" alt="A planned mountain route with elevation profile and waypoints">Open the planner ↗</a>
+        <p>Find the steepest stretch, check where the pavement ends and adjust your route. Export a GPX or FIT file for your bike computer.</p>
+        <video controls playsinline muted preload="none" poster="/about/hero-desktop.webp" aria-label="Explore the elevation profile of Alpe d’Huez" src="/landing/route.mp4"><a href="/landing/route.mp4">Watch the video</a></video>
+        <div class="demo-links"><a href="https://plan.rideplanner.app/">Open the planner ↗</a><a href="/about/hero-desktop.webp">View screenshot</a></div>
       </article>
       <article id="ride">
-        <h2><svg aria-hidden="true"><use href="#bike"/></svg>Ride your route indoors</h2>
-        <p>Import a GPX file or open a saved route. See the road in 3D and feel each climb on your smart trainer before you ride it outside.</p>
-        <a href="https://ride.rideplanner.app/"><img class="preview" src="/ride/thumbs/world-alps.webp" alt="A cyclist approaching an alpine pass in Ride">Open Ride ↗</a>
+        <h2><svg aria-hidden="true"><use href="#bike"/></svg>Ride indoors</h2>
+        <p>Explore the Alps in practice mode or load your own GPX route. Connect a smart trainer to feel every change in gradient.</p>
+        <video controls playsinline muted preload="none" poster="/landing/ride-alps.webp" aria-label="Practice ride through an Alpine village" src="/landing/alpine-ride.mp4"><a href="/landing/alpine-ride.mp4">Watch the video</a></video>
+        <div class="demo-links"><a href="https://ride.rideplanner.app/">Open Ride ↗</a><a href="/landing/ride-alps.webp">View screenshot</a></div>
       </article>
     </div>
     <section class="worlds" id="worlds">
       <div class="wrap">
-        <h2>Where will you ride today?</h2>
-        <p>Pick a world for a free ride, or browse all 306 routes to find your next climb.</p>
+        <div class="feature">
+          <div>
+            <h2>34 virtual worlds. 306 routes.</h2>
+            <p>Ride beside a Norwegian fjord, pedal through Japan’s cherry blossoms or chase the next bend through Utah’s red rock canyons.</p>
+            <p>Pick a route to follow or explore at your own pace. Try a practice ride in your browser, even without a trainer.</p>
+          </div>
+          <video controls playsinline muted preload="none" poster="/landing/worlds.webp" aria-label="Virtual rides in Norway, Japan and Utah" src="/landing/worlds.mp4"><a href="/landing/worlds.mp4">Watch the video</a></video>
+        </div>
         <div class="gallery">
           <a href="https://ride.rideplanner.app/ride/#/route/world-norway-free"><img loading="lazy" src="/ride/thumbs/world-norway.webp" alt=""><span>Norway</span></a>
           <a href="https://ride.rideplanner.app/ride/#/route/world-japan-free"><img loading="lazy" src="/ride/thumbs/world-japan.webp" alt=""><span>Japan</span></a>
@@ -180,13 +234,23 @@
         <a class="button explore" href="/worlds">Explore all 34 worlds →</a>
       </div>
     </section>
+    <section class="feature training wrap" id="workouts" aria-labelledby="training-title">
+      <div>
+        <span class="label">Workouts &amp; ERG</span>
+        <h2 id="training-title">Make 30 minutes count.</h2>
+        <p>Set your FTP to get power targets for each interval. Choose a recovery spin, two 10-minute sweet spot efforts or a VO₂ max session.</p>
+        <p>Follow a pacer or ride with a group of five. Prefer to focus on cadence? In <strong>ERG mode</strong>, a compatible smart trainer adjusts resistance to hold your target power, even as the gradient changes.</p>
+        <a class="button" href="https://ride.rideplanner.app/ride/#/workouts">Choose a workout ↗</a>
+      </div>
+      <video controls playsinline muted preload="none" poster="/landing/training.webp" aria-label="Choose a sweet spot workout and warm up with a simulated pacer" src="/landing/training.mp4"><a href="/landing/training.mp4">Watch the video</a></video>
+    </section>
     <section class="feature wrap" id="coach" aria-labelledby="coach-title">
       <div>
         <span class="label">Coach</span>
-        <h2 id="coach-title">Know what to ride today.</h2>
-        <p>Pick a goal, your riding days and how much time you have. Coach builds your week and moves a missed session to the next available day.</p>
+        <h2 id="coach-title">A training plan that fits your week.</h2>
+        <p>Tell Coach what you’re training for and when you can ride. Miss a session? Coach moves it to your next available day.</p>
         <p>Connect Intervals.icu so Coach can use your recent rides and wellness data to suggest when to push, take it easy or rest.</p>
-        <p>See why Coach picked today’s workout, then follow a pacer or let your smart trainer set the effort.</p>
+        <p>See why Coach picked today’s workout before you start.</p>
         <a class="button" href="https://ride.rideplanner.app/ride/#/coach">Meet your Coach ↗</a>
       </div>
       <figure class="screens">
@@ -198,9 +262,9 @@
       <div class="feature wrap">
         <div>
           <span class="label">Race</span>
-          <h2 id="race-title">Race on your terms.</h2>
+          <h2 id="race-title">A start line whenever you’re ready.</h2>
           <p>Choose your field and difficulty, then line up against AI riders on a virtual course or a saved route. Sit in the draft, chase a breakaway or save your legs for the sprint.</p>
-          <p>Go for a one-day win or defend a jersey across a stage race. Start whenever you’re ready.</p>
+          <p>Go for a one-day win or defend a jersey across a stage race.</p>
           <a class="button" href="https://ride.rideplanner.app/ride/#/races">Explore racing ↗</a>
         </div>
         <img loading="lazy" src="/landing/race.webp" width="1280" height="760" alt="Racing in a 20-rider peloton on the Costa Brava, with position and drafting effort shown">
@@ -209,7 +273,7 @@
     <section class="feature wrap" id="companion" aria-labelledby="companion-title">
       <div>
         <span class="label">Companion</span>
-        <h2 id="companion-title">Your phone is your remote.</h2>
+        <h2 id="companion-title">Control the ride from your handlebars.</h2>
         <p>Mount your phone on the bars to shift gears, choose turns and look behind you. Follow the map, check your race position or adjust your workout while the road stays on the big screen.</p>
         <p>Sign in with the same account on both devices. Start a ride on your computer, then open Companion on your phone.</p>
         <a class="button" href="https://ride.rideplanner.app/companion/">Open Companion ↗</a>
@@ -221,10 +285,21 @@
     </section>
     <section class="questions wrap" id="faq">
       <h2>Frequently asked questions</h2>
+      <details><summary>What can I do without an account?</summary><p>Place waypoints by hand, import a GPX file, export a course or explore virtual worlds. Your guest ride history stays in this browser. Sign in for automatic road routing, cloud saves, route sharing, streamed real roads and Companion.</p></details>
       <details><summary>Can I use a route I already have?</summary><p>Yes. Import a GPX file in the planner to review the course, inspect the climbs and make changes before you ride.</p></details>
       <details><summary>Do I need a smart trainer?</summary><p>You can plan outdoor rides without a trainer. To explore indoors, try practice mode or connect a compatible smart trainer for resistance that follows the road.</p></details>
+      <details><summary>How do I train with ERG mode?</summary><p>Enter your functional threshold power (FTP) in your Rider profile. Pair a controllable smart trainer, choose a workout and select ERG. As you pedal, the trainer adjusts resistance to match each interval’s target watts. Without a controllable trainer, try a simulated pacer.</p></details>
       <details><summary>How do I pair Companion?</summary><p>Sign in on both devices with the same account. If the ride doesn’t appear automatically, open Companion in the ride controls on your computer and scan the QR code with your phone. Confirm that the numbers match before allowing the connection.</p></details>
       <details><summary>Can I take my route outdoors?</summary><p>Export the route as a GPX or FIT file, then load it onto your compatible bike computer.</p></details>
+    </section>
+    <section class="start">
+      <div class="wrap">
+        <h2>Take a spin through the Norwegian fjords.</h2>
+        <p>Try a 16.3 km ride with 448 m of climbing. Explore in your browser without a trainer or an account.</p>
+        <div class="actions">
+          <a class="button" href="https://ride.rideplanner.app/ride/#/route/world-norway-free"><svg aria-hidden="true"><use href="#bike"/></svg>Ride the fjords</a>
+        </div>
+      </div>
     </section>
   </main>
   <footer class="wrap"><strong>RidePlanner</strong><a href="#faq">FAQ</a><a href="/about/start/#transfer">Copy device data</a><a href="#top">Back to top ↑</a></footer>
