@@ -1,4 +1,14 @@
 export default {
+  workspace: {
+    routes: 'Mes parcours',
+    loginRoutes: 'Se connecter pour voir les parcours',
+    more: 'Plus',
+    sample: 'Exemple · GPX',
+    file: 'Altitude du fichier',
+    checkHint: 'Dénivelé, cols et eau',
+    analysis: 'Analyse',
+    tools: 'Outils du parcours',
+  },
   install: {
     action: 'Installer {{app}}',
     apple: 'Dans Safari, touchez Partager, puis Sur l’écran d’accueil.',
@@ -1241,6 +1251,10 @@ export default {
   },
 
   wind: {
+    hint: 'Les prévisions Open-Meteo suivent votre heure de passage estimée le long du parcours.',
+    account: 'Un compte connecté est nécessaire. Le temps de trajet est calculé sans vent.',
+    prev: 'Vent au point précédent',
+    next: 'Vent au point suivant',
     button: 'Vent',
     dialogTitle: 'Prévisions de vent',
     departureLabel: 'Heure de départ',
@@ -1627,6 +1641,7 @@ export default {
     measureAgain: 'Mesurer à nouveau',
     cols: 'Cols',
     colsLoading: 'Recherche des cols…',
+    waterAccount: 'Connectez-vous pour vérifier les points d’eau sur ce parcours.',
     colsFailed: 'Cols non vérifiés : la liste des cols n’a pas répondu.',
     retry: 'Réessayer',
     noClimbs: 'Aucune montée sur ce parcours.',

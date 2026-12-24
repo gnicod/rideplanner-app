@@ -1,7 +1,6 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useRouteStore } from '../../store/route-store'
 import { apiClient } from '../../services/api-client'
-import { parseGpxFile } from '../../lib/gpx-parser'
 import { Plus, Search, Filter, Globe, Lock, Link2, Share2, Trash2, Loader2, ArrowUp, MoreHorizontal, Bike } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRouteVisibility, visibilityOf, type Visibility } from '../../hooks/use-route-visibility'
@@ -9,7 +8,6 @@ import { TeamPackRestore } from './TeamPackRestore'
 import { gainChangeSeen } from '../../lib/gain-change'
 import { savedRouteData } from '../../lib/saved-route'
 import { afterSavedRouteLoad } from '../../hooks/use-check-file'
-import { withRiderDetail } from '../../lib/error-text'
 import { rideSavedRoute } from '../../hooks/use-ride-launch'
 import { flagOn } from '../../config/flags'
 
@@ -74,30 +72,12 @@ export function RoutesPanel() {
   const savedRouteId = useRouteStore((s) => s.savedRouteId)
   const setActivePanel = useRouteStore((s) => s.setActivePanel)
   const activePanel = useRouteStore((s) => s.activePanel)
-  const setRouteFromGpx = useRouteStore((s) => s.setRouteFromGpx)
-  const setLoading = useRouteStore((s) => s.setLoading)
-  const gpxInputRef = useRef<HTMLInputElement>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const openExportShare = useRouteStore((s) => s.openExportShare)
   // Links live in the Export and share dialog, opened on its Links section
   const openLinks = (route: { id: string; name: string }) =>
     openExportShare({ section: 'links', routeId: route.id, routeName: route.name })
   const { busyId, handleVisibility, confirmDialogs } = useRouteVisibility(openLinks)
-
-  const handleImportGpx = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = '' // allow re-importing the same file
-    if (!file) return
-    setLoading(true, 'Parsing GPX file...')
-    try {
-      setRouteFromGpx(parseGpxFile(await file.text()))
-      addToast(t('upload.success'), 'success')
-    } catch (err) {
-      addToast(withRiderDetail(t('upload.error'), err), 'error')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   useEffect(() => {
     if (activePanel === 'routes') fetchRoutes()
@@ -441,18 +421,11 @@ export function RoutesPanel() {
       {/* Footer */}
       <div className="px-3.5 py-2.5 border-t border-border bg-bg-card flex items-center justify-between shrink-0">
         <button
-          onClick={() => gpxInputRef.current?.click()}
-          className="flex items-center gap-1.5 h-7 px-3 rounded-lg border border-border bg-transparent text-[11.5px] text-text-muted font-medium hover:bg-bg-main transition-colors"
+          onClick={() => setActivePanel('upload')}
+          className="min-h-11 px-3 rounded-control border border-border text-sm font-medium hover:bg-bg-main"
         >
-          <ArrowUp size={12} /> {t('routes.importGpx')}
+          {t('start.import')}
         </button>
-        <input
-          ref={gpxInputRef}
-          type="file"
-          accept=".gpx"
-          className="hidden"
-          onChange={handleImportGpx}
-        />
         <button
           onClick={fetchRoutes}
           disabled={isLoading}

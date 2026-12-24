@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { WindDepartureDialog } from '../dialogs/WindDepartureDialog'
 import { MapView } from '../map/MapView'
 import { MapControls } from '../map/MapControls'
 import { ContextMenu } from '../map/ContextMenu'
@@ -13,11 +14,11 @@ import { Menu, Loader2, Flag } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useWhatsNew } from '../../hooks/use-whats-new'
 import { GeoSearch } from '../map/GeoSearch'
-import { StartNearMeChip, StartOptions } from '../sidebar/StartOptions'
+import { StartOptions } from '../sidebar/StartOptions'
 import { PresentBar } from '../map/PresentBar'
 import { ColSheet } from '../map/ColSheet'
 import { SHEET_INSET_EVENT } from '../../lib/sheet-fit'
-import { CheckCard } from '../check/CheckCard'
+import { useRouteName } from '../../hooks/use-route-name'
 import { SayTheRidePanel } from '../say/SayTheRidePanel'
 import { useSayTheRide } from '../../store/say-the-ride-store'
 import { useAboutCheckHandoff } from '../../hooks/use-check-file'
@@ -74,13 +75,7 @@ function EmptyStart({ isDesktop, onMenuOpen }: { isDesktop: boolean; onMenuOpen:
   useEffect(() => (isDesktop ? undefined : () => setInsets(0, 0)), [isDesktop])
   const onHeight = useCallback((px: number) => setInsets(px, px), [])
 
-  if (isDesktop) {
-    return (
-      <div className="absolute top-3 inset-x-0 z-10 flex justify-center pointer-events-none">
-        <div className="pointer-events-auto"><StartNearMeChip /></div>
-      </div>
-    )
-  }
+  if (isDesktop) return null
   return <StartOptions variant="sheet" onOpenMenu={onMenuOpen} onHeight={onHeight} />
 }
 
@@ -121,15 +116,18 @@ function MobileMenuButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation()
   const { hasUnread } = useWhatsNew()
   const label = t('toolbar.openMenu')
+  const track = useRouteStore(s => s.routeCoords.length > 1 && !s.plannerWaypoints.length && !s.isFlyoverActive)
+  const name = useRouteName({ short: true })
 
   return (
     <button
-      className="sm:hidden absolute top-3 left-3 z-10 w-11 h-11 bg-bg-card/90 rounded-xl flex items-center justify-center shadow-lg border border-border text-text-main active:scale-95 transition-transform"
+      className={`sm:hidden absolute top-3 left-3 z-10 h-11 bg-bg-card rounded-control flex items-center shadow-float border border-border text-text-main active:scale-95 transition-transform ${track ? 'gap-3 px-3 max-w-[calc(100%-5.25rem)]' : 'justify-center w-11'}`}
       onClick={onClick}
       title={label}
       aria-label={hasUnread ? `${label} (${t('whatsNew.unread')})` : label}
     >
-      <Menu size={20} />
+      <Menu size={20} className="shrink-0" />
+      {track && <span className="font-semibold text-sm truncate">{name}</span>}
       {hasUnread && (
         <span data-testid="unread-dot" className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-bg-card" />
       )}
@@ -143,12 +141,12 @@ interface MapAreaProps {
 
 const BOTTOM_MAX = 560
 // Drag handle (8px) + the ride card header row, so Export and the expand button stay reachable
-const BOTTOM_COLLAPSED = 58
+const BOTTOM_COLLAPSED = 64
 // The smallest open card: handle, header and a profile you can still read (~120 px canvas).
 // A drag below it snaps to the collapsed header instead of squashing the plot
-const BOTTOM_MIN = 200
-// Ride card default: a third of the screen, 240 to 340 px (header + a ~200 px profile at 900 px)
-const bottomDefault = () => Math.round(Math.min(340, Math.max(240, window.innerHeight * 0.32)))
+const BOTTOM_MIN = 168
+// Reserve most of the viewport for the line. The divider still resizes the profile.
+const bottomDefault = () => Math.round(Math.min(224, Math.max(BOTTOM_MIN, window.innerHeight * 0.22)))
 const BOTTOM_DEFAULT_STREETSIDE = 300
 /** The card may grow for the climb strip up to this share of the screen */
 const DOCK_STRIP_MAX_SHARE = 0.7
@@ -169,6 +167,7 @@ export function MapArea({ onMenuOpen }: MapAreaProps) {
   const isStreetViewEnabled = useRouteStore((s) => s.isStreetViewEnabled)
   const isStreetViewExpanded = useRouteStore((s) => s.isStreetViewExpanded)
   const isDesktop = useIsDesktop()
+  const full = useRouteStore(s => s.dataDensity === 'full')
   const isEmpty = useIsEmpty()
   const isPresenting = useRouteStore((s) => s.isPresenting) && isDesktop
   // A GPX dropped on /about opens its Route Check here
@@ -190,11 +189,12 @@ export function MapArea({ onMenuOpen }: MapAreaProps) {
   // An open climb strip adds its height above the profile (the map gives way, up to 70% of
   // the screen for the card), so the profile keeps the size the rider gave it
   const [stripExtra, setStripExtra] = useState(0)
-  const cardHeight = isPresenting
+  const profileHeight = isPresenting
     ? Math.round(window.innerHeight * 0.45)
     : minimized || stripExtra === 0
       ? bottomHeight
       : Math.min(bottomHeight + stripExtra, Math.max(bottomHeight, Math.round(window.innerHeight * DOCK_STRIP_MAX_SHARE)))
+  const cardHeight = full && !isPresenting && !minimized ? Math.max(profileHeight, Math.min(320, window.innerHeight * 0.45)) : profileHeight
   useEffect(() => {
     if (!isDesktop) return
     setInsets(hasElevation && !expanded ? cardHeight : 0, 0)
@@ -237,7 +237,8 @@ export function MapArea({ onMenuOpen }: MapAreaProps) {
       <main className="flex-1 flex flex-col min-w-0 min-h-0">
         <div className="h-[180px] shrink-0 relative">
           <MapView />
-          <MapControls />
+          <MapControls onMenuOpen={onMenuOpen} />
+          <WindDepartureDialog />
           <ReliefChip />
           <ContextMenu />
           <ZoneContextMenu />
@@ -260,14 +261,15 @@ export function MapArea({ onMenuOpen }: MapAreaProps) {
         <ReliefChip />
         {isPresenting ? <PresentBar /> : (
           <>
-            <MapControls />
+            <MapControls onMenuOpen={onMenuOpen} />
+            <WindDepartureDialog />
+            <div id="wind-readout" className="absolute z-10 left-3 right-3 bottom-[calc(var(--map-sheet-inset,0px)+12px)] sm:bottom-4 sm:left-4 sm:right-auto sm:w-[306px] empty:hidden" />
             <FlyoverControls />
             <FlyLinkNotice />
             {isEmpty && <EmptyStart isDesktop={isDesktop} onMenuOpen={onMenuOpen} />}
             {!isDesktop && <PhoneSearch isEmpty={isEmpty} />}
             <NextPointHint isDesktop={isDesktop} />
             <ColSheet isDesktop={isDesktop} />
-            <CheckCard isDesktop={isDesktop} />
             <SayTheRidePanel isDesktop={isDesktop} />
           </>
         )}

@@ -19,3 +19,8 @@ export function sheetHeights(viewH: number) {
 export function isPhoneLayout(): boolean {
   return typeof window !== 'undefined' && !window.matchMedia('(min-width: 640px)').matches
 }
+
+/** Two touch rows and a compact, scrubbable elevation chart. */
+export function routeSheetHalf(viewH: number) {
+  return Math.round(Math.min(248, Math.max(184, viewH * 0.26)))
+}

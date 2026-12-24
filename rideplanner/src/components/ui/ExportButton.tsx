@@ -5,11 +5,8 @@ import { useRouteStore } from '../../store/route-store'
 type Variant = 'card' | 'sheet'
 
 const EXPORT_CLASS: Record<Variant, string> = {
-  // Ride card header (desktop): the only Export on desktop, whatever panel is open
-  card: 'h-9 px-3.5 gap-1.5 rounded-control text-[12.5px]',
-  // Phone sheet, first row: a 44 px square. The row's width goes to the figures (each one
-  // opens its target) and the free end that moves the sheet
-  sheet: 'w-11 h-11 rounded-control',
+  card: 'h-10 px-4 gap-2 rounded-control text-sm',
+  sheet: 'flex-1 h-11 gap-2 rounded-control text-sm',
 }
 
 /**
@@ -23,20 +20,17 @@ export function ExportButton({ variant, className = '' }: { variant: Variant; cl
   const open = useRouteStore((s) => s.exportShare?.section === 'export')
   const openExportShare = useRouteStore((s) => s.openExportShare)
   if (!canExport || isRouting) return null
-  const iconOnly = variant === 'sheet'
-
   return (
     <button
       type="button"
       aria-haspopup="dialog"
+      aria-label={t('export.button')}
       aria-expanded={open}
-      aria-label={iconOnly ? t('export.button') : undefined}
-      title={iconOnly ? t('export.button') : undefined}
       onClick={() => openExportShare({ section: 'export' })}
       className={`${EXPORT_CLASS[variant]} shrink-0 flex items-center justify-center bg-accent text-accent-foreground font-bold hover:bg-accent-hover active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 focus-visible:ring-offset-bg-card ${className}`}
     >
-      <Download size={iconOnly ? 18 : 15} />
-      {!iconOnly && <span>{t('export.button')}</span>}
+      <Download size={17} />
+      <span>{t('export.button')}</span>
     </button>
   )
 }

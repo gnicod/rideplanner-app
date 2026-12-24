@@ -4,7 +4,7 @@ import { MapArea } from './components/layout/MapArea'
 import { Toast } from './components/ui/Toast'
 import { LoadingOverlay } from './components/ui/LoadingOverlay'
 import { SaveNoGoZoneDialog } from './components/dialogs/SaveNoGoZoneDialog'
-import { WindDepartureDialog } from './components/dialogs/WindDepartureDialog'
+
 import { RouteNoteDialog } from './components/dialogs/RouteNoteDialog'
 import { RaceMineSheet } from './components/race/RaceMineSheet'
 import { ExportShareHost } from './components/dialogs/ExportShareDialog'
@@ -35,7 +35,12 @@ import { useTeamMode } from './hooks/use-team-mode'
 const mapCentre = () => (window as Window & { __mapGetCenter?: () => { lng: number; lat: number } | null }).__mapGetCenter?.() ?? null
 
 export function App() {
-  const { getToken } = useAuth()
+  // Indoor rides whose account upload failed go up now (spec C4: "next time you open RidePlanner")
+  const { isAuthenticated, getToken } = useAuth()
+  useEffect(() => {
+    if (!isAuthenticated) return
+    void import('./lib/indoor/ride-sync').then((m) => m.flushQueue(getToken)).catch(() => {})
+  }, [isAuthenticated, getToken])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const { loadSavedRoute, loadPoisForRoute, addToast } = useRouteStore()
   const { t } = useTranslation()
@@ -149,7 +154,6 @@ export function App() {
         <Toast />
         <LoadingOverlay />
         <SaveNoGoZoneDialog />
-        <WindDepartureDialog />
         <RouteNoteDialog />
         <RaceMineSheet />
         <ExportShareHost />

@@ -2,8 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { selectWindStale, useRouteStore } from '../../store/route-store'
 import type { MapStyleKey, RouteColourMode } from '../../types'
 import { FlyButton } from './FlyButton'
-import { World3dButton } from '../world3d/World3dButton'
-import { Layers, Box, Sun, Maximize, LocateFixed, CircleDashed, X, Train, Wind, Undo2, Ban, Play, Check, RefreshCw, Moon, Mountain } from 'lucide-react'
+import { Layers, Box, Sun, Maximize, LocateFixed, CircleDashed, X, Train, Wind, Undo2, Ban, MapPin, Check, RefreshCw, Moon, Mountain } from 'lucide-react'
 import { MAP_STYLE_OPTIONS, isVectorStyle, mapPalette } from '../../lib/map-styles'
 import { COURSE, MAP_STYLE, isDarkTheme } from '../../config/palette'
 import { fitMapBounds } from '../../hooks/use-elevation-chart'
@@ -20,8 +19,8 @@ const ROUTE_COLOUR_MODES: { key: RouteColourMode; labelKey: string; swatch: stri
   { key: 'gradient', labelKey: 'layers.routeGradient', swatch: 'bg-linear-to-r from-grade-flat via-grade-moderate to-grade-steep' },
 ]
 
-const btnBase = 'relative w-11 h-11 rounded-2xl flex items-center justify-center shadow-xl backdrop-blur-md transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50'
-const btnIdle = 'bg-bg-card/90 text-text-main border-border hover:border-accent/50'
+const btnBase = 'relative w-11 h-11 rounded-control flex items-center justify-center shadow-float backdrop-blur-md transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50'
+const btnIdle = 'bg-bg-card text-text-main border-border hover:border-accent/50'
 // accent-foreground: white on the light accent (5.6:1), ink on the dark one (6.2:1)
 const btnActive = 'bg-accent text-accent-foreground border-accent shadow-accent/20'
 
@@ -35,7 +34,8 @@ const chipIdle = 'bg-bg-main text-text-main border-border hover:border-accent/50
  * Everything else (style, 3D, hillshade, trains, wind, no-go zones, route view) lives in
  * the Layers sheet: a bottom sheet on phones, a popover beside the rail on desktop.
  */
-export function MapControls() {
+export function MapControls({ onMenuOpen }: { onMenuOpen: () => void }) {
+  const hasRoute = useRouteStore(s => s.routeCoords.length > 1)
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const is3DEnabled = useRouteStore((s) => s.is3DEnabled)
@@ -71,7 +71,7 @@ export function MapControls() {
   const layersLabel = t('layers.open')
 
   return (
-    <div ref={rootRef} className={`absolute top-4 right-4 sm:top-6 sm:right-6 flex flex-col gap-2 ${open ? 'z-30' : 'z-10'}`}>
+    <div ref={rootRef} className={`absolute top-3 right-3 sm:top-5 sm:right-5 flex flex-col gap-2 ${open ? 'z-30' : 'z-10'}`}>
       <div className="relative">
         <button
           className={`${btnBase} ${open ? btnActive : btnIdle}`}
@@ -91,7 +91,7 @@ export function MapControls() {
             </span>
           )}
         </button>
-        {open && <LayersSheet onClose={() => setOpen(false)} />}
+        {open && <LayersSheet onClose={() => setOpen(false)} onMenuOpen={onMenuOpen} />}
       </div>
 
       <button
@@ -118,8 +118,12 @@ export function MapControls() {
       {/* Phones: Fly over in one tap (desktop has it in the profile header) */}
       <FlyButton variant="map" className={`${btnBase} ${btnIdle} sm:hidden`} />
 
-      {/* ?ff=world3d: fly the route in the generated 3D world (preview, dark by default) */}
-      <World3dButton className={`${btnBase} ${btnIdle}`} />
+      {hasRoute && (
+        <button type="button" className={`${btnBase} ${btnIdle}`} title={t('map.fitRoute')} aria-label={t('map.fitRoute')}
+          onClick={() => fitMapBounds(useRouteStore.getState().routeCoords, 48)}>
+          <Maximize size={18} />
+        </button>
+      )}
 
       {/* While drawing a no-go zone, the way out stays on the map */}
       {isDrawingCircle && (
@@ -136,7 +140,14 @@ export function MapControls() {
   )
 }
 
-function LayersSheet({ onClose }: { onClose: () => void }) {
+function LayersSheet({ onClose, onMenuOpen }: { onClose: () => void; onMenuOpen: () => void }) {
+  const panel = (id: 'pois' | 'zones') => {
+    onClose()
+    const state = useRouteStore.getState()
+    state.setActivePanel(id)
+    state.setSidebarCollapsed(false)
+    onMenuOpen()
+  }
   const { t } = useTranslation()
   const dialogRef = useRef<HTMLDivElement>(null)
   const mapStyle = useRouteStore((s) => s.mapStyle)
@@ -160,8 +171,8 @@ function LayersSheet({ onClose }: { onClose: () => void }) {
   const windStale = useRouteStore((s) => s.isWindLayerEnabled && selectWindStale(s))
   const addToast = useRouteStore((s) => s.addToast)
   const hasRoute = useRouteStore((s) => s.routeCoords.length >= 2)
-  const isFlyoverActive = useRouteStore((s) => s.isFlyoverActive)
-  const startFlyover = useRouteStore((s) => s.startFlyover)
+
+
   // Summary moves these figures here, under "Road and wind"
   const { mainRoads, mainRoadsMissing, crosswindKm } = useRouteQuality()
   // OSRM / Valhalla: "Main roads: not measured (OSRM profile)", never a silent gap
@@ -186,7 +197,7 @@ function LayersSheet({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-label={title}
         tabIndex={-1}
-        className="fixed inset-x-0 bottom-0 max-h-[60dvh] rounded-t-sheet pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-14 sm:top-0 sm:w-[21rem] sm:max-h-[calc(100dvh-8rem)] sm:rounded-2xl overflow-y-auto overscroll-contain bg-bg-card border border-border shadow-2xl focus:outline-none animate-in fade-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:slide-in-from-right-2 duration-200"
+        className="fixed inset-x-0 bottom-0 max-h-[60dvh] rounded-t-sheet pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-14 sm:top-0 sm:w-[min(21rem,calc(100vw-390px))] sm:max-h-[calc(100dvh-8rem)] sm:rounded-2xl overflow-y-auto overscroll-contain bg-bg-card border border-border shadow-2xl focus:outline-none animate-in fade-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:slide-in-from-right-2 duration-200"
       >
         <div className="sm:hidden flex justify-center pt-2" aria-hidden="true">
           <span className="w-9 h-1 rounded-full bg-border" />
@@ -201,6 +212,12 @@ function LayersSheet({ onClose }: { onClose: () => void }) {
           >
             <X size={18} />
           </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5 px-3 py-2">
+          <ToolButton icon={<MapPin size={18} />} label={t('toolbar.rail.places')} title={t('toolbar.pointsOfInterest')} onClick={() => panel('pois')} />
+          <ToolButton icon={<Ban size={18} />} label={t('toolbar.rail.avoid')} title={t('toolbar.noGoZones')} onClick={() => panel('zones')} />
+          <ToolButton icon={<CircleDashed size={18} />} label={t('layers.noGoShort')} title={t('map.drawNoGoCircle')} onClick={() => { startDrawingCircle(); onClose() }} />
         </div>
 
         {/* Course line by default; gradient bands on demand */}
@@ -319,34 +336,6 @@ function LayersSheet({ onClose }: { onClose: () => void }) {
           </div>
         </Section>
 
-        <Section label={t('layers.tools')}>
-          <div className="grid grid-cols-3 gap-1.5">
-            <ToolButton
-              icon={<Maximize size={18} />}
-              label={t('layers.fitShort')}
-              title={t('map.fitRoute')}
-              disabled={!hasRoute}
-              onClick={() => {
-                // Frame through the map bridge: cloning routeCoords would look like a route
-                // edit and mark the refill check stale
-                fitMapBounds(useRouteStore.getState().routeCoords)
-                onClose()
-              }}
-            />
-            <ToolButton
-              icon={<Play size={18} />}
-              label={t('layers.flyover')}
-              disabled={!hasRoute || isFlyoverActive}
-              onClick={() => { startFlyover(); onClose() }}
-            />
-            <ToolButton
-              icon={<CircleDashed size={18} />}
-              label={t('layers.noGoShort')}
-              title={t('map.drawNoGoCircle')}
-              onClick={() => { startDrawingCircle(); onClose() }}
-            />
-          </div>
-        </Section>
       </div>
     </>
   )
@@ -469,7 +458,7 @@ function ReliefRow() {
   )
 }
 
-function ColPinsRow() {
+export function ColPinsRow() {
   const { t } = useTranslation()
   const mode = useRouteStore((s) => s.colPinsMode)
   const setMode = useRouteStore((s) => s.setColPinsMode)

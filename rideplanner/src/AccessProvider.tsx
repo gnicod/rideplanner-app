@@ -9,7 +9,7 @@ const local = {
   loginWithRedirect: async () => { window.alert('Accounts are disabled in this installation.') },
 }
 
-function Session({ children }: { children: ReactNode }) {
+function Session({ children, sourceInSidebar }: { children: ReactNode; sourceInSidebar: boolean }) {
   const { isLoading, isAuthenticated, user, getAccessTokenSilently } = useAuth0()
   const subject = isAuthenticated ? user?.sub : undefined
   const ready = useSyncExternalStore(subscribeOwner, sessionOwner, sessionOwner)
@@ -35,13 +35,13 @@ function Session({ children }: { children: ReactNode }) {
   if (isLoading || ready !== (subject ?? DEVICE)) return <div className="app-loading" role="status" aria-label="Loading" />
   return <>
     {children}
-    {import.meta.env.VITE_SOURCE_URL && <a className="fixed bottom-1 left-1 z-50 rounded bg-bg-main px-2 py-1 text-xs underline"
+    {!sourceInSidebar && import.meta.env.VITE_SOURCE_URL && <a className="fixed bottom-1 left-1 z-50 rounded bg-bg-main px-2 py-1 text-xs underline"
       href={import.meta.env.VITE_SOURCE_URL} target="_blank" rel="noopener noreferrer">Source code</a>}
   </>
 }
 
-export function AccessProvider({ children, ...props }: ComponentProps<typeof Auth0Provider>) {
-  const session = <Session>{children}</Session>
+export function AccessProvider({ children, sourceInSidebar = false, ...props }: ComponentProps<typeof Auth0Provider> & { sourceInSidebar?: boolean }) {
+  const session = <Session sourceInSidebar={sourceInSidebar}>{children}</Session>
   return accountsEnabled ? <Auth0Provider {...props}>{session}</Auth0Provider>
     : <Auth0Context.Provider value={local}>{session}</Auth0Context.Provider>
 }

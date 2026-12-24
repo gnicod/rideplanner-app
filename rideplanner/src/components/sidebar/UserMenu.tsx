@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Info, LogOut, MonitorPlay, Moon, MoreHorizontal, Sparkles, Sun, User, Users } from 'lucide-react'
+import { Info, LogOut, MonitorPlay, Moon, Settings, Sparkles, Sun, User, Users } from 'lucide-react'
 import { enterPresent } from '../../hooks/use-present-mode'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../hooks/use-auth'
@@ -80,7 +80,7 @@ export function UserMenu({ theme, onToggleTheme }: UserMenuProps) {
             <User size={20} />
           )
         ) : (
-          <MoreHorizontal size={20} />
+          <Settings size={20} />
         )}
         {dot}
       </button>
@@ -90,7 +90,7 @@ export function UserMenu({ theme, onToggleTheme }: UserMenuProps) {
           <div className="fixed inset-0 z-40" onClick={close} />
           <div
             role="menu"
-            className="absolute bottom-0 left-16 mb-2 bg-bg-card border border-border rounded-xl shadow-2xl z-50 w-[232px] max-h-[calc(100dvh-3rem)] overflow-y-auto"
+            className="absolute top-full -right-10 mt-2 bg-bg-card border border-border rounded-xl shadow-2xl z-50 w-[232px] max-h-[calc(100dvh-5rem)] overflow-y-auto"
           >
             {loggedIn && (
               <div className="p-3 border-b border-border">

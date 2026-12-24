@@ -23,6 +23,7 @@ interface BottomSheetProps {
   /** Settled or live height in px, so the page can keep toasts and map fits clear of it */
   onHeightChange?: (px: number) => void
   /** Extra px for the half detent (a strip opened above the content), capped at full */
+  halfHeight?: (viewport: number) => number
   halfExtra?: number
   className?: string
   testId?: string
@@ -43,12 +44,12 @@ interface Drag {
  * content under it (a profile you scrub sideways, a list you scroll) never fights the
  * vertical drag. Sized to the visual viewport, so the keyboard never hides it
  */
-export function BottomSheet({ detent, onDetentChange, peekHeight, header, children, label, onHeightChange, halfExtra = 0, className = '', testId }: BottomSheetProps) {
+export function BottomSheet({ detent, onDetentChange, peekHeight, header, children, label, onHeightChange, halfHeight, halfExtra = 0, className = '', testId }: BottomSheetProps) {
   const vv = useVisualViewport()
   const viewH = vv?.height ?? window.innerHeight
   const keyboardInset = vv ? Math.max(0, window.innerHeight - (vv.top + vv.height)) : 0
   const base = sheetHeights(viewH)
-  const heights: Record<Detent, number> = { ...base, half: Math.min(base.full, base.half + Math.max(0, halfExtra)), peek: peekHeight }
+  const heights: Record<Detent, number> = { ...base, half: Math.min(base.full, (halfHeight?.(viewH) ?? base.half) + Math.max(0, halfExtra)), peek: peekHeight }
   const [live, setLive] = useState<number | null>(null)
   const drag = useRef<Drag | null>(null)
   const suppressClick = useRef(false)

@@ -1,108 +1,84 @@
-import { useState } from 'react'
-import { useRouteStore } from '../../store/route-store'
-import { fetchWindForRoute } from '../../services/wind'
-import { riderFrom } from '../../lib/ride-time'
-import { defaultDeparture } from '../../lib/ride-eta'
+import { useEffect, useRef, useState } from 'react'
 import { Wind, X, Loader } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useRouteStore } from '../../store/route-store'
+import { refreshWind } from '../../hooks/use-ride-times'
+import { defaultDeparture } from '../../lib/ride-eta'
+import { accountsEnabled } from '../../lib/access'
+import { useAuth } from '../../hooks/use-auth'
+import { BUTTON_PRIMARY, FIELD, SECTION_TITLE } from '../ui/styles'
 
-function toLocalDatetimeValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+function localTime(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 export function WindDepartureDialog() {
-  const showDialog = useRouteStore((s) => s.showWindDepartureDialog)
-  // Mount the form only while open so it starts from the current departure each time
-  if (!showDialog) return null
+  const open = useRouteStore(s => s.showWindDepartureDialog)
+  const hasRoute = useRouteStore(s => s.routeCoords.length > 1)
+  if (!open || !hasRoute) return null
   return <WindDepartureForm />
 }
 
 function WindDepartureForm() {
   const { t } = useTranslation()
-  const elevationData = useRouteStore((s) => s.elevationData)
-  const currentUser = useRouteStore((s) => s.currentUser)
-  const setShowWindDepartureDialog = useRouteStore((s) => s.setShowWindDepartureDialog)
-  const setWindData = useRouteStore((s) => s.setWindData)
-  const setIsLoadingWind = useRouteStore((s) => s.setIsLoadingWind)
-  const addToast = useRouteStore((s) => s.addToast)
-  const setDepartureTime = useRouteStore((s) => s.setDepartureTime)
-
-  const [departureValue, setDepartureValue] = useState(() =>
-    toLocalDatetimeValue(useRouteStore.getState().departureTime ?? defaultDeparture()),
-  )
-  const [loading, setLoading] = useState(false)
-
-  const handleFetch = async () => {
-    const departureTime = new Date(departureValue)
-    if (isNaN(departureTime.getTime())) return
-    // Shop hours use this departure even if the forecast fails
-    setDepartureTime(departureTime)
-
-    setLoading(true)
-    setIsLoadingWind(true)
-    try {
-      const { rideEffort, ridePosition, stages } = useRouteStore.getState()
-      const rider = riderFrom(currentUser, { effort: rideEffort, position: ridePosition })
-      const data = await fetchWindForRoute(elevationData, departureTime, rider, stages)
-      setWindData(data, elevationData, stages)
-      setShowWindDepartureDialog(false)
-    } catch {
-      addToast(t('wind.error'), 'error')
-    } finally {
-      setLoading(false)
-      setIsLoadingWind(false)
+  const { isAuthenticated, login } = useAuth()
+  const close = useRouteStore(s => s.setShowWindDepartureDialog)
+  const loading = useRouteStore(s => s.isLoadingWind)
+  const [value, setValue] = useState(() => localTime(useRouteStore.getState().departureTime ?? defaultDeparture()))
+  const [failed, setFailed] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    const trigger = document.activeElement
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') close(false) }
+    const outside = (e: PointerEvent) => { if (!form.current?.contains(e.target as Node)) close(false) }
+    window.addEventListener('keydown', escape)
+    document.addEventListener('pointerdown', outside)
+    form.current?.focus()
+    return () => {
+      window.removeEventListener('keydown', escape)
+      document.removeEventListener('pointerdown', outside)
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
     }
+  }, [close])
+
+  async function submit() {
+    const departure = new Date(value)
+    if (!Number.isFinite(departure.getTime()) || loading) return
+    const state = useRouteStore.getState()
+    // Never use a previous departure's forecast if the replacement fails.
+    state.setDepartureTime(departure)
+    state.setWindData(null)
+    setFailed(false)
+    await refreshWind(() => setFailed(true))
+    if (form.current && useRouteStore.getState().windData) close(false)
   }
 
-  const handleCancel = () => setShowWindDepartureDialog(false)
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-scrim/45" onClick={handleCancel} />
-      <div className="relative bg-bg-card border border-border rounded-xl shadow-2xl w-full max-w-sm p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex w-[22px] h-[22px] rounded-md bg-info/10 text-info items-center justify-center">
-              <Wind size={13} />
-            </span>
-            <h2 className="text-base font-semibold text-text-main">{t('wind.dialogTitle')}</h2>
-          </div>
-          <button onClick={handleCancel} className="text-text-muted hover:text-text-main">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-text-muted">{t('wind.departureLabel')}</label>
-          <input
-            type="datetime-local"
-            value={departureValue}
-            onChange={(e) => setDepartureValue(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-border bg-bg-main text-text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
-          />
-        </div>
-
-        <p className="text-xs text-text-muted leading-relaxed">
-          Wind data is fetched from Open-Meteo for ~10 points along the route, matched to your estimated arrival time at each point.
-        </p>
-
-        <div className="flex gap-2">
-          <button
-            onClick={handleCancel}
-            className="flex-1 px-3 py-2 rounded-lg border border-border text-text-muted text-sm hover:bg-bg-sunken transition-colors"
-          >
-            {t('wind.cancel')}
-          </button>
-          <button
-            onClick={handleFetch}
-            disabled={loading}
-            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-accent text-accent-foreground text-sm font-medium hover:bg-accent-hover disabled:opacity-50 transition-colors"
-          >
-            {loading ? <><Loader size={13} className="animate-spin" /> {t('wind.loading')}</> : t('wind.fetch')}
-          </button>
-        </div>
+    <form role="dialog" aria-labelledby="wind-title" data-testid="wind-setup" ref={form} tabIndex={-1}
+      onSubmit={e => { e.preventDefault(); void submit() }}
+      className="absolute z-40 left-3 right-3 top-16 sm:left-auto sm:right-20 sm:top-5 sm:w-80 max-h-[calc(100dvh-6rem)] overflow-auto bg-bg-card border border-border rounded-card shadow-float p-4 text-text-main outline-none">
+      <div className="flex items-center gap-2">
+        <Wind size={19} className="text-accent" />
+        <h2 className={SECTION_TITLE} id="wind-title">{t('wind.dialogTitle')}</h2>
+        <button type="button" className="size-11 -mr-2 ml-auto grid place-items-center text-text-muted hover:text-text-main" onClick={() => close(false)} aria-label={t('wind.cancel')}><X size={18} /></button>
       </div>
-    </div>
+      <p className="mt-1 mb-3 text-[13px] leading-relaxed text-text-muted">{t('wind.hint')}</p>
+      {isAuthenticated ? (
+        <>
+          <label className="text-sm">{t('wind.departureLabel')}
+            <input type="datetime-local" required value={value} onChange={e => setValue(e.target.value)} className={FIELD + ' mt-1.5'} />
+          </label>
+          {failed && <p role="alert" className="mt-3 text-sm text-warning">{t('wind.error')}</p>}
+          <button type="submit" className={BUTTON_PRIMARY + ' w-full mt-4'} disabled={loading || !value}>
+            {loading && <Loader size={16} className="animate-spin" />}{t(loading ? 'wind.loading' : failed ? 'wind.refresh' : 'wind.fetch')}
+          </button>
+        </>
+      ) : (
+        <>
+          <p role="status" className="text-sm">{t('wind.account')}</p>
+          {accountsEnabled && <button type="button" className={BUTTON_PRIMARY + ' w-full mt-4'} onClick={login}>{t('auth.login')}</button>}
+        </>
+      )}
+    </form>
   )
 }

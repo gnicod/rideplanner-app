@@ -3,6 +3,7 @@ import { currentOwner, DEVICE } from '../../lib/access'
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { Flag, Play } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import Map, { Source, Layer, Marker, type MapRef, type MapLayerMouseEvent, type MapLayerTouchEvent } from 'react-map-gl/maplibre'
 import maplibregl from 'maplibre-gl'
@@ -32,7 +33,7 @@ import { FLYOVER_INSET_VARS } from '../../lib/flyover-controls'
 import { hasGainData } from '../../lib/target-check'
 import { POI_ICONS } from '../../config/poi-icons'
 import { COURSE, DATA, GRADE, MAP_STYLE } from '../../config/palette'
-import { isPhoneLayout, SHEET_PEEK, sheetHeights } from '../../lib/sheet-detents'
+import { isPhoneLayout, SHEET_PEEK, routeSheetHalf } from '../../lib/sheet-detents'
 import { markPlanEdit, planHoldsPeekNow } from '../../hooks/use-plan-peek'
 import { SHEET_INSET_EVENT, shouldRefit } from '../../lib/sheet-fit'
 import { canCloseLoop, tapNearStart } from '../../lib/close-loop'
@@ -117,9 +118,10 @@ function fitPadding(container: HTMLElement, pad: number) {
   }
   const inset = parseFloat(document.documentElement.style.getPropertyValue('--map-sheet-inset')) || 0
   const viewH = window.visualViewport?.height ?? window.innerHeight
-  const sheet = Math.max(inset, planHoldsPeekNow() ? SHEET_PEEK : sheetHeights(viewH).half)
+  const sheet = Math.max(inset, planHoldsPeekNow() ? SHEET_PEEK : routeSheetHalf(viewH))
   const side = Math.min(pad, 40)
-  const bottom = Math.min(sheet + side, Math.max(side, container.clientHeight - side - 120))
+  const wind = document.getElementById('wind-readout')?.offsetHeight ?? 0
+  const bottom = Math.min(sheet + side + wind, Math.max(side, container.clientHeight - side - 120))
   // Right: clear of the map buttons' column, so a col pin at the climb's top is not under it
   return { top: side + 44, right: Math.max(side, PHONE_CONTROLS_PX), bottom, left: side }
 }
@@ -514,25 +516,46 @@ export function MapView() {
     return () => clearInterval(interval)
   }, [userPos, routeCoords.length, plannerWaypoints.length, hasCentered])
 
-  // Fit route bounds
+  // Fit each imported line once, after MapLibre and the new map area are ready.
+  // A GPX has no originalFitData. Location centring must not suppress its fit.
+  const framedLine = useRef<typeof routeCoords | null>(null)
   useEffect(() => {
-    if (routeCoords.length > 0 && mapRef.current) {
-      // Only fit bounds if we haven't centered yet (first load)
-      // or if it's a file upload (originalFitData is present)
-      const isFileLoad = !!useRouteStore.getState().originalFitData
-      if (!hasCentered || isFileLoad) {
-        const bounds = routeCoords.reduce(
-          (b, c) => b.extend(c as [number, number]),
-          new maplibregl.LngLatBounds(routeCoords[0], routeCoords[0]),
-        )
-        // Desktop: in the map's new size (the ride card just docked under it). Phones: clear
-        // the ride sheet at the bottom
-        syncMapSize(mapRef.current.getMap())
-        mapRef.current.fitBounds(bounds, { padding: fitPadding(mapRef.current.getContainer(), 50), maxZoom: 14 })
-        setHasCentered(true)
+    if (!routeCoords.length) { framedLine.current = null; return }
+    if (!mapLoaded || !mapRef.current || framedLine.current === routeCoords) return
+    if (hasCentered && plannerWaypoints.length) return
+    framedLine.current = routeCoords
+    const bounds = routeCoords.reduce(
+      (b, c) => b.extend(c as [number, number]),
+      new maplibregl.LngLatBounds(routeCoords[0], routeCoords[0]),
+    )
+    syncMapSize(mapRef.current.getMap())
+    mapRef.current.fitBounds(bounds, { padding: fitPadding(mapRef.current.getContainer(), 50), maxZoom: 14, duration: 0 })
+    setHasCentered(true)
+  }, [routeCoords, hasCentered, mapLoaded, plannerWaypoints.length])
+
+  // Preserve a whole-course view when analysis or a forecast changes the usable map.
+  // Leave the camera alone once the rider has moved it or focused a particular climb.
+  useEffect(() => {
+    const map = mapRef.current?.getMap()
+    if (!map || !mapLoaded || !routeCoords.length || plannerWaypoints.length || framedLine.current !== routeCoords) return
+    const bounds = routeCoords.reduce((b, c) => b.extend(c as [number, number]), new maplibregl.LngLatBounds())
+    let center = map.getCenter()
+    let zoom = map.getZoom()
+    const observer = new ResizeObserver(() => {
+      if (map.isMoving() || center.distanceTo(map.getCenter()) > 1 || Math.abs(map.getZoom() - zoom) > 0.001) {
+        observer.disconnect()
+        return
       }
-    }
-  }, [routeCoords, hasCentered])
+      syncMapSize(map)
+      map.fitBounds(bounds, { padding: fitPadding(map.getContainer(), 50), maxZoom: 14, duration: 0 })
+      center = map.getCenter()
+      zoom = map.getZoom()
+    })
+    observer.observe(map.getContainer())
+    const wind = document.getElementById('wind-readout')
+    if (wind && isPhoneLayout()) observer.observe(wind)
+    return () => observer.disconnect()
+  }, [routeCoords, mapLoaded, plannerWaypoints.length])
 
   // 3D terrain — re-applies on style change since setStyle resets terrain
   useEffect(() => {
@@ -1259,6 +1282,13 @@ export function MapView() {
 
       <RouteNotePopup />
 
+      {plannerWaypoints.length === 0 && routeCoords.length > 1 && !isFlyoverActive && [0, routeCoords.length - 1].map((index) => (
+        <Marker key={index} longitude={routeCoords[index][0]} latitude={routeCoords[index][1]} anchor="center">
+          <span className="grid size-7 place-items-center rounded-full border-2 border-white shadow-lg bg-bg-card text-text-main">
+            {index === 0 ? <Play size={13} className="fill-accent text-accent" /> : <Flag size={14} />}
+          </span>
+        </Marker>
+      ))}
       {/* Day ends of a multi-day route */}
       <StageMarkers />
 

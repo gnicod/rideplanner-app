@@ -42,6 +42,10 @@ import { fitSummaryText } from '../../lib/fit-summary'
 import { routeFitTotals } from '../../lib/course-coords'
 import { flyLinkQuery } from '../../lib/fly-link'
 import { useCheckStore } from '../../store/check-store'
+import { checkFileStem, checkFitPois } from '../../lib/check-card'
+import { raceFitStem, raceKeyOfFile, splitLineKey } from '../../lib/race-lines'
+import { countRace } from '../../services/race-events'
+import { useRouteClimbs } from '../../hooks/use-climb-names'
 import { countCheck } from '../../services/check-events'
 import { isExaggerated } from '../../lib/map-camera-state'
 
@@ -183,15 +187,21 @@ function ExportShareDialog({ target, onClose, onSave }: DialogProps) {
   const { totalSeconds } = useRideTimes()
   const dayFit = useDayFit(legs, totalSeconds)
   const recon = useReconPack('days', reconKey(dayFit.stems))
-  const includeRefills = refillsChecked && refillPois.length > 0 && (refillChoice ?? includeRefillsByDefault(totalSeconds))
+  // The checked file's course points and summit points travel through the single export.
+  const session = useCheckStore(s => s.session)
+  const coords = useRouteStore(s => s.routeCoords)
+  const existing = useRouteStore(s => s.routeData?.existingCoursePoints)
+  const checked = session?.coords === coords && onMap ? session : null
+  const { climbs, names } = useRouteClimbs(elevationData)
+  const includeRefills = refillsChecked && refillPois.length > 0 && (refillChoice ?? (!!checked || includeRefillsByDefault(totalSeconds)))
   // Long routes look for refills as the dialog opens, so the toggle is ready. Once per open:
   // a failed or throttled search is never retried by itself
   const autoChecked = useRef(false)
   useEffect(() => {
-    if (autoChecked.current || !showFiles || !shouldAutoCheckRefills(stats.distance, refill.status, checkingRefills)) return
+    if (!isAuthenticated || autoChecked.current || !showFiles || !shouldAutoCheckRefills(stats.distance, refill.status, checkingRefills)) return
     autoChecked.current = true
     void checkRefills()
-  }, [showFiles, stats.distance, refill.status, checkingRefills, checkRefills])
+  }, [isAuthenticated, showFiles, stats.distance, refill.status, checkingRefills, checkRefills])
   const refillExtras = includeRefills ? refillPois : NO_POIS
   // Final 20 km sectors: off until the rider asks, deduped against the POIs and refills
   const [sectorsOn, setSectorsOn] = useState(false)
@@ -261,6 +271,7 @@ function ExportShareDialog({ target, onClose, onSave }: DialogProps) {
   // What the toggles below add next to the selected POIs, for the whole route or per day
   const baseExtras = [
     ...refillExtras,
+    ...(checked ? checkFitPois(elevationData, climbs, names, existing ?? [], [...(selectedPois ?? []), ...refillExtras]) : []),
     ...(sectorsOn && sectors.available ? sectors.pois : NO_POIS),
     ...(descentTopsOn ? descentPois : NO_POIS),
   ]
@@ -286,7 +297,16 @@ function ExportShareDialog({ target, onClose, onSave }: DialogProps) {
   const hasRaceRows = sectors.available || descentPois.length > 0 || !!roadFit
 
   const download = async (format: ExportFormat) => {
-    await exportRoute(format, extras())
+    if (format === 'fit' && checked) {
+      const key = raceKeyOfFile(checked.parsed?.name)
+      const raceLine = key && splitLineKey(key)
+      const fileStem = raceLine && checked.parsed?.data.courseName
+        ? raceFitStem(checked.parsed.data.courseName, stats.distance)
+        : checkFileStem(routeName, stats.distance)
+      const ok = await exportRoute(format, extras(), { fileStem })
+      if (ok && raceLine) countRace('race_fit', raceLine.slug)
+      else if (ok && !checked.sample) countCheck('check_fit')
+    } else await exportRoute(format, extras())
     onClose()
   }
 
@@ -309,7 +329,7 @@ function ExportShareDialog({ target, onClose, onSave }: DialogProps) {
 
   const summary = [
     name,
-    onMap && stats.distance > 0 ? `${(stats.distance / 1000).toFixed(1)} km` : null,
+    !showFiles && onMap && stats.distance > 0 ? `${(stats.distance / 1000).toFixed(1)} km` : null,
     onMap && days > 1 ? t('stages.dayCount', { count: days }) : null,
   ].filter(Boolean).join(', ')
 

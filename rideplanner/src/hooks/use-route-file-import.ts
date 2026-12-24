@@ -82,7 +82,7 @@ export function useRouteFileImport({ check = false, count = true }: { check?: bo
       setLoading(true, isGpx ? 'Parsing GPX file...' : 'Parsing FIT file...')
       try {
         const parsed = await parseRouteFile(file)
-        await openParsedRoute(parsed, { check, count, measuring: t('check.measuring') })
+        await openParsedRoute(parsed, { check, count, openCheck: false, measuring: t('check.measuring') })
         window.dispatchEvent(new Event(ROUTE_IMPORTED_EVENT))
         if (!check) addToast(t('upload.success'), 'success')
       } catch (err) {

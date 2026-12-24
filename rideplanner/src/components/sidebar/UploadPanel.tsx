@@ -2,11 +2,14 @@ import { useCallback, useState } from 'react'
 import { useRouteStore } from '../../store/route-store'
 import { useTeamPackImport } from '../../hooks/use-team-pack-import'
 import { useTeamMode } from '../../hooks/use-team-mode'
+import { useAuth } from '../../hooks/use-auth'
+import { accountsEnabled } from '../../lib/access'
 import { TeamPackRestore } from './TeamPackRestore'
-import { Upload, Plus, FileCode } from 'lucide-react'
+import { Upload, FolderOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export function UploadPanel() {
+  const { isAuthenticated, login } = useAuth()
   const [dragOver, setDragOver] = useState(false)
   const setActivePanel = useRouteStore((s) => s.setActivePanel)
   const { t } = useTranslation()
@@ -49,7 +52,7 @@ export function UploadPanel() {
         <TeamPackRestore />
 
         {/* Drop zone */}
-        <label
+        <label tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}
           className={`group flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-300 gap-4 text-center ${
             dragOver
               ? 'border-accent bg-accent/5 ring-4 ring-accent/5'
@@ -72,38 +75,12 @@ export function UploadPanel() {
           <input type="file" accept=".fit,.gpx" multiple className="hidden" onChange={handleChange} />
         </label>
 
-        <div className="relative">
-          <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-border" />
-          </div>
-          <div className="relative flex justify-center">
-            <span className="bg-bg-card px-3 text-label font-medium text-text-muted">
-              {t('upload.alternatively')}
-            </span>
-          </div>
-        </div>
-
-        <button
-          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-accent text-accent-foreground rounded-xl text-[13px] font-bold shadow-lg shadow-accent/20 hover:bg-accent-hover hover:-translate-y-0.5 transition-all active:translate-y-0"
-          onClick={() => setActivePanel('plan')}
-        >
-          <Plus size={16} />
-          {t('upload.createRoute')}
-        </button>
-
-        <div className="p-4 rounded-xl bg-bg-main border border-border">
-          <div className="flex items-start gap-3">
-            <FileCode size={16} className="text-accent mt-0.5 shrink-0" />
-            <div>
-              <p className="text-label font-medium text-text-muted mb-1">
-                {t('upload.proTip')}
-              </p>
-              <p className="text-[11.5px] text-text-muted leading-relaxed">
-                {t('upload.proTipText')}
-              </p>
-            </div>
-          </div>
-        </div>
+        {(isAuthenticated || accountsEnabled) && (
+          <button className="min-h-11 flex items-center justify-center gap-2 text-sm text-accent" onClick={() => isAuthenticated ? setActivePanel('routes') : login()}>
+            <FolderOpen size={16} /> {isAuthenticated ? t('workspace.routes') : t('workspace.loginRoutes')}
+          </button>
+        )}
+        {!isAuthenticated && <p className="text-sm text-text-muted">{t(accountsEnabled ? 'start.loggedOutNote' : 'start.deviceNote')}</p>}
       </div>
     </div>
   )
