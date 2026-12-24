@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { raceGroupShot, raceTrackingPose } from './tv-shots'
+import { raceCameraRider, trackingYaw, raceGroupShot, raceTrackingPose } from './tv-shots'
 import type { RaceGroupPosition, RaceRacerPosition } from './ghost-riders'
 
 const group = (gapToPlayerS: number, isPlayer = false): RaceGroupPosition => ({ id: 7, label: 'break', gapToLeadS: 0, gapToPlayerS, isPlayer })
@@ -106,4 +106,23 @@ it('settles above the shoulder by 40 metres without restarting the move on a cut
     expect(current.pos.y).toBeGreaterThan(shot(m + 1).pos.y)
     expect(current.fov).toBe(close.fov)
   }
+})
+
+describe('race camera continuity', () => {
+  it('holds a rider across overtakes and reacquires on a split or departure', () => {
+    const riders = [racer(1, 100, group(-1)), racer(2, 102, group(-1))]
+    expect(raceCameraRider(riders, 7, 100, 8, 2)?.id).toBe(2)
+    expect(raceCameraRider(riders, 7, 100, 2, 2)?.id).toBe(1)
+    riders[1].raceGroup = { ...group(-1), id: 8 }
+    expect(raceCameraRider(riders, 7, 100, 8, 2)?.id).toBe(1)
+    expect(raceCameraRider(riders, 9, 100, 8, 2)).toBeUndefined()
+  })
+
+  it('resets on a cut and takes the short turn at any frame rate', () => {
+    const start = trackingYaw(undefined, 3.1, 0, true)
+    const end = trackingYaw(start, -3.1, 1 / 30, true)
+    expect(end).toBeGreaterThan(3.1)
+    expect(end).toBeLessThan(3.19)
+    expect(trackingYaw(trackingYaw(start, -3.1, 1 / 60, true), -3.1, 1 / 60, true)).toBeCloseTo(end, 10)
+  })
 })
