@@ -1883,7 +1883,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     ttNow = propsNow?.tt ?? null
     ttScene.update(ttNow, dt, camera.position)
     // Race mode: the leader's jersey we wear (none outside a race)
-    rider.setJersey(propsNow?.userJersey ?? null)
+    rider.setJersey(propsNow?.userJersey ?? null, propsNow?.userKit)
     renderer.info.reset()
     const measuring = governor.auto && readyOnce && !state.paused
     const drawMs = measuring ? timer?.begin() : undefined

@@ -1,3 +1,4 @@
+import { TeamLabel } from '../components/race-mode/PlayerTeam'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, Bike } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -92,6 +93,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
       </a>
       <header className="mt-1">
         <h1 className={TAB_TITLE}>{race.name}</h1>
+        {race.state.config.playerTeam && <TeamLabel team={race.state.config.playerTeam} />}
         <p className="mt-1.5 flex items-center gap-2"><DifficultyChip difficulty={raceDifficulty(race)} testId="race-page-difficulty" /></p>
         <div className={`${CARD} mt-3 px-4 py-3`} data-testid="race-page-status">
           <div className="flex items-end gap-6">

@@ -1,3 +1,4 @@
+import { readPlayerTeam } from '../../lib/race/player-team'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { approachingRaceLine } from '../../lib/world3d/tv-director'
@@ -343,6 +344,7 @@ export function useRace(
       tier: s.difficulty,
       mix: s.mix,
       teammates: s.teammates,
+      playerTeam: readPlayerTeam(),
       adaptive,
       learned: adaptive && seedPower.learned,
       user: { ftpW: seedFtpW, weightKg: u.kg, cda: u.cda, name: t('raceMode.you') },

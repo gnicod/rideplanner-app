@@ -1,3 +1,4 @@
+import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
 import { FIELD } from '../components/ui/styles'
 import { readGuestFtpW, writeGuestFtpW } from '../lib/race/adaptive-ftp'
 import { DeviceHistory } from './DeviceHistory'
@@ -83,6 +84,7 @@ export default function RideGarage({ page }: { page: Section }) {
             </span>
             <ChevronRight className="ml-auto shrink-0" />
           </button>
+          <PlayerTeamEditor key={owner} />
           {locker && <Suspense fallback={<progress className="w-full" aria-label={copy.title} />}>
             <RiderLocker language={i18n.language} owner={owner} onClose={() => setLocker(false)} />
           </Suspense>}

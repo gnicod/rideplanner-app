@@ -1,3 +1,4 @@
+import { PlayerTeamEditor } from './PlayerTeam'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { FIELD_SIZES, MIXES, TEAMMATES, type RaceMode } from './use-race'
@@ -143,6 +144,7 @@ export function RaceSetup({ race }: { race: RaceMode }) {
           <DifficultyChoice value={s.difficulty} onPick={(difficulty) => race.setSetup({ difficulty })} testId="race-difficulty" />
           <Choice label={t('raceMode.field')} value={s.mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={(mix) => race.setSetup({ mix })} testId="race-mix" />
           {s.format === 'road' && <Choice label={t('raceMode.teammates')} value={s.teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={(teammates) => race.setSetup({ teammates })} testId="race-teammates" />}
+          <PlayerTeamEditor />
           <RaceFtpField
             value={race.ftpText}
             onChange={(ftpOverride) => race.setSetup({ ftpOverride })}
