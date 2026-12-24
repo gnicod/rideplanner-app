@@ -110,7 +110,7 @@
     .phone { position: absolute; width: 25%; right: 0; bottom: 0; border: clamp(3px,.35vw,6px) solid #11181b; border-radius: 14% / 7%; box-shadow: 0 8px 24px #062b3540 }
     .peloton { background: var(--ink); color: white }
     .peloton .feature { grid-template-columns: 3fr 2fr }
-    .peloton img { grid-column: 1; grid-row: 1; width: 100%; border-radius: 16px }
+    .peloton video { grid-column: 1; grid-row: 1 }
     .peloton p { color: #d5e5e6 }
     .peloton .label { color: #ff91bf }
     .peloton .button { background: var(--paper); color: var(--ink) }
@@ -136,7 +136,7 @@
       @media(max-width:440px) { nav a[href="#coach"] { display: none } }
       .feature, .peloton .feature { grid-template-columns: 1fr; gap: 30px; padding-block: 46px }
       .feature .button { max-width: none; padding: 13px 20px; font-size: 16px }
-      .peloton img { grid-row: auto }
+      .peloton video { grid-row: auto }
       .feature p { margin: 14px 0 }
       .feature .label { margin-bottom: 8px; font-size: 17px }
       .hero { display: block; min-height: 0; background: linear-gradient(#032832 0%,transparent 30%) bottom / 100% 88vw no-repeat, url(/landing/alpine.webp) 83% bottom / auto 88vw no-repeat #032832 }
@@ -264,10 +264,13 @@
           <span class="label">Race</span>
           <h2 id="race-title">A start line whenever you’re ready.</h2>
           <p>Choose your field and difficulty, then line up against AI riders on a virtual course or a saved route. Sit in the draft, chase a breakaway or save your legs for the sprint.</p>
-          <p>Go for a one-day win or defend a jersey across a stage race.</p>
+          <p>Switch to TV mode for a view from the moto, drone or helicopter. Go for a one-day win or defend a jersey across a stage race.</p>
           <a class="button" href="https://ride.rideplanner.app/ride/#/races">Explore racing ↗</a>
         </div>
-        <img loading="lazy" src="/landing/race.webp" width="1280" height="760" alt="Racing in a 20-rider peloton on the Costa Brava, with position and drafting effort shown">
+        <video controls playsinline preload="none" width="1280" poster="/ride/media/fjord-race.webp" aria-label="Race the Norwegian fjords in TV mode, 24-second gameplay trailer" src="/ride/media/fjord-race.mp4">
+          <track kind="captions" src="/ride/media/fjord-race.en.vtt" srclang="en" label="English">
+          <a href="/ride/media/fjord-race.mp4">Watch the Norway race trailer</a>
+        </video>
       </div>
     </section>
     <section class="feature wrap" id="companion" aria-labelledby="companion-title">
