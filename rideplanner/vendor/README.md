@@ -1,8 +1,8 @@
 # Terrae engine for RidePlanner
 
-Both the browser and the API use the same [standalone release](https://github.com/gnicod/terrae/releases/tag/v0.4.0). Their npm lockfiles pin the public archive and its integrity hash. Terrae owns the PMTiles reader, regional format, elevation adapters and World v2 rendering. RidePlanner supplies the catalog URL, download storage, API fallback, PMTiles generation and cycling features.
+Both the browser and the API use the same [standalone release](https://github.com/gnicod/terrae/releases/tag/v0.4.1). Their npm lockfiles pin the public archive and its integrity hash. Terrae owns the PMTiles reader, regional format, elevation adapters and World v2 rendering. RidePlanner supplies the catalog URL, download storage, API fallback, PMTiles generation and cycling features.
 
-[terrae-source.tar.gz](terrae-source.tar.gz) contains the unmodified upstream source, license, tests and build scripts from commit `00677504ebb7e0e476c393b1eee4e519c00e112c`. The two installs use the upstream package directly. No local patches are applied.
+[terrae-source.tar.gz](terrae-source.tar.gz) contains the unmodified upstream source, license, tests and build scripts from commit `e2b2964cc18d5a8383932c279b4dec494380aff8`. The two installs use the upstream package directly. No local patches are applied.
 
 Run `bash vendor/verify.sh` from the app directory with Node 24, npm and curl. This verifies the release archive against both installs, then rebuilds and tests the source in a temporary directory and compares unpacked package contents.
 
