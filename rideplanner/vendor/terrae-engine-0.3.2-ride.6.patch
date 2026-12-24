@@ -1,0 +1,409 @@
+diff --git a/package.json b/package.json
+index 60c010d..f7654d4 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@terrae/engine",
+-  "version": "0.3.2-ride.5",
++  "version": "0.3.2-ride.6",
+   "private": true,
+   "license": "AGPL-3.0-only",
+   "type": "module",
+diff --git a/src/v2-scene/cell-builder.ts b/src/v2-scene/cell-builder.ts
+index bb21078..f069433 100644
+--- a/src/v2-scene/cell-builder.ts
++++ b/src/v2-scene/cell-builder.ts
+@@ -338,6 +338,7 @@ export function roadPaintSamples(geometry: DetailGeometry, parcels: boolean) {
+ 
+ /** J12: the session's extras feeds, and whether the detail tier is lean (shorter reaches, fewer rails and posts) */
+ export interface CellExtrasWiring {
++  detailWalls?: boolean
+   data: ExtrasData
+   lean?: boolean
+ }
+@@ -1176,7 +1177,7 @@ export function createCellBuilder(store: CellDataStore, worker: WorldV2Client, o
+     if (ring === 0 && opts.extras && extrasMats && sampler) {
+       const xacc = { ms: 0, max: 0, maxAt: '', by: {} as Record<string, number> }
+       const ex = yield* timed(
+-        buildCellExtras({ data, cell, ctx, lines, net, field, sampler, water: cw ? registry : null, reuse, feed: opts.extras.data, routeDist: opts.budget?.routeDist, route: opts.budget?.route, houseMat: shared.house, mats: extrasMats, lean: opts.extras.lean ?? false, allow: bplan ? bplan.mix.extras : DEFAULT_ALLOW, near: bplan ? splitNear(bplan.near.extras, nearExtras) : undefined, runs, look: ground?.look, lineTail: { ok: () => !!group.userData.buildingsMesh, sphere: () => { const bm = group.userData.buildingsMesh as THREE.Mesh | undefined; if (!bm) return null; if (!bm.geometry.boundingSphere) bm.geometry.computeBoundingSphere(); return bm.geometry.boundingSphere }, attach: (p, c, keep) => { const bm = group.userData.buildingsMesh as THREE.Mesh | undefined; if (!bm) return false; const lod = appendToBuildings(bm, p, c); if (lod) group.userData.bldLod = lod; if (keep) bm.geometry.boundingSphere = keep; return true } }, landLines: { capTris: lineBudget, density: geometry.terrainDensity } }),
++        buildCellExtras({ detailWalls: opts.extras.detailWalls, data, cell, ctx, lines, net, field, sampler, water: cw ? registry : null, reuse, feed: opts.extras.data, routeDist: opts.budget?.routeDist, route: opts.budget?.route, houseMat: shared.house, mats: extrasMats, lean: opts.extras.lean ?? false, allow: bplan ? bplan.mix.extras : DEFAULT_ALLOW, near: bplan ? splitNear(bplan.near.extras, nearExtras) : undefined, runs, look: ground?.look, lineTail: { ok: () => !!group.userData.buildingsMesh, sphere: () => { const bm = group.userData.buildingsMesh as THREE.Mesh | undefined; if (!bm) return null; if (!bm.geometry.boundingSphere) bm.geometry.computeBoundingSphere(); return bm.geometry.boundingSphere }, attach: (p, c, keep) => { const bm = group.userData.buildingsMesh as THREE.Mesh | undefined; if (!bm) return false; const lod = appendToBuildings(bm, p, c); if (lod) group.userData.bldLod = lod; if (keep) bm.geometry.boundingSphere = keep; return true } }, landLines: { capTris: lineBudget, density: geometry.terrainDensity } }),
+         xacc,
+       )
+       group.add(ex.group)
+@@ -1193,6 +1194,7 @@ export function createCellBuilder(store: CellDataStore, worker: WorldV2Client, o
+       group.userData.extras = Object.assign(info, { maxPieceMs: +xacc.max.toFixed(1), maxPieceAt: xacc.maxAt }) satisfies CellExtrasInfo & { maxPieceMs: number; maxPieceAt: string }
+       group.userData.lines = info.lines
+       group.userData.smudges = info.smudges
++      if (ex.group.userData.wallBays) group.userData.wallBays = ex.group.userData.wallBays
+       if (ex.group.userData.lamps) group.userData.lamps = ex.group.userData.lamps
+       group.userData.railPieces = ex.pieces
+       group.userData.railSignals = ex.signals
+diff --git a/src/v2-scene/cell-extras.ts b/src/v2-scene/cell-extras.ts
+index 7330bf2..e3eccce 100644
+--- a/src/v2-scene/cell-extras.ts
++++ b/src/v2-scene/cell-extras.ts
+@@ -51,7 +51,7 @@ import { SMUDGE_FROM_DENSITY, type SmudgeGround } from '../v2/smudges'
+ import { BENCH_CODE, WC_BARE_CODE, WC_SHRUB_CODE } from '../shared-scene/world-chunk'
+ import { LAMP_CLASSES, LAMP_MASS_N, LAMP_MASS_R_M, packLamps, planStreetLamps, type LampSite } from '../v2/street-lamps'
+ import { nightOff } from './night-flag'
+-import { bendOutside, bollards, fieldEdges, kerbs, retainingWalls, slopeWalls, wallStone } from './road-walls'
++import { bendOutside, bollards, fieldEdges, kerbs, retainingWalls, slopeWalls, wallStone, type WallBay } from './road-walls'
+ 
+ type Bounds = BuildCtx['bounds']
+ 
+@@ -340,6 +340,7 @@ function snowPole(kit: PostKit): THREE.BufferGeometry {
+ export const cellPostGeometry = (kit: PostKit): THREE.BufferGeometry => (kit.startsWith('snowpole') ? snowPole(kit) : postGeometry(kit))
+ 
+ export interface ExtrasArgs {
++  detailWalls?: boolean
+   data: CellData
+   cell: CellId
+   ctx: BuildCtx
+@@ -623,7 +624,8 @@ export function* buildCellExtras(a: ExtrasArgs): Steps<CellExtras> {
+   stepLabel.now = 'barriers'
+   let barrierMetres = 0
+   // J13b: walls and kerbs (road-walls.ts) go into the same mesh; the stone follows the country of the run's start
+-  const wallAcc = { masonry: [] as number[], p: [] as number[], c: [] as number[] }
++  const bays: WallBay[] | undefined = a.detailWalls ? [] : undefined
++  const wallAcc = { bays, masonry: [] as number[], p: [] as number[], c: [] as number[] }
+   const stoneOf = new Map<number, ReturnType<typeof wallStone>>()
+   const ownsAt = (track: Track, s: number) => {
+     const c = trackAt(track, s)
+@@ -765,6 +767,7 @@ export function* buildCellExtras(a: ExtrasArgs): Steps<CellExtras> {
+     }
+   }
+   for (const g of postGeo.values()) g.dispose()
++  if (bays?.length) group.userData.wallBays = bays
+   const wallStart = edge.verts
+   edge.add(wallAcc.p, wallAcc.c)
+   // S5: the street lamps of the night, by rule along the rider's road in a village mass; the world draws them (street-lamp-layer.ts), only at night
+@@ -795,6 +798,8 @@ export function* buildCellExtras(a: ExtrasArgs): Steps<CellExtras> {
+         frame[j] = Math.round(marks[i + 1] * 32)
+         frame[j + 1] = Math.round(marks[i + 2] * 32)
+         frame[j + 2] = marks[i + 3] * 32
++        // Negative w is reserved for the backing of a detailed stone wall.
++        if (a.detailWalls) frame[j + 3] = -1
+       }
+       edgeGeo.setAttribute('aWin', new THREE.BufferAttribute(frame, 4))
+     }
+diff --git a/src/v2-scene/create-world-v2.ts b/src/v2-scene/create-world-v2.ts
+index dd2b1e8..1b96c8b 100644
+--- a/src/v2-scene/create-world-v2.ts
++++ b/src/v2-scene/create-world-v2.ts
+@@ -71,6 +71,7 @@ import { FX, LIFE_UNIFORMS, LIGHT, setFxStyle, type Light } from '../shared-scen
+ import { COMBINE_FRAG, PostPipeline, QualityGovernor, type PostQuality } from '../shared-scene/post'
+ import { DEFAULT_WORLD_THEME, type WorldTheme } from '../shared/world-theme'
+ import { facetShareOf, styleModeOf, tuneThemeLight } from '../shared-scene/world-theme-shader'
++import { createWallDetail, type WallModel } from './wall-detail'
+ import { createMeadow } from '../shared-scene/meadow'
+ import { ShaderWarm } from './shader-warm'
+ import { freezeCell, freezeRoot } from './static-matrix'
+@@ -269,6 +270,8 @@ const ROAD_BELOW_MAX = 0.05
+ 
+ /** v2's options over the shared WorldOptions (E8b): what the engine does with the route and who moves */
+ export interface WorldV2Options extends WorldOptions {
++  /** Optional four-metre masonry models for the nearest road and field walls. */
++  wallModel?: WallModel
+   /** Optional independent camera and vehicle supplied by the host. */
+   controller?: ControllerFactory
+   /** Set false when points only establish the local coordinates for a controller. */
+@@ -343,6 +346,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+   renderer.setClearColor(CLEAR_COLOUR, 1)
+   const scene = new THREE.Scene()
+   const meadow = createMeadow(scene)
++  const walls = opts.wallModel && createWallDetail(scene, opts.wallModel)
+   const camera = new THREE.PerspectiveCamera(60, 1, 0.5, CAMERA_FAR_M)
+   camera.position.set(0, EYE_M, 0)
+   scene.fog = new THREE.Fog(CLEAR_COLOUR, det.fogNearM, det.fogFarM)
+@@ -613,7 +617,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+     }
+     return routeCellsR0
+   }
+-  const builder = createCellBuilder(store, worker, { conform: !debug.conformOff, refine: !debug.refineOff, extras: extrasOn ? { data: extrasData, lean: !richBase(opts.detail ?? { tier: 'low' }) } : undefined, budget: budgetOn ? { ledger, routeDist: (x, z, r) => routeDistR(x, z, r), route: () => routeFrame(), routeGaps: (b) => routeGapLines(b) } : undefined, route: () => routeLife(), ground: { look, data: ground }, buildingsEnv: look.env, sunDir: sun.position.clone().normalize(), water: !debug.waterOff, buildings: !debug.buildingsOff, trees: !debug.treesOff, geometry: opts.detail ? GEOMETRY[opts.detail.tier] : GEOMETRY.low,
++  const builder = createCellBuilder(store, worker, { conform: !debug.conformOff, refine: !debug.refineOff, extras: extrasOn ? { data: extrasData, detailWalls: !!walls, lean: !richBase(opts.detail ?? { tier: 'low' }) } : undefined, budget: budgetOn ? { ledger, routeDist: (x, z, r) => routeDistR(x, z, r), route: () => routeFrame(), routeGaps: (b) => routeGapLines(b) } : undefined, route: () => routeLife(), ground: { look, data: ground }, buildingsEnv: look.env, sunDir: sun.position.clone().normalize(), water: !debug.waterOff, buildings: !debug.buildingsOff, trees: !debug.treesOff, geometry: opts.detail ? GEOMETRY[opts.detail.tier] : GEOMETRY.low,
+     // GP3: the R1 cell an R0 build replaces (its terrain is the surface the geomorph starts from)
+     outgoing: debug.geomorph ? (c) => { const g = liveGroups.get(cellKey(c)); return g && g.ring === 1 ? g.group : null } : undefined })
+   const live = new Map<string, CellData>()
+@@ -742,6 +746,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+       group.userData.treeLod?.(camera.position.x, camera.position.z)
+       liveGroups.set(key, { cell, ring, group })
+       meadow.set(key, group.userData.meadow)
++      walls?.set(key, group.userData.wallBays)
+       // A rebuild without data keeps the DEM the cell had (as `live` keeps its data)
+       groundQ.cells.set(cell, groundCellOf(group, ring, d?.dem ?? groundQ.cells.get(cell)?.dem ?? null))
+       if (opening && opening.phase !== 'done') {
+@@ -793,6 +798,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+       const key = cellKey(cell)
+       liveGroups.delete(key)
+       meadow.set(key)
++      walls?.set(key)
+       groundQ.cells.delete(cell)
+       heals.delete(key)
+       ledger.delete(key)
+@@ -1510,6 +1516,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+         sky.update(dt, riderPos, camera, pose.s, ot.track, hud.tunnel, hud.scape)
+         const weather = sky.weather?.sky
+         const fair = (!weather || weather === 'clear' || weather === 'partly') && (lightNow?.el ?? 0) > 8 && NIGHT_UNIFORMS.night.value < .1
++        walls?.update(hud.x, hud.z, richBase(det))
+         meadow.update(hud.x, hud.z, reducedMotion ? 0 : dt, look.season, fair, !hud.tunnel && (!opening || opening.phase === 'done'))
+         ROAD_UNIFORMS.sunDirView.value.copy(sky.sunDir).transformDirection(camera.matrixWorldInverse)
+       },
+@@ -2241,6 +2248,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+       FX.facet.value = 1
+       setFxStyle(0)
+       PAPER_FACETS.pfFacet.value = 1
++      walls?.dispose()
+       meadow.dispose()
+       engine.dispose()
+       controller?.dispose()
+diff --git a/src/v2-scene/far-windows.ts b/src/v2-scene/far-windows.ts
+index cc3da3f..291c53f 100644
+--- a/src/v2-scene/far-windows.ts
++++ b/src/v2-scene/far-windows.ts
+@@ -15,6 +15,7 @@
+ import * as THREE from 'three'
+ import { facadeDecl, FACADE_FRAG_GLSL, FACADE_VERT_GLSL } from './facade'
+ import { nightOff } from './night-flag'
++import { WALL_LIGHT } from './wall-detail'
+ import { engineDebug } from '../engine/debug'
+ 
+ /** ?w3dfarwin=off with the dev hooks on: the plain box stays blank beyond the twins' band */
+@@ -150,8 +151,10 @@ export function farWindows<M extends THREE.MeshLambertMaterial>(m: M, facade = f
+       prev.call(m, sh, r)
+       sh.vertexShader = 'attribute vec4 aWin;\nvarying vec4 vWin;\nflat varying vec4 vFac;\nflat varying vec4 vFax;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${FACADE_VERT_GLSL}`)
+       sh.fragmentShader = `varying vec4 vWin;\nflat varying vec4 vFac;\nflat varying vec4 vFax;\n${facadeDecl()}\n` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n${sp(FACADE_FRAG_GLSL)}`)
++      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `if (vWin.w < -.5) ${WALL_LIGHT}
++#include <opaque_fragment>`)
+     }
+-    m.customProgramCacheKey = () => prevKey + '|farwin|facade|stone' + (night ? '|n' : '')
++    m.customProgramCacheKey = () => prevKey + '|farwin|facade|stone2' + (night ? '|n' : '')
+     return m
+   }
+   m.onBeforeCompile = (sh, r) => {
+diff --git a/src/v2-scene/road-walls.ts b/src/v2-scene/road-walls.ts
+index 983573b..548c4f9 100644
+--- a/src/v2-scene/road-walls.ts
++++ b/src/v2-scene/road-walls.ts
+@@ -34,7 +34,17 @@ export const KERB_URBAN_M = 6
+ /** Kerb top height jitter, +- metres */
+ export const KERB_JITTER_M = 0.015
+ 
++/** Centre of the coping, its full run and rise, and the exposed panel depth. */
++export interface WallBay {
++  x: number; y: number; z: number
++  dx: number; dy: number; dz: number
++  height: number
++  field: boolean
++  stone: Rgb
++}
++
+ export interface EdgeAcc {
++  bays?: WallBay[]
+   /** Sparse wall vertices: index, distance along the wall, depth below cap, surface tag. */
+   masonry?: number[]
+   p: number[]
+@@ -45,7 +55,7 @@ type V = [number, number, number]
+ type Rgb = readonly [number, number, number]
+ 
+ /** A quad a b c d (in order round its edge) wound so its normal points along (nx, ny, nz) */
+-function quad(acc: EdgeAcc, a: V, b: V, c: V, d: V, nx: number, ny: number, nz: number, col: Rgb, endM?: number): void {
++function quad(acc: EdgeAcc, a: V, b: V, c: V, d: V, nx: number, ny: number, nz: number, col: Rgb, endM?: number | 'bank'): void {
+   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2]
+   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
+   const cx = uy * vz - uz * vy
+@@ -53,7 +63,10 @@ function quad(acc: EdgeAcc, a: V, b: V, c: V, d: V, nx: number, ny: number, nz:
+   const cz = ux * vy - uy * vx
+   const order = cx * nx + cy * ny + cz * nz >= 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c]
+   for (const v of order) {
+-    if (endM !== undefined && acc.masonry) {
++    if (endM === 'bank') {
++      // The bank has no window grid. Reserve a frame for the stone tint.
++      if (acc.bays) acc.masonry?.push(acc.p.length / 3, 0, 0, 0)
++    } else if (endM !== undefined && acc.masonry) {
+       // a,d start the panel and b,c end it. Carry local metres through
+       // the winding flip so the courses join on both sides of a bend.
+       const along = (endM - STEP) % 256 + (v === a || v === d ? 0 : STEP)
+@@ -106,6 +119,31 @@ function cutsRoad(rc: RoadClearance | undefined, a: V, b: V, outerA: V, outerB:
+     (u1 - u0) / 2, (v1 - v0) / 2, y0, y1, 0, true) !== null
+ }
+ 
++/** Detail only on a panel that already passed the wall tests. Check the
++ * actual oriented footprint again for projecting stones and end caps. */
++function bay(acc: EdgeAcc, rc: RoadClearance | undefined, a: V, b: V, backA: V, backB: V,
++  footA: V, footB: V, stone: Rgb, field = false): void {
++  if (!acc.bays) return
++  const dx = (b[0] + backB[0] - a[0] - backA[0]) / 2
++  const dz = (b[2] + backB[2] - a[2] - backA[2]) / 2
++  const len = Math.hypot(dx, dz)
++  if (len < 1) return
++  // The streamed track can have irregular station spacing. Fit whole bays
++  // to the measured span so a long panel never stretches a single stone.
++  const n = Math.max(1, Math.round(len / STEP))
++  const dy = b[1] - a[1]
++  const height = Math.max(a[1] - footA[1], b[1] - footB[1])
++  for (let i = 0; i < n; i++) {
++    const t = (i + .5) / n
++    const x = (a[0] + backA[0]) / 2 + dx * t
++    const z = (a[2] + backA[2]) / 2 + dz * t
++    const y = a[1] + dy * t, rise = Math.abs(dy) * .52 / n
++    if (rc?.hitRect(x, z, dx / len, dz / len, len * .52 / n, .48,
++      y - rise - height * 1.5, y + rise + .15, 0, true)) continue
++    acc.bays.push({ x, y, z, dx: dx / n, dy: dy / n, dz: dz / n, height, field, stone })
++  }
++}
++
+ export interface WallInput extends PanelClearance {
+   track: Track
+   s0: number
+@@ -175,10 +213,11 @@ export function retainingWalls(acc: EdgeAcc, w: WallInput): WallResult {
+             [a[0], a[1] + (b[1] - a[1]) * k, a[2]]
+           const left = course(prev.foot, prev.top, .31), right = course(foot, top, .31)
+           const seamL = course(prev.foot, prev.top, .329), seamR = course(foot, top, .329)
+-          quad(acc, prev.foot, foot, right, left, -ox, 0, -oz, [col[0] * .64, col[1] * .73, col[2] * .68])
+-          quad(acc, left, right, seamR, seamL, -ox, 0, -oz, [col[0] * .51, col[1] * .52, col[2] * .54])
+-          quad(acc, seamL, seamR, top, prev.top, -ox, 0, -oz, col)
+-          quad(acc, prev.top, top, back, prev.back, 0, 1, 0, shade(col, 7))
++          quad(acc, prev.foot, foot, right, left, -ox, 0, -oz, [col[0] * .64, col[1] * .73, col[2] * .68], 'bank')
++          quad(acc, left, right, seamR, seamL, -ox, 0, -oz, [col[0] * .51, col[1] * .52, col[2] * .54], 'bank')
++          quad(acc, seamL, seamR, top, prev.top, -ox, 0, -oz, col, 'bank')
++          quad(acc, prev.top, top, back, prev.back, 0, 1, 0, shade(col, 7), 'bank')
++          bay(acc, w.clearance, prev.top, top, prev.back, back, prev.foot, foot, col)
+           res.cutM += STEP
+         } else {
+           // The face looks out over the drop
+@@ -365,9 +404,10 @@ export function slopeWalls(acc: EdgeAcc, w: WallInput & { house: (x: number, z:
+       if (prev && !cutsRoad(w.clearance, prev.top, top, prev.back, back,
+         Math.min(prev.foot[1], footV[1]), Math.max(prev.top[1], top[1]))) {
+         const col = shade(w.stone, Math.round(s / STEP))
+-        quad(acc, prev.foot, footV, top, prev.top, -ox, 0, -oz, col)
+-        quad(acc, prev.top, top, back, prev.back, 0, 1, 0, shade(col, 7))
++        quad(acc, prev.foot, footV, top, prev.top, -ox, 0, -oz, col, 'bank')
++        quad(acc, prev.top, top, back, prev.back, 0, 1, 0, shade(col, 7), 'bank')
+         res.metres += STEP
++        bay(acc, w.clearance, prev.top, top, prev.back, back, prev.foot, footV, col)
+         res.taken.add(stationKey(s, side))
+         res.taken.add(stationKey(s - STEP, side))
+       }
+@@ -408,7 +448,7 @@ export function fieldEdges(acc: EdgeAcc, f: FieldEdgeInput): { tris: number; wal
+     let open = false
+     const cap = (v: End, sign: number) => {
+       const dx = v.b[0] - v.a[0], dz = v.b[2] - v.a[2]
+-      quad(acc, v.a, v.b, v.tb, v.ta, sign * side * dz, 0, -sign * side * dx, f.stone)
++      quad(acc, v.a, v.b, v.tb, v.ta, sign * side * dz, 0, -sign * side * dx, f.stone, 'bank')
+     }
+     for (let s = Math.ceil(f.s0 / STEP) * STEP; s < f.s1; s += STEP) {
+       const c = trackAt(f.track, s)
+@@ -445,6 +485,7 @@ export function fieldEdges(acc: EdgeAcc, f: FieldEdgeInput): { tris: number; wal
+           quad(acc, prev.a, a, ta, prev.ta, -ox, 0, -oz, col, s)
+           quad(acc, prev.ta, ta, tb, prev.tb, 0, 1, 0, shade(col, 5), s)
+           quad(acc, prev.b, b, tb, prev.tb, ox, 0, oz, col, s)
++          bay(acc, f.clearance, prev.ta, ta, prev.tb, tb, prev.a, a, col, true)
+           wallM += STEP
+         } else {
+           // Two rails (both faces) and the post at this station (its face to the road)
+diff --git a/src/v2-scene/wall-detail.ts b/src/v2-scene/wall-detail.ts
+new file mode 100644
+index 0000000..0c1df2d
+--- /dev/null
++++ b/src/v2-scene/wall-detail.ts
+@@ -0,0 +1,99 @@
++import * as THREE from 'three'
++import type { WallBay } from './road-walls'
++
++/** One owned vertex-coloured geometry per kind. Local metres, x = -2..2,
++ * crest at y = 1, centred on z = 0. The terrain hides the buried toe. */
++export type WallModel = (kind: 'bank' | 'field') => THREE.BufferGeometry
++
++const LIMIT = 32
++const LEAN_LIMIT = 24
++
++/** Match both wall meshes in sky-lit shadow without adding light at night. */
++export const WALL_LIGHT = `
++{
++  float wallLight = dot(outgoingLight, vec3(.2126, .7152, .0722));
++  float wallInk = max(.01, dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));
++  float wallShade = 1. - smoothstep(.30, .95, wallLight / wallInk);
++  outgoingLight = mix(outgoingLight, diffuseColor.rgb * (wallLight / wallInk) * 1.48, .82 * wallShade);
++}`
++
++/** A bounded near layer over the continuous, clearance-checked wall. Shear
++ * the courses up the grade while keeping the end joints upright. */
++export function createWallDetail(scene: THREE.Scene, model: WallModel) {
++  const cells = new Map<string, WallBay[]>()
++  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
++  material.onBeforeCompile = shader => {
++    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', WALL_LIGHT + '\n#include <opaque_fragment>')
++  }
++  material.customProgramCacheKey = () => 'wall-stone'
++  const layers = (['bank', 'field'] as const).map(kind => {
++    const mesh = new THREE.InstancedMesh(model(kind), material, LIMIT)
++    mesh.userData.kind = 'road furniture'
++    mesh.userData.lookGround = true
++    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
++    mesh.count = 0
++    mesh.visible = false
++    scene.add(mesh)
++    return mesh
++  })
++  const matrix = new THREE.Matrix4()
++  const tint = new THREE.Color()
++  const nearby: WallBay[] = []
++  let lastX = Infinity, lastZ = Infinity, lastRich = false
++  return {
++    set(key: string, bays?: WallBay[]) {
++      if (bays?.length) cells.set(key, bays)
++      else if (!cells.delete(key)) return
++      lastX = Infinity
++    },
++    update(x: number, z: number, rich: boolean) {
++      if (rich === lastRich && (x - lastX) ** 2 + (z - lastZ) ** 2 < 1) return
++      lastX = x
++      lastZ = z
++      lastRich = rich
++      const range = rich ? 58 : 46
++      const d2 = (b: WallBay) => (b.x - x) ** 2 + (b.z - z) ** 2
++      nearby.length = 0
++      for (const bays of cells.values()) for (const b of bays) if (d2(b) < range * range) nearby.push(b)
++      const limit = rich ? LIMIT : LEAN_LIMIT
++      if (nearby.length > limit) nearby.sort((a, b) => d2(a) - d2(b))
++      // When both sides of a bend are crowded, retract the last few
++      // stones at the actual budget boundary instead of popping them out.
++      const reach = nearby.length > limit ? Math.sqrt(d2(nearby[limit])) : range
++      for (const mesh of layers) mesh.count = 0
++      for (let i = 0; i < Math.min(limit, nearby.length); i++) {
++        const b = nearby[i]
++        const mesh = layers[b.field ? 1 : 0]
++        // Retract the relief into the underlying panel before dropping it.
++        const k = THREE.MathUtils.smoothstep(reach - Math.sqrt(d2(b)), 0, Math.min(12, reach * .4))
++        const width = (.42 + .54 * k) / Math.hypot(b.dx, b.dz)
++        const h = Math.min(1.65, b.height * .89)
++        matrix.set(
++          b.dx / 4, 0, -b.dz * width, b.x,
++          b.dy / 4, h, 0, b.y - h - .18 * (1 - k),
++          b.dz / 4, 0, b.dx * width, b.z,
++          0, 0, 0, 1,
++        )
++        mesh.setMatrixAt(mesh.count, matrix)
++        mesh.setColorAt(mesh.count, tint.setRGB(...b.stone))
++        mesh.count++
++      }
++      for (const mesh of layers) {
++        mesh.visible = mesh.count > 0
++        if (!mesh.visible) continue
++        mesh.instanceMatrix.needsUpdate = true
++        mesh.instanceColor!.needsUpdate = true
++        mesh.computeBoundingSphere()
++      }
++    },
++    dispose() {
++      cells.clear()
++      for (const mesh of layers) {
++        mesh.removeFromParent()
++        mesh.geometry.dispose()
++        mesh.dispose()
++      }
++      material.dispose()
++    },
++  }
++}

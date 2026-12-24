@@ -8,6 +8,7 @@
     "./content": "./content.ts",
     ".": "./index.ts",
     "./scenery": "./scenery.ts",
+    "./walls": "./walls.ts",
     "./vite": "./vite.ts"
   },
   "peerDependencies": {

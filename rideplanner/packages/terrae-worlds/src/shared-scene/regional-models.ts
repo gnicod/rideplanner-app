@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { expandRideModel } from './world-model'
+import { expandRideModel } from '@terrae/engine/scene-kit'
 import type { LandscapeStyle } from './landscape-style'
 import type { OpenWorldShape as Shape } from './open-world-landscape'
 import models from './landscape-models.json'
@@ -51,12 +51,16 @@ function range(parent: THREE.BufferGeometry, faces: number) {
   return view
 }
 
+export function regionalGeometry(key: Study, s: LandscapeStyle) {
+  const data = models[key]
+  const inks = colours(s, key)
+  return expandRideModel(key, { p: data.p, f: data.f, c: data.c.map((ink) => inks.get(ink) ?? ink) })
+}
+
 export function regionalModel(k: Shape, s: LandscapeStyle, source?: THREE.BufferGeometry) {
   const key = study(k, s)
   if (!key) return
-  const data = models[key]
-  const inks = colours(s, key)
-  const full = expandRideModel(key, { p: data.p, f: data.f, c: data.c.map((ink) => inks.get(ink) ?? ink) })
+  const full = regionalGeometry(key, s)
   // Preserve the original footprint and endpoint heights across grades.
   // New headwalls are already in metres.
   if (source) {
@@ -70,7 +74,7 @@ export function regionalModel(k: Shape, s: LandscapeStyle, source?: THREE.Buffer
     full.translate(a.min.x - b.min.x, a.min.y - b.min.y, a.min.z - b.min.z)
   }
   full.computeBoundingSphere()
-  const [coarse, middle] = data.levels
+  const [coarse, middle] = models[key].levels
   const mid = range(full, middle)
   const far = range(full, coarse)
   const close = k === 'stone-bank' ? 32 : 46
