@@ -105,3 +105,18 @@ npm run world:verify -- .world-work/sample
 cp .world-work/sample/test-*.pmtiles tools/world-packs/fixtures/sample.pmtiles
 npm run test:tools -- --maxWorkers=2
 ```
+
+### Stelvio border tiles
+
+The Italian extract clips the upper SS38 near Switzerland. After a country build, use a complete cross-border extract to fill the six zoom 13 tiles at x 4332–4334 and y 2895–2896. The command keeps existing payloads and references intact and writes a new content-addressed Nord-Ovest archive only when coverage is missing. Keep the old file available for clients holding the previous manifest.
+
+From the app directory with the pack environment active, fetch the buffered area once during generation. The following Overpass query includes the nodes of ways extending outside the box. Check that the response is complete and contains no error remarks before using it. A complete local OSM extract covering the same area also works.
+
+```sh
+curl -fsSL --data-urlencode 'data=[out:xml][timeout:100];(node(46.512,10.35,46.604,10.52);way(46.512,10.35,46.604,10.52););(._;>;);out body qt;' \
+  https://overpass-api.de/api/interpreter -o .world-work/stelvio.osm
+python3 -B tools/world-packs/stelvio.py .world-work/stelvio.osm public/world-packs
+npm run world:verify -- public/world-packs
+```
+
+Record the supplemental OSM snapshot date in SOURCES.txt when publishing. Verify that 13/4334/2896 serves SS38 from the pack with network fallback disabled.

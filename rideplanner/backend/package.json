@@ -33,7 +33,7 @@
     "@sentry/nestjs": "^10.45.0",
     "@sentry/node": "^10.45.0",
     "@sentry/profiling-node": "^10.45.0",
-    "@terrae/engine": "https://github.com/gnicod/terrae/releases/download/v0.4.1/terrae-engine-0.4.1.tgz",
+    "@terrae/engine": "https://github.com/gnicod/terrae/releases/download/v0.4.2/terrae-engine-0.4.2.tgz",
     "@types/bull": "^3.15.9",
     "@types/multer": "^2.0.0",
     "@types/passport-jwt": "^4.0.1",

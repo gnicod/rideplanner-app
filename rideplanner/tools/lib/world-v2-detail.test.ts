@@ -82,13 +82,14 @@ describe('World v2 low-spec detail rules', () => {
 describe('World v2 shader patches', () => {
   it('adds low-altitude cliffs, strata, crag fissures, micro-detail and derivative relief bump in paintedRelief', () => {
     const m = paintedRelief(new THREE.MeshLambertMaterial({ vertexColors: true }))
-    expect(m.customProgramCacheKey()).toContain('|painted-relief4')
+    expect(m.customProgramCacheKey()).toContain('|painted-relief5')
     const sh = runCompile(m)
     expect(sh.fragmentShader).toContain('vec2 relGrad = vec2(0.0);')
     expect(sh.fragmentShader).toContain('float cliff = smoothstep(.11,.28,vRelief.w);')
     expect(sh.fragmentShader).toContain('localStone')
     expect(sh.fragmentShader).toContain('float bedding =')
     expect(sh.fragmentShader).toContain('float sward =')
+    expect(sh.fragmentShader).toContain('float talus =')
     expect(sh.fragmentShader).toContain('strata')
     expect(sh.fragmentShader).toContain('crag')
     expect(sh.fragmentShader).toContain('microVar')
@@ -156,7 +157,7 @@ describe('World v2 shader patches', () => {
 
   it('adds dappled foliage and boosted backlit translucency in crownLight', () => {
     const m = crownLight(new THREE.MeshLambertMaterial({ vertexColors: true }), 'tree')
-    expect(m.customProgramCacheKey()).toContain('-crowntreet')
+    expect(m.customProgramCacheKey()).toContain('-crown2treet')
     const sh = runCompile(m)
     expect(sh.fragmentShader).toContain('cwLeaf')
     expect(sh.fragmentShader).toContain('cwBack')
