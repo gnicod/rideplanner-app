@@ -203,6 +203,11 @@ function countryKit(id: string): WorldKit {
         prop(shape, p.x, w.def.waterLevel!, p.z, r, r, r, '#ffffff', yaw)
         return
       }
+      if (p.climbLandmark) {
+        // The masonry extends below the pivot to meet the downhill side.
+        prop(shape, p.x, H(p.x, p.z), p.z, r, r, r, '#ffffff', yaw)
+        return
+      }
       if (shape === 'stone-abbey' || shape === 'windmill' || shape === 'hayloft' || shape === 'comtois' || shape === 'fort-belin' || shape === 'fort-saint-andre') {
         prop(shape, p.x, H(p.x, p.z) - 0.35, p.z, r, r, r, '#ffffff', yaw)
         return

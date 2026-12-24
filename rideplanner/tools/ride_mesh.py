@@ -85,7 +85,7 @@ def export(collection, asset):
     if asset == 'rider-accessories':
         package = packages / 'terrae-cycling'
     elif asset in {'ride-architecture', 'landscape-models', 'slope-models', 'journey-models',
-                   'horizon-models', 'living-models', 'signature-models', 'latitude-models'}:
+                   'horizon-models', 'living-models', 'signature-models', 'latitude-models', 'classic-models'}:
         package = packages / 'terrae-worlds'
     else:
         package = Path(os.environ['TERRAE_DIR'])
