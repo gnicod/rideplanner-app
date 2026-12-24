@@ -357,9 +357,9 @@ export function nearestRoadPoint(
   return { dist: Math.sqrt(bestD2), y: bestY, bridge: bestBridge }
 }
 
-export function sampleRoadAt(road: readonly RoadSample[], s: number): RoadSample {
+export function sampleRoadAt(road: readonly RoadSample[], s: number, wrap = true): RoadSample {
   const total = road[road.length - 1].s
-  const w = ((s % total) + total) % total
+  const w = wrap ? ((s % total) + total) % total : clamp(s, 0, total)
   let lo = 0
   let hi = road.length - 1
   while (lo + 1 < hi) {
@@ -382,6 +382,13 @@ export function sampleRoadAt(road: readonly RoadSample[], s: number): RoadSample
     tz: tz / L,
     bridge: a.bridge || b.bridge,
   }
+}
+
+/** The animation loops, but the road ends at two different elevations. */
+export function roadGradeAt(road: readonly RoadSample[], s: number, span = 2.5): number {
+  const a = sampleRoadAt(road, s - span / 2, false)
+  const b = sampleRoadAt(road, s + span / 2, false)
+  return b.s > a.s ? (b.y - a.y) / (b.s - a.s) : 0
 }
 
 /** Convert Terrae's `paletteLook(biome, season)` directly into `GroundLook` for `terrainColor(...)` */
@@ -447,6 +454,7 @@ export function buildTerrainMesh(
   season0: Season,
   biome0: ShowcaseBiome,
   theme0: ArtThemeId = 'aquarelle',
+  paintedRelief = false,
 ): TerrainHandle {
   const N = 216
   const geo = new THREE.PlaneGeometry(2, 2, N, N)
@@ -668,9 +676,13 @@ export function buildTerrainMesh(
   repaint(season0, biome0, theme0)
 
   const facetedMat = shadeTerrain(new THREE.MeshLambertMaterial({ vertexColors: true }), false, false)
-  const smoothMat = buildSmoothPainterlyTerrainMat()
+  const smoothMat = paintedRelief
+    ? shadeTerrain(new THREE.MeshLambertMaterial({ vertexColors: true }), false, false)
+    : buildSmoothPainterlyTerrainMat()
   const farFacetedMat = withMountFar(facetFar(new THREE.MeshLambertMaterial({ vertexColors: true })))
-  const farSmoothMat = withMountFar(wrapRamp(safeNormals(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false }))))
+  const farSmoothMat = paintedRelief
+    ? withMountFar(facetFar(new THREE.MeshLambertMaterial({ vertexColors: true })))
+    : withMountFar(wrapRamp(safeNormals(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false }))))
 
   const startSmooth = theme0 !== 'facets'
   const mesh = new THREE.Mesh(geo, startSmooth ? smoothMat : facetedMat)
@@ -859,7 +871,8 @@ export function buildRoadAndBridge(road: readonly RoadSample[]): { roadMesh: THR
     for (let pi = 0; pi + 1 < prof.length; pi++) {
       const a = vAt(road[i], pi), b = vAt(road[i], pi + 1)
       const c = vAt(road[i + 1], pi + 1), d = vAt(road[i + 1], pi)
-      for (const v of [a, d, c, a, c, b]) pushV(v)
+      // The positive lateral offset is (-tz, tx). Cross it with the tangent for an upward face.
+      for (const v of [a, b, c, a, c, d]) pushV(v)
     }
   }
 
@@ -921,23 +934,36 @@ export function buildRoadAndBridge(road: readonly RoadSample[]): { roadMesh: THR
     const nx = -uz, nz = ux
     const bHalfW = HALF + SH + 0.42
 
-    for (let i = 0; i + 1 < bridgePts.length; i++) {
-      const a = bridgePts[i], b = bridgePts[i + 1]
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2
-      const segHalf = Math.hypot(b.x - a.x, b.z - a.z) / 2 + 0.06
-      addBox(mx, my - 0.34, mz, a.tx, a.tz, segHalf, 0.28, bHalfW + 0.14, COPING)
-      for (const sd of [-1, 1]) {
-        const off = (bHalfW - 0.18) * sd
-        addBox(mx + nx * off, my + 0.46, mz + nz * off, a.tx, a.tz, segHalf, 0.44, 0.22, STONE_WARM, COPING)
-        addBox(mx + nx * off, my + 0.94, mz + nz * off, a.tx, a.tz, segHalf, 0.07, 0.28, COPING)
+    // Sweep each section on the road frame. Level boxes per segment
+    // left steps through the asphalt and gaps in the parapets on climbs.
+    const beam = (rows: readonly RoadSample[], offset: number, half: number, bottom: number, top: number, col: THREE.Color) => {
+      const row = (r: RoadSample) => {
+        const at = (d: number, h: number) => [r.x - r.tz * d, r.y + h, r.z + r.tx * d]
+        return [at(offset - half, bottom), at(offset + half, bottom), at(offset + half, top), at(offset - half, top)]
       }
+      let a = row(rows[0])
+      pushQuad(a[0], a[1], a[2], a[3], col)
+      for (let i = 1; i < rows.length; i++) {
+        const b = row(rows[i])
+        for (let k = 0; k < 4; k++) {
+          const next = (k + 1) % 4
+          pushQuad(a[k], b[k], b[next], a[next], col)
+        }
+        a = b
+      }
+      pushQuad(a[3], a[2], a[1], a[0], col)
+    }
+    const approach = road.filter(r => r.s >= bStart.s - 16 && r.s <= bStart.s)
+    if (approach.length > 1) beam(approach, 0, HALF + SH + .35, -bStart.y - 3, -.10, STONE)
+    beam(bridgePts, 0, bHalfW + 0.14, -0.62, -0.06, COPING)
+    for (const sd of [-1, 1]) {
+      const off = (bHalfW - 0.18) * sd
+      beam(bridgePts, off, 0.22, -0.07, 0.87, STONE_WARM)
+      beam(bridgePts, off, 0.28, 0.87, 1.01, COPING)
     }
 
     const ARCHES = 4
-    const deckAtT = (t: number) => {
-      const idx = clamp(Math.round(t * (bridgePts.length - 1)), 0, bridgePts.length - 1)
-      return bridgePts[idx].y
-    }
+    const deckAtT = (t: number) => sampleRoadAt(road, bStart.s + t * (bEnd.s - bStart.s)).y
     for (let a = 0; a <= ARCHES; a++) {
       const t = a / ARCHES
       const px = bx0 + bdx * t
@@ -1021,10 +1047,6 @@ export function buildRoadAndBridge(road: readonly RoadSample[]): { roadMesh: THR
     }
   }
   addBox(-11, (QUAY_TOP_Y - 3.2) / 2, 15.2, 0.98, 0.18, 15.5, (QUAY_TOP_Y + 3.2) / 2, 0.75, STONE_DARK, COPING)
-  if (bridgePts.length >= 2) {
-    const bw = bridgePts[0]
-    addBox(bw.x - bw.tx * 7.5, (bw.y - 2.6) / 2, bw.z - bw.tz * 7.5, bw.tx, bw.tz, 8.2, (bw.y + 2.4) / 2, HALF + SH + 0.35, STONE, COPING)
-  }
 
   const bGeo = new THREE.BufferGeometry()
   bGeo.setAttribute('position', new THREE.Float32BufferAttribute(BP, 3))

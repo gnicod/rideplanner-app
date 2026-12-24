@@ -1,0 +1,1247 @@
+diff --git a/package.json b/package.json
+index d6180d6..60c010d 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@terrae/engine",
+-  "version": "0.3.2-ride.3",
++  "version": "0.3.2-ride.5",
+   "private": true,
+   "license": "AGPL-3.0-only",
+   "type": "module",
+diff --git a/src/shared-scene/meadow.test.ts b/src/shared-scene/meadow.test.ts
+index 98a6d20..0a2b9de 100644
+--- a/src/shared-scene/meadow.test.ts
++++ b/src/shared-scene/meadow.test.ts
+@@ -63,7 +63,7 @@ describe('roadside meadow', () => {
+     field.set('a', sites)
+     field.update(0, 0, .02, 'spring', true, true)
+     expect(root.children.filter(child => child.visible)).toEqual([mesh])
+-    expect(mesh.count).toBe(96)
++    expect(mesh.count).toBe(128)
+     expect(mesh.geometry.getAttribute('position').count / 3 * mesh.count).toBeLessThan(8000)
+     const before = mesh.instanceMatrix.array.slice()
+     const version = mesh.instanceMatrix.version
+diff --git a/src/shared-scene/meadow.ts b/src/shared-scene/meadow.ts
+index ab307c4..0d719fb 100644
+--- a/src/shared-scene/meadow.ts
++++ b/src/shared-scene/meadow.ts
+@@ -30,8 +30,8 @@ export function bankDrift(sites: MeadowSite[], s: number, side: number, ink: str
+   }
+ }
+
+-const CAP = 96
+-const RANGE = 66
++const CAP = 128
++const RANGE = 76
+ const BLOCK = 48
+ const key = (x: number, z: number) => x * 1000000 + z
+
+@@ -50,7 +50,9 @@ function clump() {
+       parts.push(part)
+     }
+   }
+-  for (let i = 0; i < 7; i++) {
++  // Spread 128 sites along the road but stay under 8,000 triangles:
++  // three flower heads, two seed heads and one butterfly per site.
++  for (let i = 0; i < 5; i++) {
+     const x = (rand() - .5) * 1.36, z = (rand() - .5) * 1.08
+     for (let j = 0; j < 5; j++) {
+       const a = i + j * 2.4
+@@ -93,7 +95,7 @@ function clump() {
+ const SWAY = `
+ vec3 base = instanceMatrix[3].xyz;
+ float phase = dot(base.xz, vec2(.37,.21));
+-float reach = 1.0 - smoothstep(44., 60., distance(cameraPosition, base));
++float reach = 1.0 - smoothstep(52., 72., distance(cameraPosition, base));
+ if (aPart > 1.5) {
+   float t = fieldTime * 1.52 + phase;
+   float flap = .55 + .84 * sin(fieldTime * 38. + phase);
+diff --git a/src/shared-scene/post.ts b/src/shared-scene/post.ts
+index 704eecc..15f1f92 100644
+--- a/src/shared-scene/post.ts
++++ b/src/shared-scene/post.ts
+@@ -573,9 +573,9 @@ export class PostPipeline {
+     u.useAO.value = full ? 1 : 0
+     u.useWide.value = full ? 1 : 0
+     u.vignette.value = 0.03
+-    u.grain.value = full ? 0.008 : 0
++    u.grain.value = full ? 0.008 : fastThemeOnly ? 0.004 : 0.0045
+     u.time.value = this.t % 100
+-    if (full || themeOn) {
++    if (full || (themeOn && !fastThemeOnly)) {
+       this.pass(this.combine, this.ldrRT)
+       this.fxaa.uniforms.tDiffuse.value = this.ldrRT.texture
+       this.pass(this.fxaa, null)
+diff --git a/src/shared-scene/road-material.ts b/src/shared-scene/road-material.ts
+index febd837..3620017 100644
+--- a/src/shared-scene/road-material.ts
++++ b/src/shared-scene/road-material.ts
+@@ -88,6 +88,12 @@ const BRUSH_ASPHALT = `  if (id < 0.5) {
+     // Faded aggregate catches the sun beside the darker repair seam.
+     float grit = (1.0 - wheel) * (.04 + .14 * grain);
+     float verge = smoothstep(halfW - 0.49, halfW, abs(uv.x) + 0.16 * brush + .084 * grain);
++    float chipNear = 1.0 - smoothstep(10.0, 42.0, length(vViewPosition));
++    float chipFade = rsFade(w, vec2(0.08)) * chipNear;
++    if (chipFade > 0.01) {
++      rsH = rpNoise(w * 11.0) * 0.65 + rpNoise(w * 23.0) * 0.35;
++      rsBumpK = 0.28 * chipFade;
++    }
+     vec3 base = asph * vec3(.98, .955, .835) * (0.95 + 0.05 * wheel + 0.058 * brush + grain * .22);
+     return base * (1. - .16 * seal - .19 * bead + grit - .39 * crack)
+       * mix(vec3(1.), vec3(.87,.83,.76) + grain * .26, verge);
+@@ -194,13 +200,13 @@ if (vRoadUv.z < -2. && vSurf < 1.5) {
+   float spread = max(.01, fwidth(side));
+   float dust = rpHash(floor(vRoadW.xz * 12.)) - .5;
+   float pebbles = dust * rsFade(vRoadW.xz, vec2(.11));
+-  float seam = smoothstep(.0,.13,side);
++  float seam = smoothstep(.0,.15,side);
+   float verge = smoothstep(.30,.86,side + pebbles * .24);
+   float gutter = 1. - smoothstep(.008,.025 + spread,abs(side - .16));
+   float transverse = min(fract(vRoadUv.y / 2.4),1. - fract(vRoadUv.y / 2.4)) * 2.4;
+   float joint = (1. - smoothstep(.008,.024 + spread,transverse)) * rsFade(vRoadUv.xy,vec2(.26));
+-  vec3 bank = mix(vec3(.74, .71, .66),vec3(.52,.54,.36),verge);
+-  diffuseColor.rgb *= bank * (.72 + .28 * seam + .34 * pebbles - .21 * gutter - .18 * joint);
++  vec3 bank = mix(vec3(.74, .71, .66),vec3(.46,.53,.33),verge);
++  diffuseColor.rgb *= bank * (.68 + .32 * seam + .34 * pebbles - .21 * gutter - .18 * joint);
+ }`
+
+ const WINTER_VERGE = `
+diff --git a/src/shared-scene/world-theme-shader.test.ts b/src/shared-scene/world-theme-shader.test.ts
+index db1352e..e3a9e9b 100644
+--- a/src/shared-scene/world-theme-shader.test.ts
++++ b/src/shared-scene/world-theme-shader.test.ts
+@@ -30,9 +30,11 @@ describe('world theme anti-aliasing & purity', () => {
+     expect(patched).not.toContain('max(max(step(0.99999, dL)')
+   })
+
+-  it('keeps FXAA active whenever any non-default visual theme is enabled', () => {
++  it('keeps FXAA for light and full themes, with one direct pass when post is off', () => {
+     const src = readFileSync(new URL('./post.ts', import.meta.url), 'utf8')
+-    expect(src).toContain('if (full || themeOn)')
++    expect(src).toContain("const fastThemeOnly = this.quality === 'off'")
++    expect(src).toContain('if (full || (themeOn && !fastThemeOnly))')
++    expect(src).toContain('this.pass(this.combine, null)')
+   })
+
+   it('uses contour-aligned oil strokes for pleinair and clean optical clarity for real', () => {
+diff --git a/src/shared-scene/world-theme-shader.ts b/src/shared-scene/world-theme-shader.ts
+index e6f6f2e..d5f67d8 100644
+--- a/src/shared-scene/world-theme-shader.ts
++++ b/src/shared-scene/world-theme-shader.ts
+@@ -99,20 +99,21 @@ export function tuneThemeLight(base: Light, theme: WorldTheme, nightShare = 0):
+       // Studio Ghibli / Makoto Shinkai sunlit painterly: luminous azure zenith, crystal horizon, periwinkle shadows & turquoise bay
+       // Preserve the local sky in storms and at low sun angles.
+       const clear = THREE.MathUtils.smoothstep(L.el, 8, 31) * THREE.MathUtils.smoothstep(L.sunI, 0.34, 1) * (1 - nightShare)
+-      L.top.lerp(new THREE.Color('#416fc4'), 0.84 * clear)
+-      L.mid.lerp(new THREE.Color('#6993e5'), 0.89 * clear)
+-      L.bot.lerp(new THREE.Color('#a2c0ed'), 0.84 * clear)
+-      L.fog.lerp(new THREE.Color('#9ab7de'), 0.72 * clear)
++      L.top.lerp(new THREE.Color('#2b5ec2'), 0.88 * clear)
++      L.mid.lerp(new THREE.Color('#588fe2'), 0.89 * clear)
++      L.bot.lerp(new THREE.Color('#a4c8f2'), 0.84 * clear)
++      L.fog.lerp(new THREE.Color('#9abce4'), 0.72 * clear)
+       L.hemiGround.lerp(new THREE.Color('#98807a'), 0.45 * clear)
+-      L.sun.lerp(new THREE.Color('#fff2cc'), 0.24 * day)
+-      L.grade.shadow.lerp(new THREE.Color('#656d9e'), 0.50 * day)
+-      L.grade.highlight.lerp(new THREE.Color('#fff6d6'), 0.34 * day)
+-      L.grade.exposure *= 1 + 0.035 * clear
+-      L.grade.contrast *= 1.01
+-      L.grade.bloom *= 0.76
+-      L.water.deep.lerp(new THREE.Color('#086991'), 0.58 * day)
+-      L.water.shallow.lerp(new THREE.Color('#19bdb7'), 0.63 * day)
+-      L.water.glitter *= 1.25
++      L.sun.lerp(new THREE.Color('#fff2cc'), 0.28 * day)
++      L.grade.shadow.lerp(new THREE.Color('#586d91'), 0.46 * day)
++      L.grade.highlight.lerp(new THREE.Color('#fff5d0'), 0.38 * day)
++      // The scenic daylight grade and selective vibrance already lift the greens.
++      L.grade.exposure *= 1 + 0.04 * clear
++      L.grade.contrast *= 1.06
++      L.grade.bloom *= 0.82
++      L.water.deep.lerp(new THREE.Color('#064f7a'), 0.64 * day)
++      L.water.shallow.lerp(new THREE.Color('#12bfb5'), 0.68 * day)
++      L.water.glitter *= 1.45
+       return L
+     }
+     case 'diorama': {
+@@ -256,13 +257,61 @@ const WORLD_THEME_APPLY = `
+   // Ride uses the colour already resolved by the combine pass. Keep this branch
+   // before the paper, contour and depth reconstruction work of the print styles.
+   if (uThemeMode > 5.5 && uThemeMode < 6.5) {
++    // Low-spec 4-tap depth-crease AO (runs when half-res AO pass is off, zero extra render passes!)
++    if (useAO < 0.5 && sky < 0.5) {
++      float aoNear = 1.0 - smoothstep(180.0, 900.0, dist);
++      if (aoNear > 0.01) {
++        vec2 aoStep = uTexel * 2.5;
++        float aoC = max(abs(vpos.z), 0.5);
++        float aoL = abs(wtViewPos(vUv - vec2(aoStep.x, 0.0), texture2D(tDepth, vUv - vec2(aoStep.x, 0.0)).r).z);
++        float aoR = abs(wtViewPos(vUv + vec2(aoStep.x, 0.0), texture2D(tDepth, vUv + vec2(aoStep.x, 0.0)).r).z);
++        float aoD = abs(wtViewPos(vUv - vec2(0.0, aoStep.y), texture2D(tDepth, vUv - vec2(0.0, aoStep.y)).r).z);
++        float aoU = abs(wtViewPos(vUv + vec2(0.0, aoStep.y), texture2D(tDepth, vUv + vec2(0.0, aoStep.y)).r).z);
++        float aoDx = (aoC - 0.5 * (aoL + aoR)) / aoC;
++        float aoDy = (aoC - 0.5 * (aoD + aoU)) / aoC;
++        float aoOcc = (smoothstep(0.002, 0.018, aoDx) * (1.0 - smoothstep(0.04, 0.16, aoDx))
++                     + smoothstep(0.002, 0.018, aoDy) * (1.0 - smoothstep(0.04, 0.16, aoDy))) * 0.5;
++        col *= mix(vec3(1.0), vec3(0.72, 0.77, 0.90), aoOcc * 0.68 * aoNear);
++      }
++    }
++    // 4-tap local micro-contrast / clarity (halo-free crisp detail on cliffs, foliage, bridges & masonry)
++    if (sky < 0.5) {
++      float clFade = 1.0 - smoothstep(320.0, 2400.0, dist);
++      if (clFade > 0.01) {
++        vec3 clAvg = (sane(texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb, hazeColor, 64.0)
++                    + sane(texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb, hazeColor, 64.0)
++                    + sane(texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb, hazeColor, 64.0)
++                    + sane(texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb, hazeColor, 64.0)) * 0.25;
++        float clAvgL = dot(clAvg, LUMA);
++        float clCenL = dot(sane(col4.rgb, hazeColor, 64.0), LUMA);
++        float clarity = clamp((clCenL - clAvgL) / max(clAvgL + 0.08, 0.12), -0.18, 0.22);
++        col *= 1.0 + clarity * 0.45 * clFade;
++      }
++    }
+     float rideLuma = dot(col, LUMA);
+-    float sun = smoothstep(0.28, 0.82, rideLuma);
+-    float distant = smoothstep(160.0, 3600.0, dist);
+-    vec3 split = mix(vec3(0.93, 0.97, 1.075), vec3(1.055, 1.018, 0.965), sun);
++    float sun = smoothstep(0.26, 0.80, rideLuma);
++    // Let each successive ridge lose contrast. The first 90 m keep
++    // the full contrast of the road, riders and nearby vegetation.
++    float distant = 1.0 - exp(-max(dist - 90.0, 0.0) / 1350.0);
++    vec3 split = mix(vec3(0.93, 0.97, 1.06), vec3(1.07, 1.03, 0.95), sun);
+     vec3 ground = col * split;
+-    ground = mix(ground, vec3(0.42, 0.64, 0.92) * rideLuma * 1.34, distant * 0.24);
+-    vec3 air = col * mix(vec3(1.02, 1.0, 0.98), vec3(0.92, 0.975, 1.04), smoothstep(0.35, 0.94, vUv.y));
++    // Subtle painterly S-curve contrast + highlight shoulder rolloff (keeps bridges & white plaster crisp)
++    // Only the unit interval of the cubic is monotone. Keep bright
++    // reflections above 1 on the linear tail before compressing them.
++    ground = mix(ground, smoothstep(vec3(0.0), vec3(1.0), ground), 0.19);
++    ground = ground / (vec3(1.0) + max(ground - vec3(0.80), vec3(0.0)) * 0.35);
++    // Selective vibrance lifting muted colors without clipping saturated pixels
++    float gMax = max(ground.r, max(ground.g, ground.b));
++    float gMin = min(ground.r, min(ground.g, ground.b));
++    float gVib = (1.0 - clamp(gMax - gMin, 0.0, 1.0)) * mix(0.20, 0.02, distant);
++    float gLum = dot(ground, LUMA);
++    ground = max(mix(vec3(gLum), ground, 1.0 + gVib), vec3(0.0));
++    float daySun = smoothstep(0.08, 0.35, dot(sunColor, LUMA));
++    float sunScatter = pow(max(dot(wdir, sunDirW), 0.0), 4.0) * (1.0 - smoothstep(0.25, 0.68, sunDirW.y));
++    vec3 farAirTint = mix(vec3(0.53, 0.71, 0.91), mix(vec3(0.92, 0.79, 0.62), sunColor, 0.36), sunScatter * 0.78);
++    float altHaze = exp(-max(wy - haze.w, 0.0) / 1400.0);
++    ground = mix(ground, mix(farAirTint * max(gLum * 1.25, 0.35), hazeColor, 0.32), distant * (0.24 + 0.28 * altHaze) * daySun);
++    vec3 air = col * mix(vec3(1.04, 1.01, 0.96), vec3(0.86, 0.94, 1.08), smoothstep(0.28, 0.94, vUv.y));
+     col = clamp(mix(ground, air, sky), 0.0, 1.0);
+   } else if (uThemeMode > 0.5) {
+     vec2 px = gl_FragCoord.xy;
+diff --git a/src/shared/detail.test.ts b/src/shared/detail.test.ts
+index 36fec8a..2ad78d8 100644
+--- a/src/shared/detail.test.ts
++++ b/src/shared/detail.test.ts
+@@ -133,8 +133,8 @@ describe('geometry multipliers per tier (over the Low counts)', () => {
+     expect(GEOMETRY.high).toMatchObject({ terrainDensity: 1.8, treeDensity: 1.8, houseDensity: 1.8, flowerDensity: 1.8, lifeDensity: 1.6, drawDistance: 1.3 })
+     expect(GEOMETRY.ultra).toMatchObject({ terrainDensity: 2.5, treeDensity: 2.5, houseDensity: 2.5, flowerDensity: 2.5, lifeDensity: 2.2, drawDistance: 1.6 })
+     for (const t of DETAIL_TIERS) expect(DETAIL_LEVELS[t]).toMatchObject(GEOMETRY[t])
+-    // The Epic extras stay off below Epic
+-    for (const t of ['low', 'medium', 'high', 'ultra'] as const) expect(GEOMETRY[t]).toMatchObject({ grassDensity: 0, rocks: t === 'high' || t === 'ultra', strata: false, houseFrames: false, hiPolyRiders: false })
++    // All tiers draw budgeted rocks. The other extras stay off below Epic.
++    for (const t of ['low', 'medium', 'high', 'ultra'] as const) expect(GEOMETRY[t]).toMatchObject({ grassDensity: 0, rocks: true, strata: false, houseFrames: false, hiPolyRiders: false })
+   })
+   it('Epic is the S23 tier: Auto starts there on an Adreno 740+ phone only, opt-in elsewhere, inside a phone budget', () => {
+     expect(tierForGpu({ renderer: 'Adreno (TM) 740', maxTextureSize: 16384, mobile: false })).toBe('ultra')
+diff --git a/src/shared/detail.ts b/src/shared/detail.ts
+index 177d3cd..eafb795 100644
+--- a/src/shared/detail.ts
++++ b/src/shared/detail.ts
+@@ -71,10 +71,18 @@ export type DetailGeometry = Pick<DetailLevel, 'terrainDensity' | 'treeDensity'
+  */
+ const BASE_EXTRAS = { grassDensity: 0, rocks: false, strata: false, houseFrames: false, hiPolyRiders: false }
+ /** F1: rock outcrops laid per R0 cell: Epic 160 (half v1's 320: a phone tier), High and Ultra 40 (the ledger does not price rocks: 120 drew +24k on Alpe km 9 at High), Low and Medium none */
+-export const rockCapFor = (g: Pick<DetailGeometry, 'rocks' | 'strata'>): number => (!g.rocks ? 0 : g.strata ? 160 : 40)
++export const rockCapFor = (g: Pick<DetailGeometry, 'rocks' | 'strata'> & { terrainDensity?: number }): number => {
++  if (!g.rocks) return 0
++  if (g.strata) return 160
++  if (g.terrainDensity !== undefined) {
++    if (g.terrainDensity <= 1.05) return 18
++    if (g.terrainDensity <= 1.45) return 32
++  }
++  return 48
++}
+ export const GEOMETRY: Record<DetailTier, DetailGeometry> = {
+-  low: { terrainDensity: 1, treeDensity: 1, houseDensity: 1, flowerDensity: 1, lifeDensity: 1, drawDistance: 1, ...BASE_EXTRAS },
+-  medium: { terrainDensity: 1.3, treeDensity: 1.3, houseDensity: 1.3, flowerDensity: 1.3, lifeDensity: 1.3, drawDistance: 1.15, ...BASE_EXTRAS },
++  low: { terrainDensity: 1, treeDensity: 1, houseDensity: 1, flowerDensity: 1, lifeDensity: 1, drawDistance: 1, ...BASE_EXTRAS, rocks: true },
++  medium: { terrainDensity: 1.3, treeDensity: 1.3, houseDensity: 1.3, flowerDensity: 1.3, lifeDensity: 1.3, drawDistance: 1.15, ...BASE_EXTRAS, rocks: true },
+   // F1: High shows the rock outcrops too (rockCap per cell, see below); the kit of the verge is on from High up
+   high: { terrainDensity: 1.8, treeDensity: 1.8, houseDensity: 1.8, flowerDensity: 1.8, lifeDensity: 1.6, drawDistance: 1.3, ...BASE_EXTRAS, rocks: true },
+   ultra: { terrainDensity: 2.5, treeDensity: 2.5, houseDensity: 2.5, flowerDensity: 2.5, lifeDensity: 2.2, drawDistance: 1.6, ...BASE_EXTRAS, rocks: true },
+@@ -89,8 +97,8 @@ export function richBase(d: Pick<DetailLevel, 'tier'>): boolean {
+ }
+
+ export const DETAIL_LEVELS: Record<DetailTier, DetailLevel> = {
+-  low: { tier: 'low', pixelRatio: 1.25, antialias: false, shadowMap: 512, shadowReachM: 9, shadowCasters: 'rider', fogNearM: 500, fogFarM: 12000, post: 'light', anisotropy: 1, ...GEOMETRY.low, budget: { calls: 150, tris: 450_000 } },
+-  medium: { tier: 'medium', pixelRatio: 1.5, antialias: false, shadowMap: 1024, shadowReachM: 55, shadowCasters: 'all', fogNearM: 600, fogFarM: 14000, post: 'light', anisotropy: 2, ...GEOMETRY.medium, budget: { calls: 200, tris: 800_000 } },
++  low: { tier: 'low', pixelRatio: 1.25, antialias: false, shadowMap: 512, shadowReachM: 9, shadowCasters: 'rider', fogNearM: 500, fogFarM: 12000, post: 'light', anisotropy: 2, ...GEOMETRY.low, budget: { calls: 150, tris: 450_000 } },
++  medium: { tier: 'medium', pixelRatio: 1.5, antialias: false, shadowMap: 1024, shadowReachM: 64, shadowCasters: 'all', fogNearM: 600, fogFarM: 14000, post: 'light', anisotropy: 4, ...GEOMETRY.medium, budget: { calls: 200, tris: 800_000 } },
+   high: { tier: 'high', pixelRatio: 2, antialias: true, shadowMap: 2048, shadowReachM: 70, shadowCasters: 'all', fogNearM: 600, fogFarM: 14000, post: 'full', anisotropy: 4, ...GEOMETRY.high, budget: { calls: 300, tris: 1_500_000 } },
+   ultra: { tier: 'ultra', pixelRatio: 3, antialias: true, shadowMap: 4096, shadowReachM: 110, shadowCasters: 'all', fogNearM: 900, fogFarM: 14500, post: 'full', anisotropy: 8, ...GEOMETRY.ultra, budget: { calls: 400, tris: 2_500_000 } },
+   // The S23's rendering: Ultra's (it holds 60 fps there) with MSAA (near free on a tiler) and soft shadows
+diff --git a/src/v2-scene/cell-epic.ts b/src/v2-scene/cell-epic.ts
+index cc0dd69..1dc6316 100644
+--- a/src/v2-scene/cell-epic.ts
++++ b/src/v2-scene/cell-epic.ts
+@@ -30,8 +30,8 @@ import type { GroundLookHandle } from './ground-look'
+ import type { RiderRun } from './cell-extras'
+ import { rasterProbe, tileAffine } from './cell-vegetation'
+
+-/** Crop strips from this tree density up (High and above) */
+-export const STRIPS_FROM_DENSITY = 1.8
++/** Crop strips from this tree density up (Low and above, scaled by tier density) */
++export const STRIPS_FROM_DENSITY = 1.0
+
+ export interface EpicMats {
+   grass: THREE.Material
+@@ -300,14 +300,15 @@ export function* buildCellEpic(a: EpicArgs): Steps<CellEpic> {
+       const [lng, lat] = ctx.proj.toLngLat(x, z)
+       return look0.env.zoneAt(lng, lat, groundY(x, z))
+     }
++    const stripCap = Math.max(12, Math.round(CELL_MAX_STRIPS * Math.min(1, geometry.treeDensity / 1.8)))
+     for (const { f } of polys) {
+-      if (strips.length >= CELL_MAX_STRIPS) break
++      if (strips.length >= stripCap) break
+       yield* slice()
+       const c0 = f.ring[0]
+       if (!owns(c0[0], c0[1])) continue
+       const crop = CROPS.indexOf(cropOf(zoneAt(c0[0], c0[1]), hash01(c0[0] * 11, c0[1] * 3)))
+       for (const c of stripCells(f, ok)) {
+-        if (strips.length >= CELL_MAX_STRIPS) break
++        if (strips.length >= stripCap) break
+         if (owns(c.cx, c.cz)) strips.push({ cell: c, crop, v0: 0 })
+       }
+     }
+diff --git a/src/v2-scene/cell-road-mesh.ts b/src/v2-scene/cell-road-mesh.ts
+index c9c3f7b..2d6b906 100644
+--- a/src/v2-scene/cell-road-mesh.ts
++++ b/src/v2-scene/cell-road-mesh.ts
+@@ -898,16 +898,23 @@ export function createRoadMaterial(): THREE.MeshLambertMaterial {
+ ${painted ? `if (vRoadUv.z > 0.5 && floor(vSurf + 0.5) < 0.5) {
+   float rAx = abs(vRoadUv.x);
+   float rTrackPos = vRoadUv.z >= 2.6 ? vRoadUv.z * 0.46 : vRoadUv.z * 0.36;
+-  float rWheel = exp(-pow((rAx - rTrackPos) / 0.42, 2.0));
++  float rWheelD = (rAx - rTrackPos) / 0.42;
++  float rWheel = exp(-rWheelD * rWheelD);
+   float rGutter = smoothstep(max(0.2, vRoadUv.z - 0.45), vRoadUv.z, rAx);
+-  float rPatch = step(0.84, fract(sin(dot(floor(vec2(vRoadUv.x * 0.55, vRoadUv.y / 9.5)), vec2(27.1, 91.7))) * 43758.5453));
+-  diffuseColor.rgb *= 1.0 + 0.055 * rWheel - 0.075 * rGutter - 0.045 * rPatch * (1.0 - rGutter);
++  // Weathering follows the shoulder instead of a repeating grid of repairs.
++  float rWear = rpNoise(vec2(vRoadUv.x * 1.25, vRoadUv.y * .24));
++  float rDust = smoothstep(.40, .82, rWear) * smoothstep(.0, .76, rAx - vRoadUv.z + .86);
++  diffuseColor.rgb *= 1.0 + .072 * rWheel - .13 * rGutter + .075 * (rWear - .5);
++  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.28,.225,.16), .24 * rDust);
+ }
+ ` : ''}if (vRoadUv.z >= 3.0 && floor(vSurf + 0.5) < 0.5) {
+   vec2 mfw = fwidth(vRoadUv.xy);
+   float mfade = 1.0 - smoothstep(0.25, 0.6, max(mfw.x, mfw.y));
+   float ax = abs(vRoadUv.x);
+-${painted ? '  mfade *= 0.72 + 0.26 * rpHash(floor(vRoadW.xz * 0.86));\n' : ''}  float dash = (1.0 - smoothstep(0.1, 0.1 + max(0.08, mfw.x * 1.5)${wx ? ' + 0.05 * wxWet' : ''}, ax)) * step(fract(vRoadUv.y / 9.0), 0.38);
++${painted ? '  mfade *= 0.74 + 0.24 * rpNoise(vRoadW.xz * 0.9);\n' : ''}  // Filter both ends of each 3.42 m stripe as well as its width.
++  float dashDist = abs(fract(vRoadUv.y / 9.0 - .19 + .5) - .5) * 9.0;
++  float dashAA = max(.015, .5 * mfw.y);
++  float dash = (1.0 - smoothstep(0.1, 0.1 + max(0.08, mfw.x * 1.5)${wx ? ' + 0.05 * wxWet' : ''}, ax)) * (1.0 - smoothstep(1.71 - dashAA, 1.71 + dashAA, dashDist));
+   float edge = vRoadUv.z >= 3.6 ? (1.0 - smoothstep(0.05, 0.05 + max(0.04, mfw.x)${wx ? ' + 0.04 * wxWet' : ''}, abs(ax - (vRoadUv.z - 0.45)))) : 0.0;
+   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.85, 0.8), edge * 0.8${wx ? ' * (1.0 - 0.3 * wxWet)' : ''} * mfade);
+   diffuseColor.rgb = mix(diffuseColor.rgb, uCentreTint, dash${wx ? ' * (1.0 - 0.3 * wxWet)' : ''} * mfade);
+@@ -918,7 +925,8 @@ ${painted ? '  mfade *= 0.72 + 0.26 * rpHash(floor(vRoadW.xz * 0.86));\n' : ''}
+       sh.fragmentShader = sh.fragmentShader.replace(
+         'gl_FragColor.rgb += roadSheen(normal) * (1.0 - rsMatte);',
+         `{
+-  float rWheelS = vRoadUv.z > 0.5 ? exp(-pow((abs(vRoadUv.x) - vRoadUv.z * 0.45) / 0.48, 2.0)) : 0.0;
++  float rSheenD = (abs(vRoadUv.x) - vRoadUv.z * .45) / .48;
++  float rWheelS = vRoadUv.z > .5 ? exp(-rSheenD * rSheenD) : 0.;
+   vec3 rV = normalize(vViewPosition);
+   vec3 rH = normalize(sunDirView + rV);
+   float rGraze = pow(max(dot(normalize(normal), rH), 0.0), mix(44.0, 22.0, uRoadLow));
+diff --git a/src/v2-scene/contact-ao.ts b/src/v2-scene/contact-ao.ts
+index 0b69e65..dc690c0 100644
+--- a/src/v2-scene/contact-ao.ts
++++ b/src/v2-scene/contact-ao.ts
+@@ -22,9 +22,9 @@ export interface PoolRect {
+
+ /** Crown pools and wall skirts: the radius the pool takes round a tree (1.3 x the crown) and the skirt of a house wall (v1 reached r + 3.5: a vertex a few metres from the wall must still catch it) */
+ export const POOL_CROWN_K = 1.3
+-export const POOL_WALL_M = 3.5
+-export const POOL_CROWN_DEPTH = { tall: 0.5, low: 0.32 } as const
+-export const POOL_WALL_DEPTH = 0.4
++export const POOL_WALL_M = 4.0
++export const POOL_CROWN_DEPTH = { tall: 0.56, low: 0.38 } as const
++export const POOL_WALL_DEPTH = 0.46
+
+ /** The darkening factor of a pool at a vertex: 1 - depth * (1 - d / reach)^2 (v1's falloff) */
+ export function poolFactor(d: number, reach: number, depth: number): number {
+diff --git a/src/v2-scene/create-world-v2.ts b/src/v2-scene/create-world-v2.ts
+index e03bda7..dd2b1e8 100644
+--- a/src/v2-scene/create-world-v2.ts
++++ b/src/v2-scene/create-world-v2.ts
+@@ -352,7 +352,7 @@ export function buildWorldV2(stage: HTMLElement, points: readonly RoutePoint[],
+   scene.add(hemi, sun)
+   // The sun's shadow map at the tier's size and reach about the rider (v1 world-scene.ts); Epic soft-edged
+   renderer.shadowMap.enabled = true
+-  renderer.shadowMap.type = det.tier === 'epic' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
++  renderer.shadowMap.type = det.tier === 'high' || det.tier === 'ultra' || det.tier === 'epic' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
+   shadowBox(sun, det)
+   // The draw budgets read the scene pass alone: the shadow pass is counted apart (it runs inside renderer.render), the post
+   // passes after the scene pass (PostPipeline.onScene). The headless harness has no shadow pass and no GL for the post pass
+diff --git a/src/v2-scene/facade.ts b/src/v2-scene/facade.ts
+index 10abf4b..8134657 100644
+--- a/src/v2-scene/facade.ts
++++ b/src/v2-scene/facade.ts
+@@ -241,9 +241,10 @@ if (vWin.z < -.5 && (vWin.z > -2.5 || vWin.z < -4.5)) {
+     vec2 sash = 1. - smoothstep(vec2(.014), vec2(.026) + fwW * .65, d);
+     float rim = 1. - smoothstep(.023, .044 + fwW.x, min(edge.x, edge.y * 1.25));
+     float bars = max(rim, max(sash.x, sash.y)) * trim;
+-    float sky = smoothstep(.39, .87, p.y + (p.x - .5) * .32);
+-    diffuseColor.rgb += vec3(.034, .078, .128) * sky * trim;
+-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.71, .66, .53), bars * .84);
++    float sky = smoothstep(.34, .88, p.y + (p.x - .5) * .36);
++    float diagGlint = smoothstep(.70, .92, 1.0 - abs(p.y * .78 + p.x * .62 - .82)) * .45;
++    diffuseColor.rgb += (vec3(.11, .24, .42) * sky + vec3(.22, .34, .48) * diagGlint) * trim;
++    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .80, .72), bars * .90);
+     fwGeo *= 1. - bars;
+   } else if (vWin.z > -5.5) {
+     float panel = fcBox(vec2(p.x, fract(p.y * 2.)), vec2(.5), vec2(.355, .385), fwW * vec2(1., 2.));
+@@ -357,8 +358,9 @@ if (vWin.z > 0.0 && vWin.y >= 0.0) {
+   vec3 fcPane = fcWall * 0.2 + vec3(0.010, 0.016, 0.028);
+   if (fcFl > 0.5) {
+     vec3 fcCol = fcWall;
+-    // the eave shadow under the cornice (a linear ramp over the top 0.4 m; towers of 31 floors and more have none)
+-    float fcShade = clamp(1.0 - (fcFl * fwFl - vWin.y) * 2.5, 0.0, 1.0) * 0.24 * step(fcFl, 30.5);
++    // the eave shadow under the cornice (a linear ramp over the top 0.55 m; towers of 31 floors and more have none)
++    float fcShade = clamp(1.0 - (fcFl * fwFl - vWin.y) * 1.82, 0.0, 1.0) * 0.36 * step(fcFl, 30.5);
++    fcShade += (1.0 - smoothstep(0.0, 0.85, vWin.y)) * 0.24;
+     // the shadow under a balcony slab and its rail: every floor above the ground on the balcony rows, the 2nd and 5th in a Paris block
+     float fcBalHere = 0.0;
+     if (vFax.y + vFax.z > 0.5 && (fcCv < 1.0 || fcCv > fwFl - 0.5)) {
+@@ -375,16 +377,27 @@ if (vWin.z > 0.0 && vWin.y >= 0.0) {
+     fcCol *= 1.0 - fcShade;
+     // The same stone reveal and shadow for painted windows and the
+     // glass on the near mesh. Fade subpixel trim before it can shimmer.
+-    if (fcReg > .5 && fwHas > .5 && fcPaint < .5 && fwPx > 4.0) {
++    if (fcReg > .5 && fwHas > .5 && fcPaint < .5 && fwPx > 2.6) {
+       float frame = fcBox(fcP, vec2(0.0, 1.475), vec2(.60, .73), fwW);
+-      float sill = fcBox(fcP, vec2(0.0, .79), vec2(.67, .075), fwW);
+-      float trim = smoothstep(4.0, 10.0, fwPx);
+-      fcCol = mix(fcCol, fcWall * vec3(.63, .61, .60), trim * frame);
+-      fcCol = mix(fcCol, fcWall * vec3(1.11, 1.07, 1.01), trim * sill);
++      float sill = fcBox(fcP, vec2(0.0, .79), vec2(.68, .08), fwW);
++      float trim = smoothstep(2.6, 7.5, fwPx);
++      fcCol = mix(fcCol, fcWall * vec3(.58, .56, .56), trim * frame);
++      fcCol = mix(fcCol, fcWall * vec3(1.16, 1.11, 1.04), trim * sill);
+     }
+-    // the window grid, as P17 draws it (not on geometry walls, nor in a shop or shuttered bay)
++    // the window grid: luminous glazed sky-reflecting panes with diagonal glint & painted cross-mullions
+     float fwCov = fwMask + fwAvg;
+-    fcCol = mix(fcCol, fcCol * 0.2 + vec3(0.010, 0.016, 0.028), fwCov);
++    float fwSkyK = smoothstep(-0.62, 0.58, fwC.y);
++    float fwDiagG = smoothstep(0.66, 0.90, 1.0 - abs(fwC.y * 0.85 + fwC.x * 0.72 - 0.18)) * 0.42;
++    vec3 fcGlassBase = mix(vec3(0.04, 0.08, 0.15), vec3(0.22, 0.40, 0.60), fwSkyK) + vec3(0.16, 0.26, 0.38) * fwDiagG;
++    vec3 fcGlassCol = mix(fcCol * 0.16 + vec3(0.02, 0.04, 0.08), fcGlassBase, smoothstep(1.8, 4.5, fwPx) * fwMask + (1.0 - fwMask) * 0.35);
++    float fcMullion = 0.0;
++    if (fwMask > 0.01 && fwPx > 3.5) {
++      float mV = 1.0 - smoothstep(0.02, 0.042 + fwW.x, abs(fwC.x));
++      float mH = 1.0 - smoothstep(0.02, 0.042 + fwW.y, abs(fwC.y - 0.08));
++      fcMullion = max(mV, mH) * smoothstep(3.5, 7.5, fwPx) * fwMask;
++      fcGlassCol = mix(fcGlassCol, vec3(0.84, 0.80, 0.72), fcMullion * 0.88);
++    }
++    fcCol = mix(fcCol, fcGlassCol, fwCov);
+     int fcI = int(vFac.y);
+     if (fcShop > 0.5) {
+       float hb = vWin.z * 0.5;
+@@ -427,7 +440,9 @@ if (vWin.z > 0.0 && vWin.y >= 0.0) {
+     diffuseColor.rgb = fcCol;
+   } else {
+     float fwCov = fwMask + fwAvg;
+-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.2 + vec3(0.010, 0.016, 0.028), fwCov);
++    float fwSkyF = smoothstep(-0.62, 0.58, fwC.y);
++    vec3 fwGlassF = mix(vec3(0.04, 0.08, 0.15), vec3(0.20, 0.36, 0.56), fwSkyF);
++    diffuseColor.rgb = mix(diffuseColor.rgb, fwGlassF, fwCov);
+   }
+ }
+ `
+diff --git a/src/v2-scene/gouache-air.ts b/src/v2-scene/gouache-air.ts
+index e70a3b7..62bd22a 100644
+--- a/src/v2-scene/gouache-air.ts
++++ b/src/v2-scene/gouache-air.ts
+@@ -382,34 +382,36 @@ export function softCloudy<M extends THREE.MeshLambertMaterial>(m: M): M {
+ #endif
+   vec3 cdN = normalize(vNormal);
+   vec3 cdWn = normalize((vec4(cdN, 0.0) * viewMatrix).xyz);
+-  float cdSide = 0.55 * smoothstep(-0.2, 0.45, dot(cdN, cdSunV)) + 0.45 * smoothstep(-0.3, 0.3, cdWn.y);
+-  float cdLit = smoothstep(0.5, 0.78, cdSide);
++  float cdPuff = sin(vCdP.x * 4.4 + vCdP.z * 3.1) * cos(vCdP.y * 4.2 - vCdP.x * 2.5) * 0.16
++               + sin(vCdP.z * 7.2 - vCdP.y * 5.1) * 0.08;
++  float cdSide = 0.55 * smoothstep(-0.22, 0.42, dot(cdN, cdSunV) + cdPuff) + 0.45 * smoothstep(-0.28, 0.34, cdWn.y + cdPuff * 0.65);
++  float cdLit = smoothstep(0.42, 0.76, cdSide);
+   vec3 cdSk = cdSkyC / max(max(cdSkyC.r, cdSkyC.g), max(cdSkyC.b, 1e-3));
+   vec3 cdShade = mix(vec3(0.6), cdSk * 0.62, 0.45) * clamp(dot(cdSkyC, vec3(0.33)) * 0.9, 0.35, 1.0);
+-  float cdT = 0.5 * cdLit + 0.5 * smoothstep(-0.55, 0.25, vCdP.y);
++  float cdT = 0.5 * cdLit + 0.5 * smoothstep(-0.55, 0.25, vCdP.y + cdPuff * 0.45);
+   vec3 cdTop = max(gl_FragColor.rgb, diffuseColor.rgb * 0.97);
+-${graded ? `${styled ? `  cdTop = mix(cdTop, cdTop * vec3(1.04, 1.01, 0.94), 0.5) * gdCloudTop;
+-  vec3 cdDeep = mix(gdCloudBelly * mix(0.9, 1.0, smoothstep(-0.5, 0.1, vCdP.y)), vec3(0.62, 0.76, 0.94), uStyleMode > 0.5 && uStyleMode < 1.5 ? 0.32 : 0.0);
++${graded ? `${styled ? `  cdTop = mix(cdTop, cdTop * vec3(1.10, 1.06, 0.98), 0.72) * gdCloudTop;
++  vec3 cdDeep = mix(gdCloudBelly * mix(0.86, 1.02, smoothstep(-0.5, 0.15, vCdP.y + cdPuff * 0.4)), vec3(0.56, 0.70, 0.90), uStyleMode > 0.5 && uStyleMode < 1.5 ? 0.54 : 0.0);
+   if (uStyleMode > 1.5 && uStyleMode < 2.5) {
+-    cdTop = mix(cdTop, vec3(1.02, 0.99, 0.91), 0.35);
+-    cdDeep = mix(cdDeep, vec3(0.74, 0.78, 0.86), 0.28);
++    cdTop = mix(cdTop, vec3(1.06, 1.02, 0.94), 0.42);
++    cdDeep = mix(cdDeep, vec3(0.70, 0.75, 0.86), 0.34);
+   } else if (uStyleMode > 2.5 && uStyleMode < 3.5) {
+-    cdTop = mix(cdTop, vec3(1.03, 0.99, 0.91), 0.42);
+-    cdDeep = mix(cdDeep, vec3(0.68, 0.78, 0.92), 0.44);
++    cdTop = mix(cdTop, vec3(1.06, 1.02, 0.93), 0.48);
++    cdDeep = mix(cdDeep, vec3(0.64, 0.75, 0.91), 0.48);
+   } else if (uStyleMode > 3.5) {
+-    cdTop = mix(cdTop, vec3(1.03, 1.02, 1.00), 0.38);
+-    cdDeep = mix(cdDeep, vec3(0.70, 0.80, 0.92), 0.34);
++    cdTop = mix(cdTop, vec3(1.08, 1.06, 1.02), 0.46);
++    cdDeep = mix(cdDeep, vec3(0.66, 0.77, 0.92), 0.42);
+   }` : `  cdTop *= gdCloudTop;
+   vec3 cdDeep = gdCloudBelly * mix(0.9, 1.0, smoothstep(-0.5, 0.1, vCdP.y));`}
+-  cdT = 0.35 * cdLit + 0.65 * smoothstep(-0.2, 0.6, vCdP.y);
+-  gl_FragColor.rgb = mix(cdDeep, cdTop, smoothstep(0.15, 0.7, cdT));` : `  vec3 cdDeep = mix(cdShade, cdTop * vec3(0.9, 0.92, 0.98), 0.8);
++  cdT = 0.42 * cdLit + 0.58 * smoothstep(-0.24, 0.56, vCdP.y + cdPuff * 0.65);
++  gl_FragColor.rgb = mix(cdDeep, cdTop, smoothstep(0.14, 0.68, cdT));` : `  vec3 cdDeep = mix(cdShade, cdTop * vec3(0.9, 0.92, 0.98), 0.8);
+   gl_FragColor.rgb = mix(cdDeep, cdTop, cdT);`}
+   vec3 cdCam = normalize(vViewPosition);
+   float cdEdge = 1.0 - abs(dot(cdN, cdCam));
+   float cdBack = max(dot(-cdCam, cdSunV), 0.0);
+   float cdLow = 1.0 - smoothstep(0.15, 0.55, (vec4(cdSunV, 0.0) * viewMatrix).y);
+-${graded && styled ? `  float cdRimK = uStyleMode > 0.5 ? 0.42 : 0.35;
+-  gl_FragColor.rgb += cdSunC * pow(cdEdge, 2.5) * (0.20 + 0.80 * cdBack * cdBack) * (0.22 + 0.78 * cdLow) * cdRimK * cdLit;` : `  gl_FragColor.rgb += cdSunC * pow(cdEdge, 2.5) * (0.15 + 0.85 * cdBack * cdBack) * cdLow * 0.35 * cdLit;`}
++${graded && styled ? `  float cdRimK = uStyleMode > 0.5 ? 0.78 : 0.42;
++  gl_FragColor.rgb += cdSunC * pow(cdEdge, 2.2) * (0.30 + 0.70 * cdBack * cdBack) * (0.32 + 0.68 * cdLow) * cdRimK * (0.3 + 0.7 * cdLit);` : `  gl_FragColor.rgb += cdSunC * pow(cdEdge, 2.5) * (0.15 + 0.85 * cdBack * cdBack) * cdLow * 0.35 * cdLit;`}
+ }
+ ${graded ? `#if defined(USE_FOG) && !defined(CD_BANK)
+ vec3 cdPre = gl_FragColor.rgb;
+diff --git a/src/v2-scene/hillside.test.ts b/src/v2-scene/hillside.test.ts
+index 7318af1..803d500 100644
+--- a/src/v2-scene/hillside.test.ts
++++ b/src/v2-scene/hillside.test.ts
+@@ -20,9 +20,9 @@ it('varies green slopes continuously in world space without tinting snow or dry
+   }
+ })
+
+-it('reserves ordinary hillside silhouettes only at high detail or above and caps the cost at 1840 triangles', () => {
+-  expect(hillsideCards(GEOMETRY.low.treeDensity)).toBe(0)
+-  expect(hillsideCards(GEOMETRY.medium.treeDensity)).toBe(0)
++it('scales hillside silhouettes with detail and caps the cost at 1840 triangles', () => {
++  expect(hillsideCards(GEOMETRY.low.treeDensity)).toBe(140)
++  expect(hillsideCards(GEOMETRY.medium.treeDensity)).toBe(240)
+   expect(hillsideCards(GEOMETRY.high.treeDensity)).toBe(414)
+   expect(hillsideCards(GEOMETRY.epic.treeDensity) * 4).toBe(1840)
+ })
+diff --git a/src/v2-scene/hillside.ts b/src/v2-scene/hillside.ts
+index 22d7b0a..3777128 100644
+--- a/src/v2-scene/hillside.ts
++++ b/src/v2-scene/hillside.ts
+@@ -2,9 +2,11 @@ import type { Color } from 'three'
+ import { GEOMETRY } from '../shared/detail'
+ import { vnoise } from '../shared-scene/gouache'
+
+-// Leave Low and Medium on their existing scatter pass and triangle budget.
++// Keep low and medium tiers lean while breaking up bare hillsides with a small silhouette budget.
+ export function hillsideCards(density: number): number {
+-  return density < GEOMETRY.high.treeDensity ? 0 : Math.round(Math.min(2, density) * 230)
++  if (density < GEOMETRY.medium.treeDensity) return 140
++  if (density < GEOMETRY.high.treeDensity) return 240
++  return Math.round(Math.min(2, density) * 230)
+ }
+
+ // Session metres keep patches continuous across cells, including terrain repaints.
+diff --git a/src/v2-scene/painted-relief.ts b/src/v2-scene/painted-relief.ts
+index 8a18520..d09a8ac 100644
+--- a/src/v2-scene/painted-relief.ts
++++ b/src/v2-scene/painted-relief.ts
+@@ -20,19 +20,36 @@ export function paintedRelief<M extends THREE.MeshLambertMaterial>(land: M): M {
+   land.addEventListener('dispose', release)
+   const prior = land.onBeforeCompile
+   const key = land.customProgramCacheKey()
+-  land.customProgramCacheKey = () => key + '|painted-relief'
++  land.customProgramCacheKey = () => key + '|painted-relief3'
+   land.onBeforeCompile = (sh, renderer) => {
+     prior.call(land, sh, renderer)
+     sh.uniforms.reliefMarks = { value: marks }
+     const decl = 'varying vec4 vRelief;\n'
++    const prNoiseGlsl = `
++float prHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++float prNoise(vec2 p) {
++  vec2 i = floor(p);
++  vec2 f = fract(p);
++  f = f * f * (3.0 - 2.0 * f);
++  return mix(
++    mix(prHash(i), prHash(i + vec2(1.0, 0.0)), f.x),
++    mix(prHash(i + vec2(0.0, 1.0)), prHash(i + vec2(1.0, 1.0)), f.x),
++    f.y
++  );
++}
++`
+     sh.vertexShader = decl + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+       vRelief = vec4(position, 1. - abs(normal.y));`)
+     // Run before road paint. Use original map metres so skirts, distant
+     // curvature and transitions between levels cannot move the pattern.
+-    sh.fragmentShader = decl + 'uniform sampler2D reliefMarks;\n' + sh.fragmentShader.replace(
++    sh.fragmentShader = decl + 'uniform sampler2D reliefMarks;\n' + prNoiseGlsl + sh.fragmentShader.replace(
+       '#include <color_fragment>', `#include <color_fragment>
++    vec2 relGrad = vec2(0.0);
++    float relH = 0.0;
++    float relBump = 0.0;
+     {
+       vec3 p = vRelief.xyz;
++      float viewDist = length(vViewPosition);
+       float grade = smoothstep(.009, .17, vRelief.w);
+       vec4 mass = texture2D(reliefMarks, (p.xz + vec2(.075,-.12)*p.y) * .001905);
+       vec4 rock = texture2D(reliefMarks, mat2(.004,-.006,.005,.004)*(p.xz+vec2(-.21,.23)*p.y)*.89);
+@@ -40,29 +57,126 @@ export function paintedRelief<M extends THREE.MeshLambertMaterial>(land: M): M {
+       vec3 base = diffuseColor.rgb;
+       float snow = smoothstep(.42,.79,min(base.g,base.b));
+       float brush = .42*mass.r+.12*mass.g+.21*rock.r+.16*rock.g+.09*tuft.r;
+-      float patchLight = smoothstep(.46,.56,brush);
++      float patchLight = smoothstep(.44,.57,brush);
+       float fleck = .59*rock.g+.31*tuft.g+.10*tuft.b;
+-      float shale = smoothstep(.54,.635,.72*rock.r+.16*mass.g+.12*tuft.g);
++      float shale = smoothstep(.52,.635,.72*rock.r+.16*mass.g+.12*tuft.g);
+       float alpine = smoothstep(550.,1450.,p.y);
+-      float grass = smoothstep(.018,.1,base.g-max(base.b,base.r*.86));
+-      vec3 turf = mix(vec3(.017,.072,.054),vec3(.305,.434,.078),patchLight);
+-      vec3 stone = mix(vec3(.054,.061,.12),vec3(.381,.361,.366),fleck);
+-      vec3 dabs = mix(base,turf,grass*(.14+.24*alpine));
++      float grass = smoothstep(.015,.095,base.g-max(base.b,base.r*.85));
++      // Resolve grass only where a patch spans several pixels. Across
++      // the valley let the mipmapped atlas carry the hillside instead.
++      float footprint = max(length(dFdx(p)), length(dFdy(p)));
++      float grassDetail = 1. - smoothstep(.18, 1.35, footprint);
++      float clump = .5;
++      float blade = .5;
++      if (grassDetail > .001) {
++        clump += grassDetail * (prNoise(p.xz * .42) - .5);
++        blade += (1. - smoothstep(.06, .30, footprint)) * (prNoise(p.xz * 2.1 + vec2(0., p.x * .6)) - .5);
++      }
++      float grassTex = clump * .58 + blade * .42;
++      vec3 turfDark = vec3(.040,.126,.068);
++      vec3 turfLit = vec3(.32,.44,.144);
++      vec3 turf = mix(turfDark, turfLit, clamp(patchLight * .68 + grassTex * .45 - .08, 0.0, 1.0));
++      vec3 stone = mix(vec3(.052,.062,.128),vec3(.41,.385,.382),fleck);
++      vec3 dabs = mix(base, turf, grass * (.24 + .26 * alpine + .14 * (1.0 - smoothstep(140., 680., viewDist))));
++      // Subtle close-range wildflower / clover dapple inside sunlit meadows
++      float meadowNear = (1.0 - smoothstep(24., 110., viewDist)) * grass * (1.0 - snow) * (1. - smoothstep(.05,.24,footprint));
++      if (meadowNear > .01) {
++        float flower = smoothstep(.86, .95, prNoise(p.xz * 3.4 + vec2(7.3, -4.1))) * smoothstep(.42, .72, clump);
++        float warmF = step(.45, prHash(floor(p.xz * 1.9)));
++        vec3 petal = mix(vec3(.92, .91, .76), vec3(.96, .80, .34), warmF);
++        dabs = mix(dabs, petal, flower * meadowNear * .28);
++      }
+       // Resolve stands of trees into broken patches of canopy farther up
+       // the slope. Use the same mipmapped strokes on both terrain rings.
+       float slope = smoothstep(.007,.045,vRelief.w)*(1.-smoothstep(.18,.31,vRelief.w));
+-      float range = smoothstep(100.,390.,length(vViewPosition));
++      float range = smoothstep(95.,360.,viewDist);
+       float leaf = smoothstep(.015,.095,base.g-base.b)*smoothstep(.72,.96,base.g/max(.001,base.r));
+       float belt = slope*range*leaf*(1.-smoothstep(1750.,2100.,p.y));
+-      float grove = smoothstep(.38,.57,.65*mass.r+.21*mass.g+.14*rock.r);
+-      vec3 canopy = mix(vec3(.012,.052,.04),vec3(.092,.216,.063),smoothstep(.22,.85,rock.g));
+-      dabs = mix(dabs,canopy,.84*belt*grove);
+-      // Keep isolated rock ledges on the steep faces above the trees.
+-      float exposure = smoothstep(.07,.24,vRelief.w);
+-      dabs = mix(dabs,stone,alpine*grade*(.18+.63*shale+.16*exposure)*(1.-.84*belt*grove));
+-      dabs *= (.91+.17*patchLight)*(.98+.32*(tuft.b-.5)+.21*(tuft.a-.5)+.17*(rock.b-.5));
+-      diffuseColor.rgb = mix(dabs,base,snow);
++      float grove = smoothstep(.36,.56,.65*mass.r+.21*mass.g+.14*rock.r);
++      vec3 canopy = mix(vec3(.012,.056,.042),vec3(.102,.236,.068),smoothstep(.20,.84,rock.g));
++      dabs = mix(dabs,canopy,.88*belt*grove);
++      // Chiseled rock cliffs, horizontal geological strata, and vertical crag fissures
++      float exposure = smoothstep(.07,.23,vRelief.w);
++      float cliff = smoothstep(.11,.28,vRelief.w);
++      float rockMask = max(alpine*grade*(.20+.64*shale+.18*exposure),cliff*(.44+.50*shale));
++      float stoneL = dot(stone,vec3(.2126,.7152,.0722));
++      float baseL = max(dot(base,vec3(.2126,.7152,.0722)),.04);
++      vec3 localStone = mix(stone,base*clamp(stoneL/baseL,.55,1.45),.30);
++      float rockFade = 1.0 - smoothstep(260., 1600., viewDist);
++      float strataCoarse = sin(p.y * .55 + mass.r * 3.8 + rock.r * 2.2);
++      float strataFine = sin(p.y * 1.85 + tuft.r * 3.0);
++      float strataBand = smoothstep(-.15, .65, strataCoarse * .7 + strataFine * .3);
++      float crag = 1.0 - smoothstep(.0, .24, abs(prNoise(vec2((p.x + p.z) * .14, p.y * .045)) - .5));
++      float ledge = smoothstep(.42, .85, rock.g) * (1.0 - crag * .65);
++      vec3 rockTint = mix(vec3(.68, .74, .88), vec3(1.10, 1.04, .94), clamp(strataBand * .7 + ledge * .38, 0.0, 1.0));
++      localStone *= mix(vec3(1.0), rockTint, rockFade * .88 + .12);
++      float strata = 1. - .22 * smoothstep(.30, .78, abs(sin(p.y * .46 + mass.r * 3.2))) * rockMask * rockFade;
++      dabs = mix(dabs, localStone, rockMask * (1. - .86 * belt * grove));
++      dabs *= mix(1.0, .72, crag * rockMask * rockFade * .65) * strata;
++      // Break up bare ground, dry earth, and valley flats with warm ochre/sienna stipple
++      float dryMask = (1. - grass) * (1. - rockMask * .6) * (1. - snow * .85);
++      float dryCoarse = .5, dryFine = .5;
++      if (grassDetail > .001 && grass < .999) {
++        dryCoarse += grassDetail * (prNoise(p.xz * .35 + vec2(3.7, -2.1)) - .5);
++        dryFine += (1. - smoothstep(.06,.32,footprint)) * (prNoise(p.xz * 1.9 + vec2(-5.4, 8.2)) - .5);
++      }
++      float dryPat = dryCoarse * .6 + dryFine * .4;
++      vec3 dryBrush = mix(vec3(.80, .75, .74), vec3(1.14, 1.03, .86), smoothstep(.22, .78, dryPat));
++      vec3 dryTuft = mix(vec3(.86, .92, .78), vec3(1.06, .98, .84), patchLight);
++      dabs *= mix(vec3(1.), mix(dryBrush, dryTuft, .25 * dryCoarse), dryMask * .72);
++      dabs *= (.88 + .23 * patchLight) * (.96 + .36 * (tuft.b - .5) + .24 * (tuft.a - .5) + .20 * (rock.b - .5));
++      // Close-range micro-detail & procedural height for crisp directional bump
++      float nearK = 1. - smoothstep(14., 85., viewDist);
++      float microVar = 0.0;
++      if (nearK > .005) {
++        vec4 micro = texture2D(reliefMarks, p.xz * .24 + vec2(.17, -.23));
++        microVar = (micro.a - .5) * .26 + (micro.b - .5) * .16;
++        dabs *= 1. + microVar * nearK * (1. - snow * .65);
++        relGrad += vec2(micro.b - .5, micro.a - .5) * (.09 * nearK);
++      }
++      relH = (strataCoarse * .42 + strataFine * .22 - crag * .68) * rockMask * rockFade * 1.35
++           + (grassTex - .5) * grass * (.34 + .28 * nearK)
++           + (dryPat - .5) * dryMask * (.28 + .22 * nearK);
++      relBump = (1.0 - snow * .7) * max(rockMask * rockFade * 0.95, (1.0 - smoothstep(65., 380., viewDist)) * 0.52);
++      relGrad += vec2(rock.g - rock.b, tuft.b - tuft.a) * (.12 * (1. - smoothstep(140., 760., viewDist)) * (1. - snow * .5) * (.60 + .95 * rockMask));
++      // Keep the near meadows warm, with a cooler, quieter sequence of
++      // ridges behind them. Work on albedo so moonlight and cloud shade
++      // still apply, and leave the snow colour to the season palette.
++      float distanceAir = smoothstep(120., 1850., viewDist);
++      float landLuma = dot(dabs, vec3(.2126,.7152,.0722));
++      vec3 mineral = vec3(.89, .97, 1.06) * landLuma;
++      dabs = mix(dabs, mineral, .14 * grass + .18 * rockMask + .24 * distanceAir);
++      vec3 skylight = vec3(.155,.218,.305);
++      dabs = mix(dabs, skylight, distanceAir * (.29 + .14 * (1. - patchLight)));
++      diffuseColor.rgb = mix(dabs, base, snow);
+     }`)
++    if (sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
++      sh.fragmentShader = sh.fragmentShader.replace(
++        '#include <normal_fragment_maps>',
++        `#include <normal_fragment_maps>
++      if (relBump > 0.005) {
++        vec3 prDpx = dFdx(-vViewPosition);
++        vec3 prDpy = dFdy(-vViewPosition);
++        vec3 prR1 = cross(prDpy, normal);
++        vec3 prR2 = cross(normal, prDpx);
++        float prDet = dot(prDpx, prR1);
++        if (abs(prDet) > 1e-8) {
++          vec3 prGrad = sign(prDet) * (dFdx(relH) * prR1 + dFdy(relH) * prR2);
++          float prGL = length(prGrad);
++          if (prGL > 1e-6) {
++            float prMax = abs(prDet) * 0.55;
++            if (prGL > prMax) prGrad *= prMax / prGL;
++            normal = normalize(abs(prDet) * normal - relBump * 0.055 * prGrad);
++          }
++        }
++      }
++      if (dot(relGrad, relGrad) > 1e-8) {
++        vec3 relT = normalize(cross(abs(normal.y) < .92 ? vec3(0., 1., 0.) : vec3(1., 0., 0.), normal));
++        vec3 relB = cross(normal, relT);
++        normal = normalize(normal + relT * relGrad.x + relB * relGrad.y);
++      }`,
++      )
++    }
+   }
+   return land
+ }
+diff --git a/src/v2-scene/painted-sky.ts b/src/v2-scene/painted-sky.ts
+index 7070c3c..1e7440b 100644
+--- a/src/v2-scene/painted-sky.ts
++++ b/src/v2-scene/painted-sky.ts
+@@ -81,13 +81,24 @@ const SKY_DRAMA_PARS = `uniform vec3 uSkySunRaw;
+ uniform vec3 uSkyTwilight;
+ uniform float uSkyGlowK;
+ uniform float uSkyDayK;
++float sdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++float sdNoise(vec2 p) {
++  vec2 i = floor(p);
++  vec2 f = fract(p);
++  f = f * f * (3.0 - 2.0 * f);
++  return mix(
++    mix(sdHash(i), sdHash(i + vec2(1.0, 0.0)), f.x),
++    mix(sdHash(i + vec2(0.0, 1.0)), sdHash(i + vec2(1.0, 1.0)), f.x),
++    f.y
++  );
++}
+ `
+
+ const END_FROM = 'gl_FragColor=vec4(c,1.0);'
+
+ // Injected right before gl_FragColor=vec4(c,1.0); (and before/after DOME_NIGHT_BLOCK — both add onto `c`):
+ // dithered gouache staircase bands, azimuthal warm horizon wrap toward a low sun, anti-sun Belt of Venus,
+-// inner gouache solar ring, and radial crepuscular light fan.
++// delicate high-altitude procedural cirrus wisps, inner gouache solar ring, and radial crepuscular light fan.
+ const SKY_DRAMA_BLOCK = `if (uSkyDayK > 0.001) {
+   float sdIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+   float sdH = h + sdIgn * 0.012;
+@@ -105,17 +116,33 @@ const SKY_DRAMA_BLOCK = `if (uSkyDayK > 0.001) {
+   float sdLowBand = (1.0 - smoothstep(-0.02, 0.34, sdH)) * smoothstep(-0.18, 0.02, sdH);
+   float sdSunWrap = pow(max(sdAz, 0.0), 2.2) * sdLowBand * uSkyGlowK;
+   float sdAntiWrap = pow(max(-sdAz, 0.0), 1.6) * (1.0 - smoothstep(0.0, 0.26, sdH)) * smoothstep(-0.12, 0.03, sdH) * uSkyGlowK;
+-  c = mix(c, mix(bot, uSkySunRaw, 0.52) * 1.08, sdSunWrap * 0.56);
+-  c = mix(c, uSkyTwilight, sdAntiWrap * 0.40);
++  c = mix(c, mix(bot, uSkySunRaw, 0.52) * 1.08, sdSunWrap * 0.58);
++  c = mix(c, uSkyTwilight, sdAntiWrap * 0.42);
++
++  // High-altitude procedural cirrus filaments projected across the sky dome (zero extra meshes/VRAM)
++  if (d.y > 0.03) {
++    vec2 sdSkyUv = d.xz / (d.y + 0.14);
++    vec2 sdFlowA = sdSkyUv * vec2(1.45, 0.34) + vec2(0.18, 0.42);
++    vec2 sdFlowB = mat2(0.92, -0.39, 0.39, 0.92) * sdSkyUv * vec2(2.6, 0.62) + vec2(-1.3, 0.85);
++    float sdWispA = sdNoise(sdFlowA);
++    float sdWispB = sdNoise(sdFlowB);
++    float sdWispC = sdNoise(sdFlowA * 2.4 + vec2(sdWispB * 1.4, -0.6));
++    float sdCirrus = smoothstep(0.56, 0.88, sdWispA * 0.52 + sdWispB * 0.28 + sdWispC * 0.20);
++    float sdFade = smoothstep(0.03, 0.20, d.y) * (1.0 - smoothstep(0.68, 0.97, d.y));
++    float sdSunTint = pow(max(s, 0.0), 3.0) * (0.45 + 0.55 * uSkyGlowK);
++    vec3 sdWispCol = mix(vec3(0.96, 0.97, 1.0), mix(vec3(1.0, 0.95, 0.86), uSkySunRaw * 1.15, 0.55), sdSunTint);
++    c = mix(c, sdWispCol, sdCirrus * sdFade * (0.28 + 0.22 * uSkyGlowK) * uSkyDayK);
++  }
+
+-  float sdRing = smoothstep(0.9945, 0.9982, s) * 0.32 * uSkyDayK;
++  float sdRing = smoothstep(0.9935, 0.9980, s) * 0.44 * uSkyDayK;
++  float sdAura = pow(max(s, 0.0), 10.0) * (0.10 + 0.22 * uSkyGlowK) * uSkyDayK;
+   vec3 sdUpAx = abs(sdSun.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+   vec3 sdRight = normalize(cross(sdUpAx, sdSun));
+   vec3 sdUp = cross(sdSun, sdRight);
+   float sdAng = atan(dot(d, sdUp), dot(d, sdRight));
+   float sdFanWave = 0.5 + 0.5 * sin(sdAng * 5.0 + 0.7) * cos(sdAng * 3.0 - 0.4);
+   float sdFanMask = pow(s, 3.2) * (1.0 - smoothstep(0.996, 0.9995, s)) * smoothstep(-0.05, 0.28, d.y + 0.08) * (1.0 - smoothstep(0.25, 0.65, d.y));
+-  c += sunCol * sdRing + mix(sunCol, uSkySunRaw, 0.6) * (sdFanWave * sdFanMask * uSkyGlowK * 0.18);
++  c += sunCol * (sdRing + sdAura) + mix(sunCol, uSkySunRaw, 0.6) * (sdFanWave * sdFanMask * uSkyGlowK * 0.22);
+ }
+ `
+
+diff --git a/src/v2-scene/terrain-look.ts b/src/v2-scene/terrain-look.ts
+index 5ec7552..c6bdc34 100644
+--- a/src/v2-scene/terrain-look.ts
++++ b/src/v2-scene/terrain-look.ts
+@@ -280,7 +280,7 @@ export function shadeTerrain<M extends THREE.MeshLambertMaterial>(m: M, strata:
+   // Use the virtual landscapes' smooth land and directional brushwork.
+   // Keep the map's own cover colours, roads and seasonal snow underneath.
+   if (engineDebug().paintedRelief && !groundDetailOff()) {
+-    const meadow = withGroundDetail(m, { noise: false, speckle: false, mown: true, slope: true })
++    const meadow = withGroundDetail(m, { noise: false, speckle: false, mown: true, slope: true, crease: true })
+     return withAlpenglow(withBakedAO(wrapRamp(paintedRelief(withWindWaves(meadow)))))
+   }
+   const base = strata ? strataGround(m) : withStrataLite(m)
+diff --git a/src/v2-scene/tree-light.ts b/src/v2-scene/tree-light.ts
+index b53464e..e1fab49 100644
+--- a/src/v2-scene/tree-light.ts
++++ b/src/v2-scene/tree-light.ts
+@@ -10,7 +10,7 @@ import { airOff, gradeRimGlsl } from './gouache-air'
+ import { GRADE_UNIFORMS, gradeOff } from './painted-light'
+
+ /** Base and top factors over a crown's height, the trunk's, and the darkest underside / interior share */
+-export const SHADE = { base: 0.75, top: 1.1, trunk: 0.85, under: 0.9, inner: 0.96 } as const
++export const SHADE = { base: 0.64, top: 1.20, trunk: 0.80, under: 0.82, inner: 0.90 } as const
+
+ const cache = new WeakMap<THREE.BufferGeometry, THREE.BufferAttribute>()
+
+@@ -95,13 +95,37 @@ export function crownLight<M extends THREE.Material>(m: M, mode: 'tree' | 'card'
+       sh.uniforms.rimColor = FX.rimColor
+       sh.uniforms.rimAmt = FX.rimAmt
+     }
+-    if (mode === 'tree') sh.vertexShader = CROWN_LIGHT.vertexHead + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + CROWN_LIGHT.vertexBody)
++    if (mode === 'tree') {
++      sh.vertexShader = 'varying vec3 vCwW;\n' + CROWN_LIGHT.vertexHead + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + CROWN_LIGHT.vertexBody + 'vCwW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef USE_INSTANCING\nvCwW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#endif\n')
++    } else {
++      sh.vertexShader = 'varying vec3 vCwW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCwW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef USE_INSTANCING\nvCwW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#endif\n')
++    }
+     const n = mode === 'card' ? 'cwFlatN' : 'normal'
+     const flat = mode !== 'card' ? '' : 'vec3 cwFlatN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)) + vec3(0.0, 1e-12, 0.0));\n'
+-    sh.fragmentShader = (graded ? 'uniform vec3 gdRim;\nuniform float gdRimAmt;\n' : CROWN_LIGHT.fragHead) + sh.fragmentShader
++    sh.fragmentShader = 'varying vec3 vCwW;\n' + (graded ? 'uniform vec3 gdRim;\nuniform float gdRimAmt;\n' : CROWN_LIGHT.fragHead) + sh.fragmentShader
++      .replace('#include <color_fragment>', `#include <color_fragment>
++{
++  float cwLeaf = sin(vCwW.x * 1.45 + vCwW.z * 1.15) * cos(vCwW.y * 1.75 - vCwW.x * 0.9) * 0.5
++               + sin(vCwW.z * 3.1 - vCwW.y * 2.4 + vCwW.x * 2.2) * 0.5;
++  float cwLeafK = smoothstep(-0.65, 0.65, cwLeaf);
++  vec3 cwWarm = vec3(1.13, 1.11, 0.88);
++  vec3 cwCool = vec3(0.76, 0.89, 0.90);
++  diffuseColor.rgb *= mix(cwCool, cwWarm, cwLeafK * 0.72 + 0.14);
++}`)
+       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + flat + (airOff() ? CROWN_LIGHT.wrap(n) : ''))
+-      .replace('#include <fog_fragment>', (graded ? gradeRimGlsl(n, 1) : CROWN_LIGHT.rim(n)) + '\n#include <fog_fragment>')
++      .replace('#include <fog_fragment>', (graded ? gradeRimGlsl(n, 1) : CROWN_LIGHT.rim(n)) + `
++#if NUM_DIR_LIGHTS > 0
++{
++  vec3 cwV = normalize(vViewPosition);
++  vec3 cwL = directionalLights[0].direction;
++  float cwBack = pow(max(dot(-cwV, cwL), 0.0), 3.0);
++  float cwEdge = 1.0 - clamp(abs(dot(${n}, cwV)), 0.0, 1.0);
++  float cwSunL = smoothstep(0.12, 0.55, dot(directionalLights[0].color, vec3(0.2126, 0.7152, 0.0722)));
++  gl_FragColor.rgb += diffuseColor.rgb * directionalLights[0].color * (cwBack * (0.28 + 0.56 * cwEdge) * 0.38 * cwSunL);
++}
++#endif
++#include <fog_fragment>`)
+   }
+-  m.customProgramCacheKey = () => prevKey + '-crown' + mode + (airOff() ? '' : 'a') + (graded ? 'g' : '')
++  m.customProgramCacheKey = () => prevKey + '-crown' + mode + 't' + (airOff() ? '' : 'a') + (graded ? 'g' : '')
+   return m
+ }
+diff --git a/src/v2-scene/village-surface.ts b/src/v2-scene/village-surface.ts
+index 56a382c..49f6272 100644
+--- a/src/v2-scene/village-surface.ts
++++ b/src/v2-scene/village-surface.ts
+@@ -17,16 +17,40 @@ export function villageSurface(m: THREE.MeshLambertMaterial) {
+   vec2 along = vec2(normal.z, -normal.x) * inversesqrt(max(.001, dot(normal.xz, normal.xz)));
+   vec2 uv = vec2(dot(position.xz, along), position.y);
+   uv *= mix(vec2(.26, .34), vec2(.37, .54), tile);
+-  float nearWeight = (1.0 - smoothstep(56.0, 155.0, -mvPosition.z)) * (1.0 - smoothstep(.93, .997, up));
++  float nearWeight = (1.0 - smoothstep(75.0, 220.0, -mvPosition.z)) * (1.0 - smoothstep(.93, .997, up));
+   vMasonry = vec4(uv, tile, nearWeight);
+ }`)
+     // The existing grid, glow, dusk lighting and fog all run after this wash.
+     sh.fragmentShader = 'uniform sampler2D villageArch;\nvarying vec4 vMasonry;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
++float archH = 0.0;
++float archBump = 0.0;
+ {
+   vec3 arch = texture2D(villageArch, vMasonry.xy).rgb - .5;
+   float plaster = smoothstep(.08, .33, diffuseColor.g);
+-  float tone = mix((arch.r * .48 + arch.b * .25) * plaster, arch.g * .74, vMasonry.z);
++  float roofRib = sin(vMasonry.x * 16.0) * 0.5 + sin(vMasonry.y * 12.0 + 0.8) * 0.25;
++  float tone = mix((arch.r * .62 + arch.b * .32) * plaster, arch.g * .95 + roofRib * .14, vMasonry.z);
+   diffuseColor.rgb *= 1.0 + tone * vMasonry.w;
++  vec3 roofTint = mix(vec3(.88, .84, .88), vec3(1.12, 1.03, .90), smoothstep(-.24, .24, arch.g));
++  diffuseColor.rgb *= mix(vec3(1.0), roofTint, vMasonry.z * vMasonry.w);
++  archH = mix(arch.r * .55 + arch.b * .35, roofRib * .65 + arch.g * .45, vMasonry.z);
++  archBump = vMasonry.w * (0.45 + 0.55 * vMasonry.z);
++}`)
++      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
++if (archBump > 0.01) {
++  vec3 arDpx = dFdx(-vViewPosition);
++  vec3 arDpy = dFdy(-vViewPosition);
++  vec3 arR1 = cross(arDpy, normal);
++  vec3 arR2 = cross(normal, arDpx);
++  float arDet = dot(arDpx, arR1);
++  if (abs(arDet) > 1e-8) {
++    vec3 arGrad = sign(arDet) * (dFdx(archH) * arR1 + dFdy(archH) * arR2);
++    float arGL = length(arGrad);
++    if (arGL > 1e-6) {
++      float arMax = abs(arDet) * 0.45;
++      if (arGL > arMax) arGrad *= arMax / arGL;
++      normal = normalize(abs(arDet) * normal - archBump * 0.045 * arGrad);
++    }
++  }
+ }`)
+   }
+   m.customProgramCacheKey = () => key + '|village-surface'
+diff --git a/src/v2-scene/water-v2.ts b/src/v2-scene/water-v2.ts
+index 3d46df7..52a9176 100644
+--- a/src/v2-scene/water-v2.ts
++++ b/src/v2-scene/water-v2.ts
+@@ -52,27 +52,50 @@ export function waterV2Sources(): { vertex: string; fragment: string } {
+   let f = withCoastalLight(WATER_FRAG)
+   f = must(f, 'uniform vec2 flow;\nvarying vec3 vWcS;', 'uniform vec2 flow;\nuniform vec3 reflTones[4];\nuniform vec3 beachLit;\nvarying vec2 vRefl;\nvarying vec3 vWcS;')
+   f = must(f, 'void main(){', 'void rpWaterMain(){')
+-  // S3: the sky it mirrors takes a little less of the sea (a warm pale horizon greyed the golden sea): richer colour, same sun road
+-  f = must(f, 'clamp(0.06 + fres * fresAmt * mix(1.0, 0.3, river), 0.0, 0.7)', 'mix(clamp(0.04 + fres * fresAmt * mix(0.55, 0.3, river), 0.0, 0.38), clamp(0.06 + fres * fresAmt, 0.0, 0.7), lake)')
++  // Richer glassy Fresnel reflection (mirrors sky + subtle mountain/shore tone even when SSR is OFF)
++  f = must(f, 'clamp(0.06 + fres * fresAmt * mix(1.0, 0.3, river), 0.0, 0.7)', 'mix(clamp(0.08 + fres * fresAmt * mix(0.85, 0.42, river), 0.0, 0.72), clamp(0.10 + fres * fresAmt, 0.0, 0.78), lake)')
++  f = must(f, '  float n = n1 * 0.6 + n2 * 0.4;',
++    `  float n3 = 0.5;
++  float n4 = 0.5;
++  if (speed > 0.05) {
++    vec2 rd = vel / speed;
++    vec2 rq = vec2(dot(vW.xz, rd), dot(vW.xz, vec2(-rd.y, rd.x)));
++    n3 = vnoise(rq * vec2(0.46, 1.45) - vec2(speed * time * 0.75, 0.0));
++    n4 = vnoise(rq * vec2(1.05, 2.8) - vec2(speed * time * 1.15, 2.1));
++  } else {
++    vec2 cross3 = vec2(flow.x * 0.5 - flow.y * 0.86, flow.y * 0.5 + flow.x * 0.86);
++    n3 = vnoise(vW.xz * 0.58 - cross3 * time * 0.34);
++    n4 = vnoise(vW.xz * 1.35 + flow * time * 0.46);
++  }
++  // Fade individual wavelets to their mean as they become smaller
++  // than a pixel, especially when viewed across the water at low angles.
++  float waveSpan = max(length(dFdx(vW.xz)), length(dFdy(vW.xz)));
++  float fineWave = 1.0 - smoothstep(0.16, 0.80, waveSpan);
++  n4 = mix(0.5, n4, fineWave);
++  n3 = mix(0.5, n3, 1.0 - smoothstep(0.48, 1.8, waveSpan));
++  float n = n1 * 0.44 + n2 * 0.30 + n3 * 0.16 + n4 * 0.10;`)
++  f = must(f, '  vec3 N = normalize(vec3(((n1 - 0.5) * 0.24 * ripN + tilt.x) * open - vSlope.x, 1.0, ((n2 - 0.5) * 0.24 * ripN + tilt.y) * open - vSlope.y));',
++    `  float fineN = (n3 - 0.5) * 0.17 + (n4 - 0.5) * 0.11;
++  vec3 N = normalize(vec3((((n1 - 0.5) * 0.24 + fineN) * ripN + tilt.x) * open - vSlope.x, 1.0, (((n2 - 0.5) * 0.24 - fineN * 0.82) * ripN + tilt.y) * open - vSlope.y));`)
+   f = must(f, '  float streak = 0.0;', '  float streak = 0.0;\n  float riffle = 0.0;')
+   f = must(f, '    streak = smoothstep(0.7, 0.82, n2) * smoothstep(2.2, 2.6, speed);',
+     `    streak = smoothstep(0.7, 0.82, n2) * smoothstep(2.2, 2.6, speed);
+     // S3 riffles: the same two-phase downstream noise (n2: strokes long along the flow) cut in two value steps, a pale crest and a dark trough
+-    riffle = (step(0.6, n2) - 0.6 * step(n2, 0.3)) * smoothstep(1.0, 1.8, speed) * (1.0 - streak) * near;`)
++    riffle = (step(0.56, n2 * 0.65 + n1 * 0.35) - 0.6 * step(n2, 0.3)) * smoothstep(0.9, 1.7, speed) * (1.0 - streak) * near;`)
+   f = must(f, '  col *= 1.0 + (0.08 * step(0.63, n) - 0.05 * step(n, 0.32)) * close * open;',
+-    `  col *= 1.0 + (0.08 * step(0.63, n) - 0.05 * step(n, 0.32)) * close * open;
+-  col *= 1.0 + riffle * 0.13;
++    `  col *= 1.0 + (0.10 * step(0.61, n) - 0.06 * step(n, 0.32)) * close * open;
++  col *= 1.0 + riffle * 0.24;
+   // S3 shore reflection: the land across the shore, painted in its tone, cut by the ripple bands (zero where nothing rises)
+   if (vRefl.x > 0.003) {
+     vec3 tone = reflTones[int(vRefl.y + 0.5)];
+-    float cutB = mix(0.7, mix(0.5, 1.0, step(0.38, n)), close);
+-    col = mix(col, tone, vRefl.x * 0.35 * cutB * open);
++    float cutB = mix(0.72, mix(0.45, 1.0, step(0.36, n)), close);
++    col = mix(col, tone, vRefl.x * 0.42 * cutB * open);
+   }`)
+   // Keep the sea's swell, moving river highlights and winter ice. On
+   // still inland water use continuous normals and short wind strokes.
+   f = must(f, '  vec2 tilt =', `  float lake = (1.0 - vSea) * (1.0 - river);
+   paneK *= 1.0 - lake;
+-  ripN *= 1.0 - lake * 0.19;
++  ripN *= 1.0 - lake * 0.14;
+   vec2 tilt =`)
+   f = must(f, '  // A lighter band along the bank', `  if (lake > 0.5) {
+     // District lake surfaces use shore = depth * 5. Real DEMs are
+@@ -86,18 +109,42 @@ export function waterV2Sources(): { vertex: string; fragment: string } {
+     col = mix(shoal, basin, 0.14 + 0.86 * dk);
+   }
+   // A lighter band along the bank`)
+-  f = must(f, '  col += vec3(0.06, 0.18, 0.16)', `  caustic *= 1.0 - 0.62 * lake;
+-  col += vec3(0.06, 0.18, 0.16)`)
++  f = must(f, '  col += vec3(0.06, 0.18, 0.16) * caustic;', `  caustic *= 1.0 - 0.42 * lake;
++  col += vec3(0.12, 0.30, 0.25) * pow(max(caustic, 0.0), 0.82);`)
++  f = must(f, '  vec3 sky = mix(skyLow, skyMid, smoothstep(0.0, 0.3, R.y));\n  sky = mix(sky, skyTop, smoothstep(0.4, 0.85, R.y));',
++    `  vec3 sky = mix(skyLow, skyMid, smoothstep(0.0, 0.3, R.y));
++  sky = mix(sky, skyTop, smoothstep(0.4, 0.85, R.y));
++  float coastBand = (1.0 - smoothstep(0.04, 0.22, R.y)) * (0.45 + 0.55 * n3) * (1.0 - river * 0.5);
++  sky = mix(sky, mix(reflTones[0], skyLow * 0.58, 0.38), coastBand * 0.42);`)
++  f = must(f, '  col = mix(col, bay * (0.90 + 0.18 * n1), 0.64 * open * smoothstep(0.16, 0.53, sunDir.y));',
++    '  col = mix(col, bay * (0.92 + 0.18 * n1), 0.24 * open * smoothstep(0.16, 0.53, sunDir.y));')
++  f = must(f, 'col = mix(col, vec3(dot(col, vec3(.213,.715,.072))), .13 * open);',
++    'col = mix(col, vec3(dot(col, vec3(.213,.715,.072))), .03 * open);')
++  f = must(f, '  vec3 L = normalize(sunDir);', `  vec3 waterBase = col;
++  vec3 L = normalize(sunDir);`)
+   f = must(f, '  col += sunColor * glint', `  if (lake > 0.5) {
+     vec2 wind = vec2(dot(vW.xz, flow), dot(vW.xz, vec2(-flow.y, flow.x)));
+     float stroke = vnoise(wind * vec2(0.68, 0.10) - vec2(time * 0.28, 0.0));
+-    glint = smoothstep(0.73, 0.92, stroke) * smoothstep(0.45, 0.76, n2) * close * 0.32;
++    glint = smoothstep(0.73, 0.92, stroke) * smoothstep(0.45, 0.76, n2) * close * 0.38;
++    float sunPath = pow(max(dot(R, L), 0.0), 36.0) * (0.35 + 0.65 * n2);
++    glint += sunPath * 0.30;
+   }
++  glint *= mix(0.14, 1.0, fineWave);
++  col += sunColor * pow(max(dot(R, L), 0.0), 190.0) * (0.28 + 1.15 * n4) * fineWave * open * mix(1.0, 0.35, river);
+   col += sunColor * glint`)
++  // Several sun terms overlap at grazing angles. Compress their sum
++  // together to preserve the hue of the reflected light and the water
++  // underneath. Foam and the reflection mask are applied afterwards.
++  f = must(f, '  float wob = (vnoise', `  vec3 sheen = col - waterBase;
++  float glare = max(0.0, max(sheen.r, max(sheen.g, sheen.b)));
++  col = waterBase + sheen / (1.0 + glare * mix(0.95, 0.48, fineWave));
++  float wob = (vnoise`)
++  f = must(f, '  float shoreAmt = max(max(foam * (0.75 + 0.14 * ghibliFoam), crest * mix(0.22, 0.4 + 0.05 * ghibliFoam, vSea) * (1.0 - 0.75 * dioTight)), streak * 0.5) * near * open;',
++    '  float frothy = 0.68 + 0.52 * smoothstep(0.32, 0.78, n3 * 0.6 + n4 * 0.4);\n  float shoreAmt = clamp(max(max(foam * (0.85 + 0.16 * ghibliFoam) * frothy, crest * mix(0.26, 0.48 + 0.08 * ghibliFoam, vSea) * (1.0 - 0.75 * dioTight) * (0.75 + 0.35 * n3)), streak * 0.65) * near * open, 0.0, 1.0);')
+   f = must(f, '  col = mix(col, foamColor, shoreAmt);', `  if (lake > 0.5) {
+     // A triangle spanning three bank points has no shore gradient.
+     // Avoid filling the whole cove with a sheet of bright foam.
+-    shoreAmt *= smoothstep(0.02, 0.26, shoreSlope) * (0.18 + 0.28 * n);
++    shoreAmt *= smoothstep(0.02, 0.26, shoreSlope) * (0.24 + 0.36 * n);
+   }
+   col = mix(col, foamColor, shoreAmt);`)
+   f += `
+diff --git a/src/v2/overlay-grade.test.ts b/src/v2/overlay-grade.test.ts
+new file mode 100644
+index 0000000..21ac39b
+--- /dev/null
++++ b/src/v2/overlay-grade.test.ts
+@@ -0,0 +1,84 @@
++import { describe, expect, it } from 'vitest'
++import { gradeAt, visualPitchAt } from '../shared/route-track'
++import { TrackFollower } from '../engine/track-follower'
++import { resampleRoute } from './map-match'
++import { OverlayTrack } from './overlay-track'
++import { RoadNetwork } from './road-network'
++
++function gap(total: number, elevation: (x: number) => number) {
++  return new OverlayTrack(new RoadNetwork(), resampleRoute([0, total], [0, 0], [0, total]), elevation, elevation)
++}
++
++describe('World v2 gap grades', () => {
++  it.each([.08, -.08, .15, -.15])('keeps a steady %s slope through both endpoints, even on a short ride', grade => {
++    for (const length of [31, 237]) {
++      const height = (x: number) => 450 + x * grade
++      const overlay = gap(length, height)
++      overlay.refresh(0, length)
++      const track = overlay.track
++      const rider = new TrackFollower(track)
++      for (const [i, s] of track.s.entries()) {
++        expect(track.y[i]).toBeCloseTo(height(s), 7)
++        expect(gradeAt(track, s)).toBeCloseTo(grade, 7)
++        expect(rider.gradeAt(s)).toBeCloseTo(grade, 7)
++        expect(Math.tan(visualPitchAt(track, s))).toBeCloseTo(grade, 7)
++      }
++    }
++  })
++
++  it('still bridges an actual depression, with identical heights on incremental refresh', () => {
++    const height = (x: number) => 500 + x * .06 - (x >= 108 && x <= 124 ? 9 : 0)
++    const full = gap(403, height)
++    full.refresh(0, 403)
++    expect(full.track.y[29]).toBeGreaterThan(504)
++    const sliced = gap(403, height)
++    for (let d = 0; d < 403; d += 40) sliced.refresh(d, d + 40)
++    expect(sliced.track.y).toEqual(full.track.y)
++  })
++})
++
++it('keeps the total climb when smoothing a steep road out of a flat junction', () => {
++  const net = new RoadNetwork()
++  const way = { id: 1, k: 'tertiary', osm: [1, 2], x: [0, 302], z: [0, 0] }
++  const height = (x: number) => 400 + .1 * Math.max(0, x - 16)
++  net.ensureProfiles({ dem: { tryDemAt: height }, graph: { ways: [way] },
++    bounds: { minX: -10, maxX: 310, minZ: -10, maxZ: 10 } })
++  // A solved deck with a level junction mouth and an otherwise constant incline.
++  net.heightAt = (_, t) => height(t)
++  net.ridingProfileOf = () => undefined
++  const road = new OverlayTrack(net, resampleRoute(way.x, way.z, way.x), height, height)
++  road.refresh(0, 302)
++  const { y, gradeY, s } = road.track
++  expect(road.onRoad.every(Boolean)).toBe(true)
++  expect(y[4]).toBeCloseTo(400)
++  expect(gradeY![0]).toBeCloseTo(y[0], 5)
++  expect(gradeY!.at(-1)).toBeCloseTo(y.at(-1)!, 5)
++  expect(gradeAt(road.track, 16)).toBeGreaterThan(0)
++  for (let k = 1; k < s.length; k++) {
++    const grade = (gradeY![k] - gradeY![k - 1]) / (s[k] - s[k - 1])
++    expect(grade).toBeGreaterThanOrEqual(-1e-6)
++    expect(grade).toBeLessThan(.12)
++  }
++  const first = gradeY!.slice()
++  road.refresh(20, 72)
++  expect(gradeY).toEqual(first)
++})
++
++it.each([0, 122])('continues the adjoining grade across an isolated missing endpoint at %s m', missing => {
++  const net = new RoadNetwork()
++  const way = { id: 1, k: 'tertiary', osm: [1, 2], x: [0, 122], z: [0, 0] }
++  const height = (x: number) => 450 + x * .08
++  net.ensureProfiles({ dem: { tryDemAt: height }, graph: { ways: [way] },
++    bounds: { minX: -10, maxX: 130, minZ: -10, maxZ: 10 } })
++  net.heightAt = (_, t) => Math.abs(t - missing) < .01 ? NaN : height(t)
++  net.ridingProfileOf = () => undefined
++  const road = new OverlayTrack(net, resampleRoute(way.x, way.z, way.x), height,
++    x => height(x) + (Math.abs(x - missing) < .01 ? 2 : 0))
++  road.refresh(0, 122)
++  const endpoint = missing ? road.track.n - 1 : 0
++  expect(road.onRoad[endpoint]).toBe(0)
++  expect(road.track.y[endpoint]).toBeCloseTo(height(missing) + 2)
++  expect(gradeAt(road.track, missing)).toBeCloseTo(.08)
++  road.refresh(missing, missing)
++  expect(gradeAt(road.track, missing)).toBeCloseTo(.08)
++})
+diff --git a/src/v2/overlay-track.ts b/src/v2/overlay-track.ts
+index b4bbed6..c6803a6 100644
+--- a/src/v2/overlay-track.ts
++++ b/src/v2/overlay-track.ts
+@@ -11,13 +11,13 @@
+ // gaps when asked (more cells came in) and recomputes the window; the arrays change in place so every holder
+ // of the Track reads the new road.
+ import { MAX_GRADE, type Track } from '../shared/route-track'
+-import { limitProfileCurvature, ROAD_GRADE_CHANGE_PER_10M, smoothLinearProfile } from '../shared/road-grade'
++import { limitProfileCurvature, ROAD_GRADE_CHANGE_PER_10M } from '../shared/road-grade'
+ import { CRR_BY_ID, SURFACE_ID, surfaceFromTag } from '../shared/surface'
+ import { ROUTE_ROAD_MIN_M, routeRoadHalf } from './route-road'
+ import { roadSurfaceId } from './road-surface'
+ import { RouteMatcher, type MatchNetwork, type RouteSamples } from './map-match'
+ import { STRIP_HALF_M } from './cell-terrain'
+-import { profileAt, smoothAlong, type Profile, type ProfileClass } from './road-profile'
++import { limitGrades, profileAt, smoothAlong, STEP_M, type Profile, type ProfileClass } from './road-profile'
+
+ /** A route sample this close to its matched way rides the way's centre line; further, the raw polyline */
+ export const SNAP_M = 5
+@@ -371,8 +371,18 @@ export class OverlayTrack {
+               const subY = raw.subarray(w0 - r0, w1 - r0 + 1)
+               let cached = this.gradeWindows.get(w0)
+               if (!cached || cached.raw.length !== subY.length || !cached.raw.every((h, j) => h === subY[j])) {
+-                const deSagged = smoothLinearProfile(subS, subY, KINK_PAD_M)
+-                const smooth = limitProfileCurvature(subS, deSagged, { cap: MAX_GRADE, maxChangePer10m: Math.min(0.022, ROAD_GRADE_CHANGE_PER_10M) })
++                // Join the untouched profile at both ends. Extrapolating the
++                // road through a level mouth used to invent extra climbing
++                // and leave a height step just outside the fitted window.
++                const filtered = smoothAlong(subS, subY, 2 * KINK_PAD_M)
++                const change = Math.min(0.022, ROAD_GRADE_CHANGE_PER_10M)
++                const run = tr.s[w1] - tr.s[w0]
++                const rise = filtered[filtered.length - 1] - filtered[0]
++                // If the anchors themselves demand an impossible slope,
++                // prioritise the trainer cap over closing the height error.
++                const smooth = Math.abs(rise) <= MAX_GRADE * run
++                  ? Array.from(limitGrades(subS, filtered, MAX_GRADE, change * STEP_M / 10))
++                  : limitProfileCurvature(subS, filtered, { cap: MAX_GRADE, maxChangePer10m: change })
+                 if (this.gradeWindows.size >= 64) this.gradeWindows.delete(this.gradeWindows.keys().next().value!)
+                 cached = { raw: subY.slice(), smooth }
+                 this.gradeWindows.set(w0, cached)
+@@ -384,6 +394,21 @@ export class OverlayTrack {
+       }
+       i = r1 + 1
+     }
++
++    // One unmatched station at either end has no separate route strip.
++    // Keep the rider above the terrain, but continue the adjoining grade
++    // so the offset between terrain and road doesn't reach the trainer.
++    if (i0 > 0 && i1 < n - 1) return
++    const extendEnd = (end: number, dir: 1 | -1) => {
++      const near = end + dir, far = near + dir
++      if (this.onRoad[end] || !isSurfaceRoad(near) || !isSurfaceRoad(far)) return
++      const ds = tr.s[far] - tr.s[near]
++      if (Math.abs(ds) < 1e-6) return
++      const grade = Math.max(-MAX_GRADE, Math.min(MAX_GRADE, (gy[far] - gy[near]) / ds))
++      gy[end] = gy[near] + grade * (tr.s[end] - tr.s[near])
++    }
++    if (i0 === 0) extendEnd(0, 1)
++    if (i1 === n - 1) extendEnd(n - 1, -1)
+   }
+
+   /** P4: is the rider inside a drawn tunnel tube at metres `s` along the route */
+@@ -527,6 +552,20 @@ export class OverlayTrack {
+         let lo = Infinity
+         for (let q = k; q >= g0 && tr.s[k] - tr.s[q] <= GAP_CLOSE_M; q--) lo = Math.min(lo, dil[q - g0])
+         for (let q = k + 1; q < g1 && tr.s[q] - tr.s[k] <= GAP_CLOSE_M; q++) lo = Math.min(lo, dil[q - g0])
++        // A valley needs two banks. At a route boundary the truncated
++        // closing window sees only the uphill bank and can flatten up to
++        // GAP_CLOSE_M of a perfectly steady climb or descent. Include the
++        // one-sided maximum from the missing half of the window as well.
++        if (tr.s[k] - tr.s[0] <= GAP_CLOSE_M) {
++          let left = -Infinity
++          for (let q = 0; q <= k; q++) left = Math.max(left, base[q - g0])
++          lo = Math.min(lo, left)
++        }
++        if (tr.s[n - 1] - tr.s[k] <= GAP_CLOSE_M) {
++          let right = -Infinity
++          for (let q = k; q < n; q++) right = Math.max(right, base[q - g0])
++          lo = Math.min(lo, right)
++        }
+         // Only what is deeper than the slack is filled: the noise of an open DEM is left to the ground, a ravine is bridged to within a metre
+         const y = base[k - g0] + Math.max(0, lo - base[k - g0] - GAP_CLOSE_SLACK_M)
+         if (Math.abs(y - tr.y[k]) > 0.01) changed++
+diff --git a/src/v2/verge-kit.test.ts b/src/v2/verge-kit.test.ts
+index 2b74a11..5f22fa8 100644
+--- a/src/v2/verge-kit.test.ts
++++ b/src/v2/verge-kit.test.ts
+@@ -80,14 +80,14 @@ describe('verge kit placement', () => {
+     expect(NO_COVER_BIOMES.has('canary-volcanic')).toBe(true)
+     expect(NO_COVER_BIOMES.size).toBe(1)
+   })
+-  it('the mid-range tier lays half, the switch (density 0) lays none', () => {
++  it('scales verge density by tier and honours explicit half and zero overrides', () => {
+     const full = lay('garrigue', 1).length
+     const half = lay('garrigue', 0.5).length
+     expect(half / full).toBeGreaterThan(0.4)
+     expect(half / full).toBeLessThan(0.6)
+     expect(lay('garrigue', 0)).toHaveLength(0)
+-    expect(kitDensityOf(1)).toBe(0.5)
+-    expect(kitDensityOf(1.3)).toBe(0.5)
++    expect(kitDensityOf(1)).toBe(0.72)
++    expect(kitDensityOf(1.3)).toBe(0.85)
+     expect(kitDensityOf(1.8)).toBe(1)
+     expect(kitDensityOf(4.5)).toBe(1)
+   })
+diff --git a/src/v2/verge-kit.ts b/src/v2/verge-kit.ts
+index c9da4cb..7b4a601 100644
+--- a/src/v2/verge-kit.ts
++++ b/src/v2/verge-kit.ts
+@@ -89,8 +89,8 @@ type Row = typeof TEMPERATE_ROW
+
+ export const rowOf = (id: BiomeId | null | undefined): Row => (id && id !== 'temperate' ? PALETTES[id] : TEMPERATE_ROW)
+
+-/** Kit density of a detail tier: the base phone tier (Low, mid-range) lays half, High and up the full kit */
+-export const kitDensityOf = (flowerDensity: number): number => (flowerDensity >= 1.8 ? 1 : 0.5)
++/** Kit density of a detail tier: Low/Medium keep verges lively without overloading low-spec GPUs, High and up lay the full kit */
++export const kitDensityOf = (flowerDensity: number): number => (flowerDensity >= 1.8 ? 1 : flowerDensity >= 1.3 ? 0.85 : 0.72)
+
+ /** Per instance value jitter, +-6 % */
+ export const VALUE_JITTER = 0.06

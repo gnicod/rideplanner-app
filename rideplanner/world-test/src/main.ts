@@ -39,13 +39,36 @@ import {
   buildTerrainMesh,
   buildWaterMesh,
   groundHeight,
+  roadGradeAt,
   sampleRoadAt,
   WORLD_HALF_M,
   type ShowcaseBiome,
 } from './landscape'
 import { buildSettlement } from './settlement'
 import { ART_THEMES, WORLD_THEMES, type ArtThemeId } from './themes'
+import { setEngineDebug } from '@terrae/engine/tooling/engine/debug'
 import { facetShareOf, styleModeOf } from '@terrae/engine/tooling/shared-scene/world-theme-shader'
+
+const initQ = new URLSearchParams(location.search)
+const shotMode = initQ.get('shot') === '1'
+const reliefMode = initQ.get('relief') === '1' || initQ.get('paintedRelief') === '1'
+const qPostRaw = initQ.get('q')
+const qPostMode: 'full' | 'light' | 'off' =
+  qPostRaw === 'light' || qPostRaw === 'off' ? qPostRaw : 'full'
+const ssrParam = initQ.get('ssr')
+const ssrEnabled = ssrParam === '0' ? false : ssrParam === '1' ? true : qPostMode === 'full'
+const qBiomeRaw = initQ.get('biome')
+const initBiome: ShowcaseBiome =
+  qBiomeRaw === 'med-coast' || qBiomeRaw === 'alpine-high' || qBiomeRaw === 'alpine-valley'
+    ? qBiomeRaw
+    : 'alpine-valley'
+const qSeasonRaw = initQ.get('season')
+const initSeason: Season =
+  qSeasonRaw === 'spring' || qSeasonRaw === 'summer' || qSeasonRaw === 'autumn' || qSeasonRaw === 'winter'
+    ? qSeasonRaw
+    : 'summer'
+
+if (reliefMode) setEngineDebug({ paintedRelief: true })
 
 installLookFog()
 FX.hFog.value.y = 4
@@ -55,7 +78,11 @@ const stage = document.getElementById('stage') as HTMLElement
 const statsEl = document.getElementById('stats') as HTMLElement
 const badgeEl = document.getElementById('theme-badge') as HTMLElement
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: shotMode,
+})
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.setSize(window.innerWidth, window.innerHeight)
 renderer.shadowMap.enabled = true
@@ -96,14 +123,14 @@ const hemi = new THREE.HemisphereLight('#bcd8ff', '#7a8a5a', 1.6)
 scene.add(hemi)
 
 // ---------- Default State: Morning Daylight (clean blue sky & 32° sculptural shadows), Tourmalet Biome, Aquarelle Theme ----------
-let currentSeason: Season = 'summer'
+let currentSeason: Season = initSeason
 let currentLight: V2LightSpec = 'morning'
-let currentBiome: ShowcaseBiome = 'alpine-valley' // Col du Tourmalet / Pyrenean valley palette & air!
+let currentBiome: ShowcaseBiome = initBiome // Col du Tourmalet / Pyrenean valley palette & air!
 let currentTheme: ArtThemeId = 'aquarelle'
 
 const roadSamples = buildCoastalRoadSamples()
 const roadTotal = roadSamples[roadSamples.length - 1].s
-const terrain = buildTerrainMesh(roadSamples, currentSeason, currentBiome, currentTheme)
+const terrain = buildTerrainMesh(roadSamples, currentSeason, currentBiome, currentTheme, reliefMode)
 scene.add(terrain.mesh)
 scene.add(terrain.backdropMesh)
 
@@ -228,10 +255,12 @@ const waterMesh = new THREE.Mesh(buildWaterMesh(), waterMat)
 waterMesh.userData.lookSkip = true
 scene.add(waterMesh)
 
-post = new PostPipeline(renderer, lastBaseLight, 'full')
-post.setTheme(currentTheme)
-post.setReflections(true) // Enable screen-space water reflections of mountains, village & boats!
-post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio())
+if (qPostMode !== 'off') {
+  post = new PostPipeline(renderer, lastBaseLight, qPostMode)
+  post.setTheme(currentTheme)
+  post.setReflections(ssrEnabled) // Enable screen-space water reflections of mountains, village & boats!
+  post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio())
+}
 
 // ---------- Stylized 3D Vehicles, Peloton & Monoplane ----------
 const toon = makeToon()
@@ -490,7 +519,7 @@ SEASON_OPTS.forEach(([se, label]) => {
 
 const riderWrap = document.getElementById('rider-opts')!
 let ttMode = false
-let paused = false
+let paused = shotMode
 const ttBtn = document.createElement('button')
 ttBtn.className = 'pill'
 ttBtn.textContent = 'Aero'
@@ -535,6 +564,10 @@ riderWrap.appendChild(pauseBtn)
 const keys = new Set<string>()
 const hudEl = document.getElementById('hud')!
 const toggleUiBtn = document.getElementById('toggle-ui') as HTMLButtonElement
+if (shotMode) {
+  hudEl.style.display = 'none'
+  toggleUiBtn.style.display = 'none'
+}
 function toggleHud() {
   const hide = hudEl.style.display !== 'none'
   hudEl.style.display = hide ? 'none' : ''
@@ -614,8 +647,11 @@ function legMatrix(a: THREE.Vector3, b: THREE.Vector3): THREE.Matrix4 {
   return LMat.compose(V.addVectors(a, b).multiplyScalar(0.5), Q.setFromUnitVectors(UP, dir.normalize()), S.set(1, len, 1))
 }
 
+let shotFrames = 0
+let rafId = 0
+
 function animate(now: number) {
-  requestAnimationFrame(animate)
+  rafId = requestAnimationFrame(animate)
   const rawDt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000))
   lastNow = now
   const dt = paused ? 0 : rawDt
@@ -647,8 +683,7 @@ function animate(now: number) {
   const heroSpeed = 8.4
   heroS = (heroS + heroSpeed * dt) % roadTotal
   const rs = sampleRoadAt(roadSamples, heroS)
-  const rsAhead = sampleRoadAt(roadSamples, heroS + 2.5)
-  const grade = (rsAhead.y - rs.y) / 2.5
+  const grade = roadGradeAt(roadSamples, rs.s)
   const laneOff = 1.45
   const hx = rs.x + rs.tz * laneOff
   const hz = rs.z - rs.tx * laneOff
@@ -684,8 +719,7 @@ function animate(now: number) {
   for (let i = 0; i < PELOTON_N; i++) {
     const ps = heroS - 5.2 - i * 3.0
     const pr = sampleRoadAt(roadSamples, ps)
-    const pr2 = sampleRoadAt(roadSamples, ps + 2.5)
-    const pg = (pr2.y - pr.y) / 2.5
+    const pg = roadGradeAt(roadSamples, pr.s)
     const lat = 1.15 + ((i % 2) * 0.65 - 0.2)
     const px = pr.x + pr.tz * lat
     const pz = pr.z - pr.tx * lat
@@ -716,8 +750,7 @@ function animate(now: number) {
   for (let i = 0; i < CAR_N; i++) {
     const cs = roadTotal - ((worldTime * 13.0 + i * (roadTotal / CAR_N)) % roadTotal)
     const cr = sampleRoadAt(roadSamples, cs)
-    const cr2 = sampleRoadAt(roadSamples, cs - 3)
-    const cg = (cr2.y - cr.y) / 3
+    const cg = -roadGradeAt(roadSamples, cr.s, 3)
     const lane = -1.75
     const cx = cr.x + cr.tz * lane
     const cz = cr.z - cr.tx * lane
@@ -757,6 +790,17 @@ function animate(now: number) {
     renderer.render(scene, camera)
   }
 
+  if (shotMode) {
+    shotFrames++
+    if (shotFrames >= 2) {
+      cancelAnimationFrame(rafId)
+      const w = window as unknown as { __shotData?: string; __shotReady?: boolean }
+      w.__shotData = renderer.domElement.toDataURL('image/png')
+      w.__shotReady = true
+    }
+    return
+  }
+
   frames++
   fpsAcc += rawDt
   if (fpsAcc >= 0.5) {
@@ -768,4 +812,4 @@ function animate(now: number) {
   }
 }
 
-requestAnimationFrame(animate)
+rafId = requestAnimationFrame(animate)
