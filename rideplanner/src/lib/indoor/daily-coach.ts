@@ -3,6 +3,7 @@ import type { IntervalsData, OutdoorRide } from './intervals'
 import type { RideRecord } from './recorder'
 import type { RideSummary } from './ride-sync'
 import { matchingSessions, SESSIONS, type Intensity, type RideSession } from './ride-workouts'
+import type { TrainingPlan } from './weekly-plan'
 import { localDate } from './workout'
 
 export const HISTORY_MS = 14 * 86_400_000
@@ -89,10 +90,13 @@ export function trainingWeek(history: TrainingRide[], now: number) {
 // Rank only within the prescribed effort and duration. An easier substitution
 // does not count as completing the original workout.
 export function chooseSession(minutes: number, intensity: Intensity, rides: TrainingRide[],
-  now: number, climb = false, upcoming: RideSession[] = []): RideSession {
+  now: number, goal?: TrainingPlan['goal'], upcoming: RideSession[] = []): RideSession {
   const candidates = matchingSessions(minutes, intensity)
-  if (climb && candidates.includes('seatedClimbs')) {
-    candidates.unshift(...candidates.splice(candidates.indexOf('seatedClimbs'), 1))
+  const preferred = goal === 'weightLoss'
+    ? candidates.find(id => id === 'steadyPairs' || id === 'steadyTriples' || id === 'steadyDistance')
+    : goal === 'climbing' ? 'seatedClimbs' : undefined
+  if (preferred && candidates.includes(preferred)) {
+    candidates.unshift(...candidates.splice(candidates.indexOf(preferred), 1))
   }
   const last = new Map<RideSession, number>()
   for (const ride of rides) {

@@ -49,8 +49,9 @@ export function RidePlan({ goal, focus, scenicHref, owner, history, readiness, l
   const returning = history && last && !scheduled && !showAnother &&
     Date.parse(localDate(new Date(history.asOf))) - Date.parse(localDate(new Date(last.startedAt))) >= 7 * 86400000
   const pick = history ? dailyPick(history.rides, minutes, history.asOf, tired || readiness?.verdict === 'easy') : null
+  const journeyGoal = focus?.dream === 'climb' ? 'climbing' : focus?.dream === 'weightLoss' ? 'weightLoss' : undefined
   const choose = (intensity: Intensity) =>
-    chooseSession(minutes, intensity, history?.rides ?? [], history?.asOf ?? 0, goal === 'climbing' || focus?.dream === 'climb')
+    chooseSession(minutes, intensity, history?.rides ?? [], history?.asOf ?? 0, goal ?? journeyGoal)
   const planned = scheduled && !tired
     ? SESSIONS[scheduled].minutes === minutes ? scheduled : choose(SESSIONS[scheduled].intensity)
     : null

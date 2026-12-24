@@ -6,6 +6,7 @@ import type { Intensity } from './ride-workouts'
 export const DREAMS = {
   fit: { weeks: 4, regions: ['catalunya', 'provence', 'tuscany', 'atlantic'] },
   active: { weeks: 6, regions: ['sweden', 'bali', 'egypt', 'mexico', 'jordan', 'canaries'] },
+  weightLoss: { weeks: 8, regions: ['catalunya', 'tuscany', 'bali', 'atlantic', 'sweden', 'provence', 'mexico', 'japan'] },
   climb: { weeks: 6, regions: ['jura', 'alps', 'pyrenees', 'asturias', 'dolomites', 'provence'] },
   power: { weeks: 8, regions: ['jura', 'alps', 'dolomites'] },
   event: { weeks: 10, regions: ['catalunya', 'japan', 'tuscany', 'provence'] },

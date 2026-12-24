@@ -2,7 +2,7 @@ import { chooseSession, dailyPick, trainingWeek, type DailyHistory } from './dai
 import { SESSIONS, matchingSessions, type Intensity, type RideSession } from './ride-workouts'
 import { localDate } from './workout'
 
-export const GOALS = ['endurance', 'climbing', 'ftp'] as const
+export const GOALS = ['endurance', 'climbing', 'ftp', 'weightLoss'] as const
 export const DURATIONS = [30, 45, 60] as const
 export type Duration = typeof DURATIONS[number]
 
@@ -91,13 +91,14 @@ export function planWeek(plan: TrainingPlan, history: DailyHistory) {
     // Adapt day roles to the local catalogue. The first work
     // session fits the goal. Consecutive training days get lighter work.
     const adjacent = previous === weekday - 1 || days[weekday - 1]?.status === 'done'
-    const quality = slot === 0 || (plan.rides >= 4 && slot === 2)
+    const quality = (plan.goal === 'ftp' || plan.goal === 'climbing') &&
+      (slot === 0 || (plan.rides >= 4 && slot === 2))
     let intensity: Intensity = 'endurance'
-    if (day === current && light && quality && plan.goal !== 'endurance') {
+    if (day === current && light && quality) {
       deferred = sessionFor(plan.minutes, plan.goal === 'ftp' && slot === 0 ? 'intervals' : 'tempo')
     }
     if (adjacent || (day === current && light)) intensity = 'recovery'
-    else if (quality && plan.goal !== 'endurance') intensity = plan.goal === 'ftp' && slot === 0 ? 'intervals' : 'tempo'
+    else if (quality) intensity = plan.goal === 'ftp' && slot === 0 ? 'intervals' : 'tempo'
     day.status = 'ride'
     day.session = sessionFor(plan.minutes, intensity)
     if (target.date < day.date && target.status !== 'done') {
@@ -133,10 +134,10 @@ export function planWeek(plan: TrainingPlan, history: DailyHistory) {
   const upcoming: RideSession[] = []
   for (const day of days) {
     if (!day.session) continue
-    day.session = chooseSession(plan.minutes, SESSIONS[day.session].intensity, rides, asOf, plan.goal === 'climbing', upcoming)
+    day.session = chooseSession(plan.minutes, SESSIONS[day.session].intensity, rides, asOf, plan.goal, upcoming)
     upcoming.push(day.session)
   }
-  if (deferred) deferred = chooseSession(plan.minutes, SESSIONS[deferred].intensity, rides, asOf, plan.goal === 'climbing')
+  if (deferred) deferred = chooseSession(plan.minutes, SESSIONS[deferred].intensity, rides, asOf, plan.goal)
   assigned = days.filter(d => d.session).length
   const moved = days.filter(d => d.movedFrom).length
   const spare = deferred && available.find(d => d.date > today && d.status === 'off' && !exceptions.has(d.date)
