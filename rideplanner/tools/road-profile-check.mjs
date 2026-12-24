@@ -5,7 +5,10 @@
 // RoadNetwork (10 m DEM samples, median, class smoothing, grade clamps, junction heights) and prints the
 // total elevation gain along the road, next to the DEM's own gain and the straight start-to-top rise.
 //
-//   node tools/road-profile-check.mjs [alpe|ventoux|stelvio|all] [--no-hires] [--worst] [--smooth K] [--offline] [--api URL] [--json]
+//   node tools/road-profile-check.mjs [alpe|ventoux|stelvio|all] [--ride] [--no-hires] [--worst] [--smooth K] [--offline] [--api URL] [--json]
+//
+// --ride also checks gain and peak absolute grade on the rider's track.
+// Prefer local PMTiles for this run, with the normal cache/API outside pack coverage.
 //
 // Network (read-only GETs): the production roads tiles (/v1/world/roads?z=13, at most 60 per climb, 4 at a
 // time), the Terrarium z13 tiles (public bucket) and the hires z15 tiles (/v1/terrain, 4 at a time). Every
@@ -30,6 +33,7 @@ const flag = (k, d) => {
 const has = (k) => args.includes(k)
 const API = flag('--api', 'http://localhost:3000/v1')
 const OFFLINE = has('--offline')
+const RIDE = has('--ride')
 const HIRES = !has('--no-hires')
 const CACHE = join(homedir(), '.cache', 'rideplanner-tiles', 'road-profile-check')
 const MAX_ROADS_TILES = 60
@@ -49,6 +53,10 @@ mkdirSync(dirname(out), { recursive: true })
 await build({
   stdin: {
     contents: `export { RoadNetwork } from '@terrae/engine/tooling/v2/road-network'
+export { OverlayTrack } from '@terrae/engine/tooling/v2/overlay-track'
+export { resampleRoute } from '@terrae/engine/tooling/v2/map-match'
+export { gradeAt, MAX_GRADE, GRADE_WINDOW_M } from '@terrae/engine/tooling/shared/route-track'
+export { WorldPackStore } from './backend/src/pois/world-pack-store'
 export { cumulative, SMOOTH_M } from '@terrae/engine/tooling/v2/road-profile'
 export { localProjection } from '@terrae/engine/tooling/shared/projection'
 export { sampleHeight } from './src/lib/dem-elevation'`,
@@ -61,7 +69,10 @@ export { sampleHeight } from './src/lib/dem-elevation'`,
   outfile: out,
   logLevel: 'error',
 })
-const { RoadNetwork, cumulative, SMOOTH_M, localProjection, sampleHeight } = await import(pathToFileURL(out).href)
+const { RoadNetwork, cumulative, SMOOTH_M, localProjection, sampleHeight,
+  OverlayTrack, resampleRoute, gradeAt, MAX_GRADE, GRADE_WINDOW_M, WorldPackStore } = await import(pathToFileURL(out).href)
+const packDir = process.env.WORLD_PACKS_DIR || join(root, 'public/world-packs')
+const packs = RIDE && existsSync(join(packDir, 'manifest.json')) ? await WorldPackStore.load(packDir) : null
 
 // --smooth K scales the class smoothing lengths (to see how the gain reacts; not a setting)
 if (flag('--smooth', null)) for (const k of Object.keys(SMOOTH_M)) SMOOTH_M[k] *= Number(flag('--smooth', '1'))
@@ -187,7 +198,14 @@ async function runClimb(key) {
   for (let y = a.y; y <= b.y; y++) for (let x = a.x; x <= b.x; x++) want.push({ x, y })
   if (want.length > MAX_ROADS_TILES) throw new Error(`${key}: ${want.length} roads tiles is over the ${MAX_ROADS_TILES} limit`)
   const tiles = []
-  await pool(want, CONCURRENCY, async ({ x, y }) => {
+  let packTiles = 0
+  await pool(want, packs ? 1 : CONCURRENCY, async ({ x, y }) => {
+    const tile = await packs?.detail({ x, y })
+    if (tile) {
+      packTiles++
+      tiles.push(tile.graph)
+      return
+    }
     const buf = await cached(`roads/13/${x}/${y}.json`, `${API}/world/roads?z=13&x=${x}&y=${y}`)
     if (buf) tiles.push(JSON.parse(buf.toString('utf8')).graph)
   })
@@ -382,6 +400,30 @@ async function runClimb(key) {
     for (const d of dips) bins.set(`${Math.floor(d.km * 10) / 10}|${d.way}|${d.k}`, (bins.get(`${Math.floor(d.km * 10) / 10}|${d.way}|${d.k}`) ?? 0) + d.drop)
     console.log([...bins].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => `${k} -${v.toFixed(1)} m`).join('\n'))
   }
+  // Junction smoothing affects the trainer and HUD even when the underlying
+  // road heights are unchanged. Test the same path through the ride overlay.
+  let ride
+  if (RIDE) {
+    const path = [s0.id, ...spans.map(sp => sp.to)].map(id => nodes.get(id))
+    const xs = path.map(p => p[0]), zs = path.map(p => p[1])
+    const samples = resampleRoute(xs, zs, cumulative(xs, zs))
+    const overlay = new OverlayTrack(net, samples, s => first + (last - first) * s / len, tryDemAt)
+    const track = overlay.track
+    overlay.refresh(0, track.total)
+    let ascent = 0, peakStep = 0, peakHud = Math.abs(gradeAt(track, 0))
+    for (let i = 1; i < track.n; i++) {
+      const dy = track.gradeY[i] - track.gradeY[i - 1]
+      ascent += Math.max(0, dy)
+      peakStep = Math.max(peakStep, Math.abs(dy) / (track.s[i] - track.s[i - 1]))
+      peakHud = Math.max(peakHud, Math.abs(gradeAt(track, track.s[i])))
+    }
+    ride = {
+      gain: Math.round(ascent), packTiles, samples: track.n, onRoad: overlay.stats().onRoad,
+      peakStepPct: +(100 * peakStep).toFixed(2), peakHudPct: +(100 * peakHud).toFixed(2),
+      ok: Math.abs(ascent - c.gain) <= c.tol && Math.max(peakStep, peakHud) <= MAX_GRADE + 1e-6,
+    }
+  }
+  const gainInBand = Math.abs(gain - c.gain) <= c.tol
   const result = {
     climb: key,
     name: c.name,
@@ -391,7 +433,8 @@ async function runClimb(key) {
     rise: Math.round(last - first),
     expected: c.gain,
     tol: c.tol,
-    ok: Math.abs(gain - c.gain) <= c.tol,
+    ok: gainInBand && (!ride || ride.ok),
+    ride,
     ways: used.size,
     spans: spans.length,
     nodesSolved: net.stats().nodesSolved,
@@ -403,7 +446,7 @@ async function runClimb(key) {
     gapEdges: gaps,
     snapM: [Math.round(s0.d), Math.round(s1.d)],
   }
-  return result
+  return { result, gainInBand }
 }
 
 /** Coordinate `k` (0 x, 1 z) at distance `t` along a polyline */
@@ -425,10 +468,14 @@ const keys = which === 'all' ? Object.keys(CLIMBS) : [which]
 let bad = false
 for (const k of keys) {
   try {
-    const r = await runClimb(k)
+    const { result: r, gainInBand } = await runClimb(k)
     if (!r.ok) bad = true
     if (has('--json')) console.log(JSON.stringify(r))
-    else console.log(`${r.name}: gain ${r.gain} m (expected ${r.expected} +-${r.tol}, ${r.ok ? 'in band' : 'OUT OF BAND'}), DEM gain ${r.demGain} m, rise ${r.rise} m over ${r.km} km; ${r.ways} ways, ${r.nodesSolved} nodes solved, ${r.gapEdges} gap edges, ${r.roadsTiles} roads / ${r.coarseTiles} terrarium / ${r.hiresTiles} hires tiles, profile ${r.profileMsTotal} ms (p95 ${r.profileMs.p95} ms per way), ends snapped ${r.snapM.join(' / ')} m`)
+    else console.log(`${r.name}: gain ${r.gain} m (expected ${r.expected} +-${r.tol}, ${gainInBand ? 'in band' : 'OUT OF BAND'}), DEM gain ${r.demGain} m, rise ${r.rise} m over ${r.km} km; ${r.ways} ways, ${r.nodesSolved} nodes solved, ${r.gapEdges} gap edges, ${r.roadsTiles} roads / ${r.coarseTiles} terrarium / ${r.hiresTiles} hires tiles, profile ${r.profileMsTotal} ms (p95 ${r.profileMs.p95} ms per way), ends snapped ${r.snapM.join(' / ')} m`)
+    if (r.ride && !has('--json')) {
+      const v = r.ride
+      console.log(`  Ride ${v.ok ? 'OK' : 'FAILED'} · gain ${v.gain} m · peak absolute grade ${v.peakStepPct}% between samples, ${v.peakHudPct}% over ${GRADE_WINDOW_M} m · ${v.onRoad}/${v.samples} matched · ${v.packTiles}/${r.roadsTiles} road tiles from packs`)
+    }
   } catch (e) {
     bad = true
     console.error(`${k}: ${e instanceof Error ? e.message : e}`)

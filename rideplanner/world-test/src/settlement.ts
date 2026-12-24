@@ -10,6 +10,7 @@ import { HOUSE_STYLES, type HouseZone } from '@terrae/engine/tooling/shared/zone
 import { createHouseMaterial } from '@terrae/engine/tooling/v2-scene/cell-buildings'
 import { bladeGeometry, bladeMaterial, buildExtras } from '@terrae/engine/tooling/shared-scene/extras-scene'
 import type { WorldExtra } from '@terrae/engine/tooling/shared-scene/extras-source'
+import { LAMP_H, packLamps, type LampSite } from '@terrae/engine/tooling/v2/street-lamps'
 import { createLampLayer, type LampLayer } from '@terrae/engine/tooling/v2-scene/street-lamp-layer'
 import { LIFE_KIT } from '@terrae/engine/tooling/shared-scene/life-scene'
 import { ALL_SEASONS, SEASON_BIT } from '@terrae/engine/tooling/shared/life'
@@ -387,33 +388,33 @@ export function buildSettlement(road: readonly RoadSample[], season0: Season): S
   const lamps = createLampLayer({ pools: true })
   lamps.posts.userData.lookSkip = true
   if (lamps.pools) lamps.pools.userData.lookSkip = true
-  const lampSites: number[] = []
+  const lampSites: LampSite[] = []
   const glowHalos: Array<{ x: number; y: number; z: number; r: number; g: number; b: number; size: number }> = []
 
   // Quay promenade lamps, bridge parapet lamps & town square lamps
   for (let x = 14; x <= 182; x += 14) {
     const lz = QUAY_WALL_Z - 1.35
     const ly = QUAY_TOP_Y
-    lampSites.push(x, ly, lz, Math.PI, 0.08) // warm golden sodium facing the esplanade
-    glowHalos.push({ x, y: ly + 4.3, z: lz - 1.1, r: 1.0, g: 0.72, b: 0.34, size: 7.5 })
+    lampSites.push({ x, y: ly, z: lz, yaw: Math.PI, tone: 0.08 }) // warm golden sodium facing the esplanade
+    glowHalos.push({ x, y: ly + LAMP_H, z: lz - 1.1, r: 1.0, g: 0.72, b: 0.34, size: 7.5 })
     // Reflected golden shimmer on the harbour water below the quay wall
     glowHalos.push({ x, y: 0.28, z: QUAY_WALL_Z + 2.8, r: 1.0, g: 0.66, b: 0.28, size: 9.5 })
   }
   for (let i = 36; i < 310; i += 10) {
     const rs = road[Math.min(road.length - 1, i)]
     if (rs.x > 8 && rs.x < 186) continue // quay already has dedicated esplanade lamps
-    const side = (i / 10) % 2 === 0 ? -1 : 1
+    const side = ((i - 36) / 10) % 2 === 0 ? -1 : 1
     const nx = -rs.tz * side
     const nz = rs.tx * side
-    const off = rs.bridge ? 4.55 : 4.85
+    const off = rs.bridge ? 4.79 : 4.85
     const lx = rs.x + nx * off
     const lz = rs.z + nz * off
-    const ly = rs.bridge ? rs.y + 0.92 : Math.max(rs.y - 0.05, groundHeight(lx, lz))
+    const ly = rs.bridge ? rs.y + 1.01 : Math.max(rs.y - 0.05, groundHeight(lx, lz))
     const yaw = Math.atan2(-nx, -nz)
-    lampSites.push(lx, ly, lz, yaw, 0.15)
-    glowHalos.push({ x: lx - nx * 1.0, y: ly + 4.2, z: lz - nz * 1.0, r: 1.0, g: 0.7, b: 0.34, size: 7.0 })
+    lampSites.push({ x: lx, y: ly, z: lz, yaw, tone: 0.15 })
+    glowHalos.push({ x: lx - nx * 1.0, y: ly + LAMP_H, z: lz - nz * 1.0, r: 1.0, g: 0.7, b: 0.34, size: 7.0 })
   }
-  lamps.set(Float32Array.from(lampSites))
+  lamps.set(packLamps(lampSites))
   lamps.posts.visible = true
 
   // Pier-head navigation beacons (port red / starboard green), warm bistro string-light glows & moored boat anchor lights
