@@ -13,6 +13,7 @@ export type { GhostKind, GhostPosition, GhostMarker } from '../../../packages/te
 
 export interface RacerAppearance {
   teammate?: boolean
+  teamJersey?: { primary: string; secondary: string }
   jersey?: Jersey
   secondary?: string
 }

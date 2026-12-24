@@ -37,6 +37,12 @@ it('shares the player equipment across teammates and keeps opponents and distant
       rival.getColorAt(0, colour)
       expect(colour.getHexString()).toBe((part === 'rider-torso' ? other.colour : other.secondary!).slice(1))
     }
+    const teamJersey = { primary: '#a331c9', secondary: '#ffcb35' }
+    rig.update(pack.map(r => r.teammate ? { ...r, teamJersey } : r), 50, 0.016, false)
+    const fabric = active('rider-torso').find(m => m.count === 2)!.geometry.getAttribute('color')
+    const colours = new Set(Array.from({ length: fabric.count }, (_, i) => new Color().fromBufferAttribute(fabric, i).getHexString()))
+    expect(colours.has(teamJersey.primary.slice(1))).toBe(true)
+    expect(colours.has(teamJersey.secondary.slice(1))).toBe(true)
     rig.setTT(true)
     rig.update(pack, 50, 0.016, false)
     expect(active('road-helmet')).toHaveLength(0)

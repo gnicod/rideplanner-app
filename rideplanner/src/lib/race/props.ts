@@ -38,7 +38,8 @@ export function racerAppearance(race: Race, id: number): RacerAppearance & { col
   const team = field.teams.find(t => t.id === field.riders[id].team)
   const jersey = config.jerseys?.[id]
   const colour = jersey ? JERSEY_COLOURS[jersey] : team?.kit.primary ?? '#888888'
-  return { teammate: team?.isUser, secondary: team?.kit.secondary, jersey, colour }
+  const teamJersey = team?.isUser && 'playerTeam' in config && config.playerTeam ? team.kit : undefined
+  return { teammate: team?.isUser, teamJersey, secondary: team?.kit.secondary, jersey, colour }
 }
 
 function colourOf(race: Race, id: number): string {

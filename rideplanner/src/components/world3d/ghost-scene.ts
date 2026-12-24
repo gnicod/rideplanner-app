@@ -379,10 +379,12 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           // On the start ramp (a time trial): up on the deck, down the slope
           E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
           M.compose(V.set(at.x, at.y + (r.lift ?? 0), at.z), Qt.setFromEuler(E), S.set(1, 1, 1))
-          const kit = r.teammate ? playerKit : undefined
+          const kit = r.teamJersey
+            ? { ...playerKit, body: r.teamJersey.primary, band: r.teamJersey.secondary }
+            : r.teammate ? playerKit : undefined
           const col = colourOf(kit && !r.jersey ? kit.body : r.colour)
           if (closest.includes(r)) {
-            const key = kit ? r.jersey ?? 'teammates' : 'opponents'
+            const key = kit ? [kit.body, kit.band, r.jersey].join('/') : 'opponents'
             let batch = batches.get(key)
             if (!batch) {
               batch = buildNearRacers(scene, toon, nearLimit, hiPoly, kit)
