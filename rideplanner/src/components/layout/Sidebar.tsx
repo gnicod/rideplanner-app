@@ -48,6 +48,10 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           <ZonesPanel />
         </div>
       </div>
+      {import.meta.env.VITE_SOURCE_URL && (
+        <a className={`shrink-0 flex items-center min-h-11 px-4 text-xs text-text-muted underline hover:text-accent ${isSidebarCollapsed ? 'sm:hidden' : ''}`}
+          href={import.meta.env.VITE_SOURCE_URL} target="_blank" rel="noopener noreferrer">Source code</a>
+      )}
     </aside>
   )
 }
