@@ -98,7 +98,13 @@ function kit(id: HorizonId, base: number): WorldKit {
       }
       if (id === 'cape') out.lerp(tint.set('#99565d'), smoothstep(0.38, 0.72, fleck) * 0.63)
       if (high) out.lerp(tint.set('#edf5ff'), smoothstep(1710, 2310, alt + 180 * field))
-      if (islands && alt < 47) out.lerp(tint.set('#ffead6'), 0.73 * smoothstep(0.19, 0.65, slope + fleck * 0.17))
+      if (islands) {
+        // Pale limestone outcrops and darker, contour-following olive terraces.
+        const exposed = smoothstep(0.19, 0.65, slope + fleck * 0.17)
+        const grove = smoothstep(-0.2, 0.35, fleck + field * .6) * (1 - exposed)
+        out.lerp(tint.set('#808645'), grove * (.42 + .15 * Math.cos(alt * .58 + field)))
+        out.lerp(tint.set('#ffead6'), exposed * (.73 - .36 * smoothstep(32, 90, alt)))
+      }
       if (alt < 6 && !high) out.lerp(tint.set('#ffdd9b'), 1 - smoothstep(1, 6, alt))
       out.multiplyScalar(0.94 + 0.09 * field + 0.13 * fleck)
     },
@@ -152,7 +158,9 @@ export function horizonVerge(id: HorizonId, x0: number, z0: number, size: number
           v = t.z[i] + dx * near
         const k = 0.67 + rand() * 0.84
         if (H(x, z) > w.def.waterLevel! + 0.74 && w.roadNear(x, z).d > 8.5) {
-          if (spread > 0.36) prop(tree, x, H(x, z) - 0.35, z, k, k, k, leaf, i)
+          if (id === 'greece' && spread > .36 && Math.sin(i * .29 + side * 2) > .91) {
+            prop('cypress', x, H(x, z) - .35, z, .84, .75 + k * .26, .84, '#425c39', i)
+          } else if (spread > 0.36) prop(tree, x, H(x, z) - 0.35, z, k, k, k, leaf, i)
           else
             prop(
               spread < -0.44 ? 'gneiss' : 'shrub',
@@ -162,12 +170,14 @@ export function horizonVerge(id: HorizonId, x0: number, z0: number, size: number
               1.6 * k,
               k,
               1.46 * k,
-              spread < -0.44 ? rock : leaf,
+              spread < -0.44 ? rock : id === 'greece' && i % 6 ? '#98a16a' : leaf,
               i,
             )
         }
         if (w.roadNear(u, v).d < 5.35 || H(u, v) < w.def.waterLevel! + 0.61) continue
-        if (spread < -0.65 && i % 4 === 0) prop('snow-pole', u, H(u, v), v, 1, 0.65, 1, '#f3523c', 0)
+        if (id === 'greece' && Math.cos(i * .17 + side * 2) > .94) {
+          prop('flower-bush', u, H(u, v) - .12, v, k * .85, k * .65, k * .85, spread > 0 ? '#fff1db' : '#dc427b', i)
+        } else if (spread < -0.65 && i % 4 === 0) prop('snow-pole', u, H(u, v), v, 1, 0.65, 1, '#f3523c', 0)
         else
           prop(
             id === 'cape' && i % 6 === 0 ? 'gorse' : 'flower-drift',

@@ -1525,9 +1525,14 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
 
   let hudT = 1
+  let hudCamera: string | undefined
   function hud(dt: number) {
     hudT += dt
-    if (hudT < 0.125) return
+    // Deliver shot changes on the cut, even when slow frames stretch
+    // the regular telemetry interval over several rendered frames.
+    const activeCamera = canvas.dataset.camera
+    if (hudT < 0.125 && hudCamera === activeCamera) return
+    hudCamera = activeCamera
     hudT = 0
     // Tests and review: chunks still drawn from the road before a swap, and the longest wait for their rebuild
     const stale = String(stream.staleCount)

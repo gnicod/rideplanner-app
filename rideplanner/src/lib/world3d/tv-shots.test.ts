@@ -126,3 +126,16 @@ describe('race camera continuity', () => {
     expect(trackingYaw(trackingYaw(start, -3.1, 1 / 60, true), -3.1, 1 / 60, true)).toBeCloseTo(end, 10)
   })
 })
+
+it('sweeps the helicopter to the side and widens for a group without chasing distant riders', () => {
+  const shot = (spreadM: number, k: number, still = false) => raceTrackingPose(
+    { kind: 'heli-track', side: 1, anchor: null, seed: 0.5, a0: 0 },
+    { k, dir: [1, 0], tSec: 8 * k, aspect: 16 / 9, still, spreadM, subject: { x: 0, y: 0, z: 0 } },
+    () => 0,
+  )
+  expect(shot(0, 1).pos.z).toBeGreaterThan(shot(0, 0).pos.z)
+  expect(shot(30, 0).pos.y).toBeGreaterThan(shot(0, 0).pos.y)
+  expect(shot(30, 0).fov).toBeGreaterThan(shot(0, 0).fov)
+  expect(shot(34, 1)).toEqual(shot(120, 1))
+  expect(shot(0, 0, true)).toEqual(shot(0, 1, true))
+})
