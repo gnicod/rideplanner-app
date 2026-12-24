@@ -2,6 +2,7 @@ import { SEATED_HIP as HIP, ROAD_SHOULDER as SH, SADDLE_TOP } from './rider-fit'
 // The rider and bike from the style study: toon body, ink outline, vermilion jersey and white
 // helmet, legs pedalling by 2-bone IK. Faces +x; y up.
 
+import type { RaceProps } from '../../index'
 import * as THREE from 'three'
 import { ROAD_FRAMES, RIM_DEPTH_MM, type RiderEquipment } from '../shared/rider-equipment'
 import { paintPiece, sculptRider } from './rider-sculpt'
@@ -80,7 +81,7 @@ export interface Rider {
   group: THREE.Group
   pose(crank: number, wheel: number, standK?: number, motion?: RiderMotion, speed?: number, stroke?: PedalStroke): void
   /** Race mode: the leader's jersey the rider wears (null: the own kit) */
-  setJersey(j: Jersey | null): void
+  setJersey(j: Jersey | null, team?: RaceProps['userKit']): void
   /** A time trial: the TT bike and the aero position (tt-geometry.ts) */
   setTT(on: boolean): void
   /** Garage close-up of the road bike. */
@@ -514,6 +515,8 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   const kits = [body, ...arms.map(a => a.upper)].map(g => kitOf(g))
   const helmet = broadcast === 'player' && !gear.helmet && !earned?.helmet ? kitOf(headGeo, KIT.helmet) : null
   const ordinary = earned ? { jersey: C(earned.body), stripe: C(earned.band) } : KIT
+  let baseKit = ordinary
+  let teamKit: RaceProps['userKit']
   let worn: Jersey | null = null
   let col = kits[0].col
   const paint = (tris: number[], pick: (t: number) => THREE.Color) => {
@@ -522,8 +525,10 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
       for (let q = 0; q < 3; q++) col.setXYZ(t * 3 + q, c.r, c.g, c.b)
     }
   }
-  const setJersey = (j: Jersey | null) => {
-    if (j === worn) return
+  const setJersey = (j: Jersey | null, team?: RaceProps['userKit']) => {
+    if (j === worn && team === teamKit) return
+    teamKit = team
+    baseKit = team ? { jersey: C(team.primary), stripe: C(team.secondary) } : ordinary
     worn = j
     if (helmet) {
       col = helmet.col
@@ -537,8 +542,8 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   }
   const paintKit = (j: Jersey | null, jerseyTris: number[], stripeTris: number[]) => {
     if (!j) {
-      paint(jerseyTris, () => ordinary.jersey)
-      paint(stripeTris, () => ordinary.stripe)
+      paint(jerseyTris, () => baseKit.jersey)
+      paint(stripeTris, () => baseKit.stripe)
     } else if (j === 'polka') {
       if (broadcast) {
         const mask = new THREE.Color(-1, 0, 0)
@@ -580,7 +585,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
       const k = kitOf(tt.body)
       kits.push(k)
       // Already in a leader's jersey: the skinsuit too
-      if (worn || earned) {
+      if (worn || earned || teamKit) {
         col = k.col
         paintKit(worn, k.jerseyTris, k.stripeTris)
       }
