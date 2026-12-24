@@ -28,18 +28,18 @@ Explain the change and how you tested it in your pull request. Include screensho
 
 ## Upgrading Terrae
 
-The [engine source and build instructions](rideplanner/vendor/README.md) are included. Keep cycling and world extensions in RidePlanner. For an engine upgrade, include the new source, license, tests and any patches alongside the npm archive. Update the filenames in `vendor/verify.sh`.
+Release shared engine changes in [Terrae](https://github.com/gnicod/terrae) first. Keep cycling and fictional world extensions in RidePlanner. From `rideplanner/`, set VERSION to the published version (without the leading v) and TERRAE_DIR to the path of a verified Terrae checkout.
 
-From `rideplanner/`, set VERSION to the new package version and run
-
+    url="https://github.com/gnicod/terrae/releases/download/v$VERSION/terrae-engine-$VERSION.tgz"
+    npm install --save-exact "$url"
+    npm --prefix backend install --save-exact "$url"
+    git -C "$TERRAE_DIR" archive --format=tar.gz "v$VERSION" > vendor/terrae-source.tar.gz
     bash vendor/verify.sh
-    npm install --save-exact "./vendor/terrae-engine-$VERSION.tgz"
-    npm ci
     python3 tools/notices.py
     npm run build
     npm --prefix e2e test -- --worlds
 
-Remove the superseded archive and commit the new one with the manifests and notices. Review the peer ranges of both extensions for each minor version before 1.0. Use the supported package exports in production. The tooling subpaths are reserved for offline builds, diagnostics and the scene testbed.
+Update the version and commit in [the source notes](rideplanner/vendor/README.md) and review both extension peer ranges for each minor release before 1.0. Use the supported package exports in production. Reserve tooling subpaths for offline builds, diagnostics and the scene testbed.
 
 Set TERRAE_DIR to the absolute path of a separate Terrae checkout before regenerating shared Blender models. Review and commit shared geometry there. Keep regional outputs here.
 

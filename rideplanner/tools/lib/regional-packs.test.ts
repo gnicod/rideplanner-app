@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { regionalReader, requestedTile, rangeSource } from '../../src/lib/world-v2/regional-fetch'
-import { decodeTile, expandTile } from '../../src/lib/world-v2/pack-codec'
+import { regionalReader, requestedTile, rangeSource, decodeTile, expandTile } from '@terrae/engine/pmtiles'
 import { RoadGraph } from '../../src/lib/free-ride/road-graph'
 import type { RoadsTile } from '@terrae/engine/core'
 import type { Region } from '../../src/lib/world-v2/regions'
@@ -84,7 +83,7 @@ describe('regional transport', () => {
       return new Response(data.slice(from, to + 1), { status: 206 })
     })
     vi.stubGlobal('fetch', net)
-    const { regionalFetch } = await import('../../src/lib/world-v2/regional-fetch')
+    const { regionalFetch } = await import('../../src/lib/world-v2/regions')
     const { downloadRegion, installedRegions, removeRegion } = await import('../../src/lib/world-v2/regions')
     const source = async () => (await regionalFetch(url)).headers.get('X-OSM-Source')
     expect(await source()).toBe('pmtiles')
@@ -107,7 +106,7 @@ describe('regional transport', () => {
     const net = vi.fn(async (input: string) => input.endsWith('manifest.json') ? Response.json(manifest)
       : input.endsWith('.pmtiles') ? new Response(data) : Response.json({ fallback: true }))
     vi.stubGlobal('fetch', net)
-    const { regionalFetch } = await import('../../src/lib/world-v2/regional-fetch')
+    const { regionalFetch } = await import('../../src/lib/world-v2/regions')
     expect(await (await regionalFetch(url)).json()).toEqual({ fallback: true })
     expect(net).toHaveBeenCalledTimes(3)
   })

@@ -54,8 +54,8 @@ for base, output in [(Path('.'), Path('public/dependencies.txt')),
         if not label:
             raise RuntimeError('Missing license for ' + key)
         source = f'https://www.npmjs.com/package/{name}/v/{version}'
-        if data.get('resolved', '').startswith('file:vendor/'):
-            source = 'rideplanner/vendor/ (included source and patch)'
+        if name == '@terrae/engine':
+            source = f'https://github.com/gnicod/terrae/releases/tag/v{version}'
         rows.append(f'{key}  {label}  {source}')
     output.write_text('Runtime dependencies including platform options\n\n' +
                       '\n'.join(sorted(rows)) + '\n\n' +

@@ -1,6 +1,7 @@
-import type { RoadWay, RoadsGraph } from '../shared/world-packs/roads'
+import type { RoadsTile as RoadsGraph } from '@terrae/engine/pmtiles'
 import { OVERPASS_QUERY_TIMEOUT_S } from './overpass-query'
-export type { RoadWay, RoadsGraph } from '../shared/world-packs/roads'
+export type { RoadsGraph }
+export type RoadWay = RoadsGraph['ways'][number]
 
 /**
  * The road graph for the Ride app's free ride (the rider picks a start and rides any road):

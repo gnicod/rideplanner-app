@@ -2,7 +2,7 @@ FROM node:24-alpine AS build
 
 WORKDIR /app
 
-COPY package*.json ./
+COPY package*.json .npmrc ./
 RUN npm ci --no-audit
 
 COPY . .
@@ -14,7 +14,7 @@ FROM node:24-alpine AS production
 WORKDIR /app
 
 # Copy package files and install production dependencies only
-COPY package*.json ./
+COPY package*.json .npmrc ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # Copy built application from build stage

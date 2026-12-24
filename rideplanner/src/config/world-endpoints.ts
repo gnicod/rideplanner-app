@@ -1,8 +1,7 @@
 import { hiresTemplate, OPENFREEMAP_TILEJSON, type DataEndpoints } from '@terrae/engine/core'
-import { browserTileFetcher } from '@terrae/engine/dem'
+import { browserTileFetcher, terrain512 } from '@terrae/engine/dem'
 import { browserHiresFetcher } from '@terrae/engine/sources'
-import { regionalFetch } from '../lib/world-v2/regional-fetch'
-import { terrain512 } from '../lib/world-v2/terrain'
+import { regionalFetch } from '../lib/world-v2/regions'
 import { TERRAIN_SOURCE } from './constants'
 
 const api = import.meta.env.VITE_API_URL || 'http://localhost:3000/v1'

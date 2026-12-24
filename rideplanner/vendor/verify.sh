@@ -1,22 +1,37 @@
 #!/usr/bin/env bash
-# Rebuild the npm dependency from the accompanying source in isolation.
+# Rebuild the standalone release from the bundled, unmodified source.
 set -euo pipefail
-vendor=$(cd "$(dirname "$0")" && pwd)
+app=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-tar -xzf "$vendor/terrae-0.3.1-source.tar.gz"
-git apply "$vendor/terrae-engine-0.3.2-ride.0.patch"
-git apply "$vendor/terrae-engine-0.3.2-ride.3.patch"
-git apply "$vendor/terrae-engine-0.3.2-ride.5.patch"
-git apply "$vendor/terrae-engine-0.3.2-ride.6.patch"
-git apply "$vendor/terrae-engine-0.3.2-ride.7.patch"
+tar -xzf "$app/vendor/terrae-source.tar.gz"
+version=$(node -p "require('./package.json').version")
+archive="terrae-engine-$version.tgz"
+url="https://github.com/gnicod/terrae/releases/download/v$version/$archive"
+curl --fail --silent --show-error --location --retry 3 "$url" -o upstream.tgz
+node --input-type=module - "$app" "$url" "$version" <<'JS'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+const [, , root, url, version] = process.argv
+const integrity = 'sha512-' + createHash('sha512').update(readFileSync('upstream.tgz')).digest('base64')
+for (const dir of [root, root + '/backend']) {
+  const pkg = JSON.parse(readFileSync(dir + '/package.json'))
+  const lock = JSON.parse(readFileSync(dir + '/package-lock.json'))
+  const engine = lock.packages['node_modules/@terrae/engine']
+  assert.equal(pkg.dependencies['@terrae/engine'], url)
+  assert.equal(engine.resolved, url)
+  assert.equal(engine.version, version)
+  assert.equal(engine.integrity, integrity)
+}
+JS
 npm ci --no-audit
 npm run typecheck
 npm test -- --maxWorkers=2
-package=$(npm pack --silent)
+npm pack --silent
 mkdir expected actual
-tar -xzf "$vendor/$package" -C expected
-tar -xzf "$package" -C actual
+tar -xzf upstream.tgz -C expected
+tar -xzf "$archive" -C actual
 diff -qr expected actual
-echo 'Terrae package contents match the bundled dependency.'
+echo 'The standalone release matches both lockfiles and the rebuilt package.'

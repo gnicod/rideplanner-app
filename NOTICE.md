@@ -12,4 +12,4 @@ The [browser dependency inventory](rideplanner/public/dependencies.txt) and [API
 
 Included visual assets comprise the application icons, in-engine world thumbnails and original generated model libraries. No rights to external map tiles, third-party logos, geographic databases or personal ride recordings are granted.
 
-The [Terrae engine distribution](rideplanner/vendor/README.md) includes the AGPL-3.0-only Terrae 0.3.1 source, RidePlanner patch, tests and packaged dependency. The cycling and fictional-world extensions live in rideplanner/packages.
+The [Terrae source distribution](rideplanner/vendor/README.md) includes the AGPL-3.0-only source, tests and build scripts for the standalone release used by the browser and API.
