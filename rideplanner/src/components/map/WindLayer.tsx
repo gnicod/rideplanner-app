@@ -1,22 +1,21 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { visibleWindPoints } from '../../lib/wind-markers'
+import { hasForecast } from '../../services/wind'
+import { ChevronLeft, ChevronRight, X, ArrowUp } from 'lucide-react'
 import { Marker, useMap } from 'react-map-gl/maplibre'
 import { useTranslation } from 'react-i18next'
 import { useRouteStore } from '../../store/route-store'
 import type { WindPoint } from '../../types'
 import { windRelation, type WindRelation } from '../../lib/ride-time'
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun, Thermometer } from 'lucide-react'
-import { COURSE, DATA } from '../../config/palette'
-import { formatClock } from '../../lib/ride-eta'
+import { formatClock, formatDayClock } from '../../lib/ride-eta'
 import { useRideTimes } from '../../hooks/use-ride-times'
 
-/**
- * Arrow colour by what the rider feels (head / tail / cross), the same hues as the profile
- * timeline. The map basemap is light in both themes, so the light values are used
- */
-const WIND_ARROW: Record<WindRelation, string> = {
-  head: DATA.light.head,
-  tail: DATA.light.tail,
-  cross: DATA.light.cross,
+const ARROW: Record<WindRelation, string> = {
+  head: 'text-wind-head',
+  tail: 'text-wind-tail',
+  cross: 'text-wind-cross',
 }
 
 /** Swatch beside the wind label: colour plus a hatch for crosswind, so it is not colour alone */
@@ -40,16 +39,6 @@ function WeatherGlyph({ code }: { code: number }) {
   return <Thermometer {...props} />
 }
 
-// Arrow SVG pointing upward (north). Caller applies CSS rotation.
-function WindArrowSVG({ color }: { color: string }) {
-  return (
-    <svg width="22" height="28" viewBox="0 0 22 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M11 1 L19 14 L11 11 L3 14 Z" fill={color} stroke={COURSE.casing} strokeWidth="1" strokeLinejoin="round" />
-      <rect x="9.5" y="10" width="3" height="14" rx="1.5" fill={color} />
-    </svg>
-  )
-}
-
 /** Current map bearing, updated while the rider rotates the map */
 function useMapBearing(): number {
   const { current: map } = useMap()
@@ -63,69 +52,75 @@ function useMapBearing(): number {
   return bearing
 }
 
-function WindMarker({ point, bearing, eta }: { point: WindPoint; bearing: number; eta: Date | null }) {
+// Keep arrows apart around hairpins. Retain the selected sample when points coincide.
+// Every location, including the ones hidden at this zoom, is reachable from the readout.
+function ForecastArrows({ points }: { points: WindPoint[] }) {
+  const { current: map } = useMap()
+  const bearing = useMapBearing()
   const { t } = useTranslation()
+  const { etaAt, departure } = useRideTimes()
+  const [selected, select] = useState(0)
+  const index = Math.min(points.length - 1, selected)
+  const point = points[index]
   const relation = windRelation(point.headwindFactor)
-  const color = WIND_ARROW[relation]
-  // Compass direction the wind blows to, made relative to the screen: the arrow must
-  // turn with the map when it is rotated
-  const windToDeg = (point.direction + 180) % 360 - bearing
-  const tempStr = `${Math.round(point.temperature)}°`
-  // The profile readout and shop hours use the same ETA (lib/ride-time, wind included)
-  const timeStr = formatClock(eta ?? point.arrivalTime)
-
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    if (!map) return
+    const update = () => redraw(n => n + 1)
+    map.on('moveend', update)
+    map.on('resize', update)
+    return () => { map.off('moveend', update); map.off('resize', update) }
+  }, [map])
+  if (!map) return null
+  const visible = visibleWindPoints(points.map(p => map.project([p.lng, p.lat])), index)
+  const readout = document.getElementById('wind-readout')
+  const control = 'size-11 shrink-0 rounded-control grid place-items-center text-text-muted hover:bg-bg-sunken hover:text-text-main'
   return (
-    <Marker latitude={point.lat} longitude={point.lng} anchor="center">
-      <div className="flex flex-col items-center gap-1 select-none pointer-events-none">
-        {/* Weather card */}
-        <div className="flex flex-col items-center gap-1 bg-bg-card/90 backdrop-blur-sm border border-border rounded-xl shadow-lg px-2.5 py-1.5">
-          {/* Time */}
-          <span className="text-[10px] font-semibold text-text-muted tabular-nums leading-none">{timeStr}</span>
-
-          {/* Divider */}
-          <div className="w-full h-px bg-border/60" />
-
-          {/* Weather icon + temperature */}
-          <div className="flex items-center gap-1.5">
-            <WeatherGlyph code={point.weatherCode} />
-            <span className="text-[13px] font-bold text-text-main tabular-nums leading-none">{tempStr}</span>
-          </div>
-
-          {/* Divider */}
-          <div className="w-full h-px bg-border/60" />
-
-          {/* Wind arrow + speed */}
-          <div className="flex flex-col items-center gap-0.5">
-            <div style={{ transform: `rotate(${windToDeg}deg)`, lineHeight: 0 }}>
-              <WindArrowSVG color={color} />
+    <>
+      {visible.map(i => {
+        const sample = points[i]
+        const feel = windRelation(sample.headwindFactor)
+        return (
+          <Marker key={i} latitude={sample.lat} longitude={sample.lng} anchor="center">
+            <button type="button" aria-pressed={i === index}
+              aria-label={`${(sample.distance / 1000).toFixed(1)} km · ${t(`wind.${feel}`)} ${Math.round(sample.speed)} km/h`}
+              onClick={e => { e.stopPropagation(); select(i) }}
+              className="size-11 grid place-items-center">
+              <span className={`grid place-items-center rounded-full shadow-float bg-bg-card ${ARROW[feel]} ${i === index ? 'size-9 ring-[3px] ring-accent' : 'size-6 ring-1 ring-border'}`}>
+                <ArrowUp strokeWidth={3} size={i === index ? 23 : 16} style={{ transform: `rotate(${sample.direction + 180 - bearing}deg)` }} />
+              </span>
+            </button>
+          </Marker>
+        )
+      })}
+      {readout && createPortal(
+        <section aria-label={t('wind.dialogTitle')} data-testid="wind-reading" className="rounded-card bg-bg-card border border-border shadow-float text-text-main p-1.5">
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label={t('wind.prev')} className={control} onClick={() => select((index + points.length - 1) % points.length)}><ChevronLeft size={18} /></button>
+            <div className="min-w-0 flex-1 text-center tabular-nums" aria-live="polite">
+              <div className="text-xs text-text-muted">{(point.distance / 1000).toFixed(1)} km · {formatClock(etaAt(point.distance) ?? point.arrivalTime)}</div>
+              <div className="flex flex-wrap justify-center items-center gap-1.5 mt-1 text-sm font-semibold">
+                <span className={`size-2 rounded-full ${WIND_SWATCH[relation]}`} />{t(`wind.${relation}`)} {Math.round(point.speed)} km/h
+                <WeatherGlyph code={point.weatherCode} />{Math.round(point.temperature)}°
+              </div>
             </div>
-            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-bg-sunken text-text-main text-[10px] font-bold leading-none">
-              <span aria-hidden="true" className={`w-2 h-2 rounded-full ${WIND_SWATCH[relation]}`} />
-              <span>{t(`wind.${relation}`)}</span>
-              <span>{Math.round(point.speed)}</span>
-              <span className="font-normal opacity-80 ml-0.5">km/h</span>
-            </div>
+            <button type="button" aria-label={t('wind.next')} className={control} onClick={() => select((index + 1) % points.length)}><ChevronRight size={18} /></button>
           </div>
-        </div>
-      </div>
-    </Marker>
+          <div className="flex items-center justify-between border-t border-border mt-1 pl-2.5 text-xs text-text-muted">
+            <button type="button" className="min-h-11 font-semibold hover:text-accent" title={t('wind.departureLabel')}
+              onClick={() => useRouteStore.getState().setShowWindDepartureDialog(true)}>{formatDayClock(departure)}</button>
+            <span>Open-Meteo{hasForecast(point) && ` · ${formatClock(new Date(point.forecast.fetchedAt))}`}</span>
+            <button type="button" aria-label={t('wind.hide')} className={control} onClick={() => useRouteStore.getState().toggleWindLayer()}><X size={16} /></button>
+          </div>
+        </section>, readout)}
+    </>
   )
 }
 
 export function WindLayer() {
-  const windData = useRouteStore((s) => s.windData)
-  const isWindLayerEnabled = useRouteStore((s) => s.isWindLayerEnabled)
-  const bearing = useMapBearing()
-  const { etaAt, windStale } = useRideTimes()
-
-  // After a route edit the arrows belong to the old route: hidden until the rider refreshes
-  if (!isWindLayerEnabled || !windData || windData.length === 0 || windStale) return null
-
-  return (
-    <>
-      {windData.map((pt, i) => (
-        <WindMarker key={i} point={pt} bearing={bearing} eta={etaAt(pt.distance)} />
-      ))}
-    </>
-  )
+  const points = useRouteStore(s => s.windData)
+  const flying = useRouteStore(s => s.isFlyoverActive)
+  const { withWind } = useRideTimes()
+  if (!withWind || !points?.length || flying) return null
+  return <ForecastArrows points={points} />
 }

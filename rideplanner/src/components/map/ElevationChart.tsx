@@ -4,10 +4,11 @@ import { fitMapBounds, NOTE_STRIP_COMPACT, NOTE_STRIP_TOP, useElevationChart } f
 import type { DetectedClimb, SectionStats } from '../../hooks/use-elevation-chart'
 import { STRETCH_ZOOM_EVENT, type StretchZoom } from '../../hooks/stretch-zoom'
 import { MAX_GRAD_LONG_MIN_SECTION, MAX_GRAD_LONG_RUN, MAX_GRAD_RUN, maxGradient } from '../../lib/climbs'
+import { World3dButton } from '../world3d/World3dButton'
 import { ExportButton } from '../ui/ExportButton'
 import { useRouteName } from '../../hooks/use-route-name'
 import { BottomSheet, type Detent } from '../ui/BottomSheet'
-import { ArrowUp, ChevronDown, ChevronUp, Clock, Eye, Loader2, MoreHorizontal, Mountain, Repeat, Share2, Wind, ZoomOut, ShieldCheck } from 'lucide-react'
+import { ArrowUp, ChevronDown, ChevronUp, Clock, Eye, Loader2, MoreHorizontal, Mountain, Repeat, Wind, ZoomOut, ChartNoAxesCombined } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRefillGaps } from '../../hooks/use-refill-gaps'
 import { useRouteCheck, type RouteCheck } from '../../hooks/use-route-check'
@@ -46,9 +47,8 @@ import { formatDuration, riderFrom } from '../../lib/ride-time'
 import { climbEstChunks, presetLabel } from '../../lib/preset-label'
 import { climbMax500, climbSeconds, climbTimeFromSide } from '../../lib/climb-time'
 import { isDemProfile } from '../../lib/dem-profile'
-import { useShowCheck } from '../../hooks/use-check-file'
 import type { StageLeg } from '../../lib/stages'
-import { SHEET_PEEK } from '../../lib/sheet-detents'
+import { routeSheetHalf, SHEET_PEEK } from '../../lib/sheet-detents'
 import { canCloseLoop } from '../../lib/close-loop'
 import { closeLoop } from '../../lib/close-loop-actions'
 import { planHoldsPeekNow, releaseRestoreHold, usePlanEdit } from '../../hooks/use-plan-peek'
@@ -219,16 +219,15 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
   const isStreetViewEnabled = useRouteStore((s) => s.isStreetViewEnabled)
   const toggleStreetView = useRouteStore((s) => s.toggleStreetView)
   const canLoop = useRouteStore((s) => canCloseLoop(s.plannerWaypoints))
-  // Route Check: the card of the checked file on the map, closed: open it again
-  const showCheck = useShowCheck()
-  const openExportShare = useRouteStore((s) => s.openExportShare)
+  const setDensity = useRouteStore(s => s.setDataDensity)
+  const titleInPlan = useRouteStore(s => !s.isSidebarCollapsed && s.activePanel === 'plan' && !s.plannerWaypoints.length)
   const addToast = useRouteStore((s) => s.addToast)
   const setSelectedColId = useRouteStore((s) => s.setSelectedColId)
   const windStale = useRouteStore((s) => s.isWindLayerEnabled && selectWindStale(s))
   const { t } = useTranslation()
   const { refill, gaps, stale: gapsStale, isHotDay, toggleHotDay, check: checkRefills, checking: checkingRefills, failed: refillFailed, retrying: retryingRefills, staleFrom: refillStaleFrom, dataDate: refillDataDate, retryRoute } = useRefillGaps({ auto: true })
   const { check: routeCheck } = useRouteCheck()
-  const { effort, position, departure, totalSeconds } = useRideTimes()
+  const { effort, position, departure, totalSeconds, withWind } = useRideTimes()
   const { legs } = useStages()
   const gapLabel = useCallback(
     (km: number) => t('refill.noRefill', { km }),
@@ -459,7 +458,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
   const anyTarget = useTargets((s) => s.targets.distance !== null || s.targets.gain !== null || (s.targets.time !== null && !!riding.value))
   // The distance figure sits beside the title: a planned route's name without its km
   const name = useRouteName({ short: true })
-  const showWind = full && maxElevation !== null
+  const showWind = (full || withWind) && maxElevation !== null
   // Bottom padding of the chart: 4 px, the surface band (20), the wind strip (12)
   const windBottom = showSurface ? 20 : 4
   const chartPadBottom = windBottom + (showWind ? 14 : 0)
@@ -716,7 +715,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
             </div>
             </div>
             {routeCheck === 'fresh' && gainWas !== null && <GainInfo size={14} />}
-            {!landing && <ExportButton variant="sheet" />}
+
           </div>
           </>
         )}
@@ -751,18 +750,16 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
             <div data-testid="ride-controls" className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 min-w-0">
               <DensitySwitch />
               <DepartureStat variant="departure" />
-              {!(landing && (refill.status === 'unchecked' || refill.status === 'none')) && <RefillChip {...refillProps} />}
+              {refill.status === 'ready' && <RefillChip {...refillProps} />}
               <MoreMenu
                 className="ml-auto"
-                onShare={() => openExportShare({ section: 'links' })}
                 streetSide={isStreetViewEnabled}
                 onStreetSide={toggleStreetView}
                 onFinishAtStart={canLoop ? closeLoop : null}
-                onShowCheck={showCheck}
               />
             </div>
             <div data-testid="ride-full-data" className={`${full ? 'flex' : 'hidden'} shrink-0 items-start gap-5 px-4 pb-2 overflow-x-auto [scrollbar-width:none]`}>
-              {fullData('stat-sm', true)}
+              {fullData('stat-sm')}<GainInfo size={14} />
             </div>
           </>
         }
@@ -792,7 +789,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
   // ── Desktop ride card ──
   return (
     <div data-testid="elevation-profile" data-present={present || undefined} className="@container/card flex-1 min-w-0 flex flex-col bg-bg-card">
-      <div data-testid="elevation-header" className={`flex items-center gap-2.5 shrink-0 min-w-0 border-b border-border ${present ? 'px-6 h-16' : 'px-4 h-12'}`}>
+      <div data-testid="elevation-header" className={`flex items-center gap-2.5 shrink-0 min-w-0 border-b border-border ${present ? 'px-6 h-16' : 'px-3 @2xl/card:px-5 h-14'}`}>
         <div className="flex-1 min-w-0 flex items-center gap-2.5">
           {landing && !present ? (
             // A race landing: "Race · Sat, Oct 10" over the race's name, at every card width
@@ -800,7 +797,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
               <RaceEyebrow landing={landing} className="leading-4" />
               <h2 className="min-w-0 truncate font-display font-semibold text-text-main text-[17px] leading-5" title={name}>{name}</h2>
             </div>
-          ) : (
+          ) : (present || !titleInPlan) && (
             <h2 className={`min-w-0 truncate font-display font-semibold text-text-main ${present ? 'text-[30px] leading-9' : 'hidden @4xl/card:block text-[19px] leading-6'}`} title={name}>{name}</h2>
           )}
           {present && (
@@ -820,7 +817,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
           {!present && hasProfile && (
             <div
               data-testid="ride-header-stats"
-              className="shrink-0 flex items-center gap-3.5 font-display font-semibold text-stat-sm tabular-nums text-text-main whitespace-nowrap"
+              className="shrink-0 flex items-center gap-2 @2xl/card:gap-5 font-display font-semibold text-stat-sm @3xl/card:text-stat tabular-nums text-text-main whitespace-nowrap"
             >
               {/* Each figure opens its target popover (lib/target-check) */}
               <TargetFigure
@@ -859,7 +856,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
                   figure={`${t('rideCard.ridingTime')} ${riding.value}`}
                   title={`${t('rideCard.ridingTime')} · ${t('elevation.wholeRoute')} · ${riding.title}`}
                   extra={riding.marker}
-                  className="hidden @3xl/card:inline-flex"
+                  className="hidden @xl/card:inline-flex"
                 >
                   {riding.value}
                 </TargetFigure>
@@ -889,28 +886,18 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
             </button>
           </>
         ) : <>
-        <DensitySwitch dock={!present} />
-        {/* The departure popover holds the effort too: the chip is a shortcut for wide cards */}
-        <span className={present ? 'contents' : 'hidden @6xl/card:contents'}>
+        {present ? <>
+          <DensitySwitch />
           <DepartureStat variant="effort" />
-        </span>
-        <DepartureStat variant="departure" />
-        {!present && <>
-        <span className="w-px h-6 bg-border mx-0.5 shrink-0" aria-hidden="true" />
-        <FlyButton variant="card" />
-        {streetSideButton('w-9 h-9')}
-        <button
-          type="button"
-          onClick={() => openExportShare({ section: 'links' })}
-          aria-haspopup="dialog"
-          title={t('exportShare.share')}
-          aria-label={t('exportShare.share')}
-          className="shrink-0 h-9 w-9 @6xl/card:w-auto @6xl/card:px-3 inline-flex items-center justify-center gap-1.5 rounded-control border border-border text-text-main text-[12.5px] font-semibold hover:border-accent/50 hover:text-accent transition-colors"
-        >
-          <Share2 size={15} />
-          <span className="hidden @6xl/card:inline">{t('exportShare.share')}</span>
+          <DepartureStat variant="departure" />
+        </> : <>
+        <button type="button" aria-label={t('workspace.analysis')} title={t('workspace.analysis')} aria-pressed={full}
+          onClick={() => { setDensity(full ? 'summary' : 'full'); if (minimized) onToggleMinimize?.() }}
+          className="shrink-0 flex items-center justify-center gap-2 min-w-9 h-10 @3xl/card:px-3 rounded-control text-sm font-medium text-text-muted hover:text-text-main aria-pressed:bg-accent-soft aria-pressed:text-accent">
+          <ChartNoAxesCombined size={18} /><span className="hidden @3xl/card:inline">{t('workspace.analysis')}</span>
         </button>
-        <ExportButton variant="card" />
+        <World3dButton className="flex items-center justify-center gap-2 h-10 min-w-10 @xl/card:px-4 rounded-control border border-border-strong text-sm font-semibold hover:bg-bg-sunken [&>span]:hidden @xl/card:[&>span]:inline" />
+        <ExportButton variant="card" className="@max-xl/card:px-2 @max-xl/card:[&>span]:hidden" />
         <button
           onClick={onToggleMinimize}
           title={minimized ? t('elevation.expand') : t('elevation.minimize')}
@@ -923,6 +910,15 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
         </>}
         </>}
       </div>
+
+      {full && !present && !landing && !minimized && (
+        <div className="flex shrink-0 items-center gap-2 px-4 py-1 border-b border-border">
+          <DepartureStat variant="departure" />
+          <span className="hidden @3xl/card:contents"><DepartureStat variant="effort" /></span>
+          <FlyButton variant="card" />
+          {streetSideButton('w-10 h-10')}
+        </div>
+      )}
 
       {/* Present mode: the big figures row over the profile, for a room to read */}
       {present && hasProfile && (
@@ -951,10 +947,10 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
             <aside
               data-testid="ride-figures"
               aria-label={t('rideCard.figures')}
-              className={`${landing ? 'flex w-80' : !full && refill.status === 'none' ? 'hidden' : 'flex'} ${full && !landing ? '@3xl/card:w-72' : ''} shrink-0 flex-col items-start gap-3 border-l border-border px-4 pt-2.5 pb-3 overflow-y-auto overscroll-contain [scrollbar-width:thin]`}
+              className={`${landing ? 'flex w-80' : !full ? 'hidden' : 'flex w-[42%]'} ${full && !landing ? '@3xl/card:w-72' : ''} shrink-0 flex-col items-start gap-3 border-l border-border px-4 pt-2.5 pb-3 overflow-y-auto overscroll-contain [scrollbar-width:thin]`}
             >
               {landing ? racePanel(landing, 'dock') : <RefillStat {...refillProps} size="stat" />}
-              <div data-testid="ride-full-data" className={`${full ? 'hidden @3xl/card:flex' : 'hidden'} self-stretch flex-wrap content-start gap-x-5 gap-y-3 ${refill.status === 'none' ? '' : 'pt-3 border-t border-border'}`}>
+              <div data-testid="ride-full-data" className={`${full ? 'flex' : 'hidden'} self-stretch flex-wrap content-start gap-x-5 gap-y-3 ${refill.status === 'none' ? '' : 'pt-3 border-t border-border'}`}>
                 {fullData('stat-sm')}
               </div>
             </aside>
@@ -966,10 +962,7 @@ export function ElevationChart({ layout, minimized = false, onToggleMinimize, on
 }
 
 /** The phone controls row's ⋯: the less-used actions, each a 44 px row */
-function MoreMenu({ onShare, streetSide, onStreetSide, onFinishAtStart, onShowCheck, className = '' }: {
-  onShare: () => void
-  /** Route Check: open the card again for the checked file on the map; null when there is none */
-  onShowCheck: (() => void) | null
+function MoreMenu({ streetSide, onStreetSide, onFinishAtStart, className = '' }: {
   streetSide: boolean
   onStreetSide: () => void
   /** Close the loop (a real routed leg back to A); null when the plan can't */
@@ -1010,19 +1003,11 @@ function MoreMenu({ onShare, streetSide, onStreetSide, onFinishAtStart, onShowCh
       </button>
       {open && (
         <div role="menu" aria-label={t('rideSheet.more')} className="absolute right-0 top-full mt-1.5 z-40 min-w-52 p-1 rounded-card border border-border bg-bg-card shadow-2xl">
-          {onShowCheck && (
-            <button type="button" role="menuitem" data-testid="sheet-show-check" className={item} onClick={() => { setOpen(false); onShowCheck() }}>
-              <ShieldCheck size={17} className="text-text-muted" /> {t('check.reopen')}
-            </button>
-          )}
           {onFinishAtStart && (
             <button type="button" role="menuitem" data-testid="sheet-finish-at-start" className={item} onClick={() => { setOpen(false); onFinishAtStart() }}>
               <Repeat size={17} className="text-text-muted" /> {t('loop.action')}
             </button>
           )}
-          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onShare() }}>
-            <Share2 size={17} className="text-text-muted" /> {t('exportShare.share')}
-          </button>
           <button type="button" role="menuitemcheckbox" aria-checked={streetSide} className={item} onClick={() => { setOpen(false); onStreetSide() }}>
             <Eye size={17} className={streetSide ? 'text-accent' : 'text-text-muted'} />
             {streetSide ? t('elevation.streetSideOff') : t('elevation.streetSideOn')}
@@ -1088,7 +1073,8 @@ function RideSheet({ plot, stripHeight, streetSide, header, peekLine, controls, 
     <BottomSheet
       detent={detent}
       onDetentChange={setDetent}
-      peekHeight={race ? RACE_PEEK : SHEET_PEEK}
+      peekHeight={race ? RACE_PEEK : 116}
+      halfHeight={race ? undefined : routeSheetHalf}
       label={label}
       testId="elevation-profile"
       onHeightChange={onHeight}
@@ -1096,18 +1082,18 @@ function RideSheet({ plot, stripHeight, streetSide, header, peekLine, controls, 
       header={
         <>
           {header(detent, setDetent)}
-          {peekLine(setDetent)}
+          {(race || detent === 'full') && peekLine(setDetent)}
         </>
       }
     >
       <SheetPeekContext value={() => setDetent('peek')}>
-      <div className={`flex-1 min-h-0 flex flex-col ${detent === 'peek' ? 'invisible' : ''}`}>
+      <div className={`flex-1 min-h-0 flex flex-col ${detent === 'peek' ? 'invisible overflow-hidden' : ''}`}>
         <div className="border-t border-border" />
-        {controls}
+        {(race || detent === 'full') && controls}
         <div className={detent !== 'full' ? 'flex-1 min-h-0 flex' : streetSide ? 'h-[200px] shrink-0 flex' : 'shrink-0 flex'}>
           {streetSide ? <div className="flex-1 min-w-0 flex"><StreetSidePanel /></div> : plot(detent)}
         </div>
-        <RideTabs tabs={tabs} active={detent === 'full' ? activeTab : null} onPick={(t) => { setTab(t); setDetent('full') }} />
+        {(race || detent === 'full') && <RideTabs tabs={tabs} active={detent === 'full' ? activeTab : null} onPick={(t) => { setTab(t); setDetent('full') }} />}
         {detent === 'full' && activeTab === 'race' && race && (
           <div id="ride-tab-panel" role="tabpanel" aria-labelledby="ride-tab-race" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
             {race.panel}
@@ -1125,6 +1111,12 @@ function RideSheet({ plot, stripHeight, streetSide, header, peekLine, controls, 
           />
         )}
       </div>
+      {!race && (
+        <div className="flex shrink-0 items-center gap-2 px-4 pt-1.5 pb-2.5">
+          <ExportButton variant="sheet" />
+          <World3dButton className="flex items-center justify-center gap-2 h-11 flex-[1.35] min-w-0 px-2 rounded-control border border-border-strong text-sm font-semibold active:bg-bg-sunken" />
+        </div>
+      )}
       </SheetPeekContext>
     </BottomSheet>
   )

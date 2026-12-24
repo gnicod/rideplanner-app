@@ -29,7 +29,34 @@ try {
     })
     for (const path of ['/', '/ride/#/worlds', '/ride/#/garage', '/ride/#/progress', '/ride/#/free']) {
       await page.goto(origin + path, { waitUntil: 'domcontentloaded', timeout: 60000 })
-      if (path === '/') await page.locator('#root button:visible').first().waitFor({ timeout: 60000 })
+      if (path === '/') {
+        const button = name => page.getByRole('button', { name, exact: true })
+        const id = name => page.getByTestId(name)
+        if (width === 390) await page.locator('main button[title="Open menu"]').click()
+        await button('Plan').waitFor()
+        await button('Explore').click()
+        await id('col-pins-row').waitFor()
+        await button('My routes').click()
+        const points = [0, 1, 2, 3].map(i =>
+          `<trkpt lat="45.0${i}" lon="6.1"><ele>${700 + i * 30}</ele></trkpt>`).join('')
+        await page.locator('input[accept=".fit,.gpx"][multiple]').first().setInputFiles({
+          name: 'planner.gpx', mimeType: 'application/gpx+xml',
+          buffer: Buffer.from(`<gpx version="1.1"><trk><name>Test</name><trkseg>${points}</trkseg></trk></gpx>`),
+        })
+        await button('Ride indoors').waitFor()
+        await button('Export').waitFor()
+        assert.equal(await id('route-distance').count(), 1)
+        assert.equal(await id('route-gain').count(), 1)
+        assert.equal(await id('check-card').count(), 0)
+        if (width === 390) assert.equal(await id('elevation-profile').getAttribute('data-detent'), 'half')
+        await page.getByRole('button', { name: /^Layers/ }).click()
+        await page.getByRole('switch', { name: /Wind/i }).first().click()
+        await id('wind-setup').getByRole('status').waitFor()
+        await page.keyboard.press('Escape')
+        await id('wind-setup').waitFor({ state: 'hidden' })
+        await button('Export').click()
+        await page.getByRole('menuitem', { name: /^FIT/i }).first().waitFor()
+      }
       if (path.endsWith('worlds')) await page.locator('a[href*="world-"]').first().waitFor({ state: 'attached' })
       if (path.endsWith('garage')) await page.getByText('Back up completed rides').waitFor()
       if (path.endsWith('progress')) await page.locator('#history-title').waitFor()

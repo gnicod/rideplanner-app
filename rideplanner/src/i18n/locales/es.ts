@@ -1,4 +1,14 @@
 export default {
+  workspace: {
+    routes: 'Mis rutas',
+    loginRoutes: 'Inicia sesión para ver tus rutas',
+    more: 'Más',
+    sample: 'Ruta de ejemplo · GPX',
+    file: 'Altitud del archivo',
+    checkHint: 'Desnivel, puertos y agua',
+    analysis: 'Análisis',
+    tools: 'Herramientas de ruta',
+  },
   install: {
     action: 'Instalar {{app}}',
     apple: 'En Safari, toca Compartir y luego Añadir a pantalla de inicio.',
@@ -1241,6 +1251,10 @@ export default {
   },
 
   wind: {
+    hint: 'Las previsiones de Open-Meteo usan tu hora estimada de paso por cada punto de la ruta.',
+    account: 'Necesitas una cuenta conectada. El tiempo de ruta se calcula sin viento.',
+    prev: 'Viento en el punto anterior',
+    next: 'Viento en el punto siguiente',
     button: 'Viento',
     dialogTitle: 'Pronóstico de viento',
     departureLabel: 'Hora de salida',
@@ -1627,6 +1641,7 @@ export default {
     measureAgain: 'Medir de nuevo',
     cols: 'Puertos',
     colsLoading: 'Buscando los puertos…',
+    waterAccount: 'Inicia sesión para consultar los puntos de agua en la ruta.',
     colsFailed: 'Puertos sin comprobar: la lista de puertos no respondió.',
     retry: 'Reintentar',
     noClimbs: 'Ninguna subida en esta ruta.',

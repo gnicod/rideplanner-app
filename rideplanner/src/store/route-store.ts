@@ -790,6 +790,7 @@ export const useRouteStore = create<RouteStore>((set, get) => ({
       windFor: null,
       tileSurface: null,
       isWindLayerEnabled: false,
+      showWindDepartureDialog: false,
       stages: [],
       isEditingStages: false,
       routeFor: null,

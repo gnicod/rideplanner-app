@@ -12,7 +12,7 @@ export function LoginButton() {
   return (
     <button
       onClick={login}
-      className="w-12 h-12 rounded-xl flex items-center justify-center transition-all duration-200 text-accent-foreground bg-accent hover:bg-accent-hover cursor-pointer"
+      className="w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 text-accent hover:bg-accent-soft cursor-pointer"
       title={label}
       aria-label={label}
     >

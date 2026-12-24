@@ -1,7 +1,12 @@
 import { BUTTON_COMPACT, BUTTON_PRIMARY, SEGMENT_TRACK, TAB_TITLE } from '../ui/styles'
+import { CourseLine } from './CourseLine'
+import { CheckCard } from '../check/CheckCard'
+import { useRouteName } from '../../hooks/use-route-name'
+import { useRouteCheck } from '../../hooks/use-route-check'
+import { SayStartRow } from '../say/SayTheRideEntry'
 import { accountsEnabled } from '../../lib/access'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouteStore, selectRouteStats, sameWaypoints } from '../../store/route-store'
+import { useRouteStore, sameWaypoints } from '../../store/route-store'
 import { apiClient, ApiError } from '../../services/api-client'
 import { savePoisWithFeedback } from '../../services/save-pois'
 import { useAuth } from '../../hooks/use-auth'
@@ -10,14 +15,13 @@ import { RaceLockRow } from './RaceLockRow'
 import { SaveRouteDialog } from '../dialogs/SaveRouteDialog'
 import { stagesToSave } from '../../lib/stages'
 import { colSheetOwnsRouting } from '../../hooks/use-col-first'
-import { useRouteQuality } from '../../hooks/use-route-quality'
+
 import { useRouteCheckStore } from '../../store/route-check-store'
 import { useCheckStore } from '../../store/check-store'
 import { heightsToSave } from '../../lib/saved-route'
 import { fetchPlanLine } from '../../lib/plan-line'
 import { planLock } from '../../lib/race-mine'
-import { mainRoadsMissingWords } from '../../lib/stage-facts'
-import { surfaceSummaryText, useSurface, useSurfaceState } from '../../hooks/use-surface'
+
 import { StagesSection } from './StagesSection'
 import { StartOptions } from './StartOptions'
 import { GeoSearch } from '../map/GeoSearch'
@@ -31,7 +35,7 @@ import { routeLineKey } from '../../lib/route-line-cache'
 import { pendingLineLookup } from '../../hooks/use-plan-draft'
 import { autoRouteReason, type RouteReason } from '../../lib/route-reason'
 import type { NoGoZone, PlannerWaypoint, RouteData, RoutingProfile, RoutingProvider } from '../../types'
-import { AlertTriangle, Loader2, RefreshCw, Trash2, Plus, Save, Upload, Ruler, LogIn, ArrowUp, Car, Wind, Grip, Bike, Trees, Mountain, Signpost, Footprints, MoreHorizontal, CalendarDays, FileUp, ArrowDownUp, Repeat } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Trash2, Plus, Save, Upload, LogIn, ChevronDown, ShieldCheck, Bike, Trees, Mountain, Signpost, Footprints, MoreHorizontal, CalendarDays, FileUp, ArrowDownUp, Repeat } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -58,18 +62,27 @@ const PROFILES: { key: RoutingProfile; icon: React.ElementType }[] = [
 /** Road, gravel, MTB, mixed, walk: one tap each, icon and word, the full name as title */
 function ProfileControl({ value, onChange }: { value: RoutingProfile; onChange: (p: RoutingProfile) => void }) {
   const { t } = useTranslation()
+  const [more, setMore] = useState(false)
+  const profiles = more || value === 'foot' || value === 'cycling' ? PROFILES : PROFILES.slice(0, 3)
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const onKeyDown = (e: React.KeyboardEvent, i: number) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
     if (!step) return
     e.preventDefault()
-    const next = (i + step + PROFILES.length) % PROFILES.length
-    onChange(PROFILES[next].key)
+    const next = (i + step + profiles.length) % profiles.length
+    onChange(profiles[next].key)
     refs.current[next]?.focus()
   }
   return (
-    <div role="radiogroup" aria-label={t('plan.profileLabel')} data-testid="profile-control" className={SEGMENT_TRACK + ' grid grid-cols-5'}>
-      {PROFILES.map(({ key, icon: Icon }, i) => {
+    <>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[13px] text-text-muted">{t('plan.profileLabel')}</span>
+      <button type="button" aria-expanded={more} className="min-h-11 flex items-center gap-1 text-[13px] text-text-muted hover:text-accent" onClick={() => setMore(!more)}>
+        {t('workspace.more')} <ChevronDown size={14} className={more ? 'rotate-180' : ''} />
+      </button>
+    </div>
+    <div role="radiogroup" aria-label={t('plan.profileLabel')} data-testid="profile-control" className={SEGMENT_TRACK + (profiles.length === 5 ? ' grid grid-cols-5' : ' grid grid-cols-3')}>
+      {profiles.map(({ key, icon: Icon }, i) => {
         const on = value === key
         return (
           <button
@@ -82,16 +95,17 @@ function ProfileControl({ value, onChange }: { value: RoutingProfile; onChange: 
             title={t(`plan.profiles.${key}`)}
             onClick={() => onChange(key)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`min-h-12 flex flex-col items-center justify-center gap-1 rounded-lg px-0.5 transition-colors ${
+            className={`min-h-14 flex flex-col items-center justify-center gap-1 rounded-lg px-0.5 transition-colors ${
               on ? 'bg-bg-card text-accent shadow-sm ring-1 ring-border' : 'text-text-muted hover:text-text-main'
             }`}
           >
-            <Icon size={17} strokeWidth={on ? 2.1 : 1.75} className={on ? 'text-accent' : ''} />
+            <Icon size={19} strokeWidth={on ? 2.1 : 1.75} className={on ? 'text-accent' : ''} />
             <span className={`text-[11.5px] leading-none truncate max-w-full ${on ? 'font-semibold' : 'font-medium'}`}>{t(`plan.profileShort.${key}`)}</span>
           </button>
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -157,7 +171,7 @@ function RouteActions({ onRecalculate, canRecalculate, isRouting, onSplit, onRev
   )
 }
 
-export function PlanPanel() {
+export function PlanPanel({ onClose }: { onClose: () => void }) {
   const plannerWaypoints = useRouteStore((s) => s.plannerWaypoints)
   const routingProvider = useRouteStore((s) => s.routingProvider)
   const routingProfile = useRouteStore((s) => s.routingProfile)
@@ -175,16 +189,19 @@ export function PlanPanel() {
   const setRouteFromPlanner = useRouteStore((s) => s.setRouteFromPlanner)
   const setRouting = useRouteStore((s) => s.setRouting)
   const isRouting = useRouteStore((s) => s.isRouting)
-  const routeStats = useRouteStore(selectRouteStats)
+
   const setIsRouteModified = useRouteStore((s) => s.setIsRouteModified)
   const setSavedRouteId = useRouteStore((s) => s.setSavedRouteId)
   const setUserRoutes = useRouteStore((s) => s.setUserRoutes)
   const userRoutes = useRouteStore((s) => s.userRoutes)
   const noGoZones = useRouteStore((s) => s.noGoZones)
-  const { mainRoads, mainRoadsMissing, crosswindKm, routeCheck, retryRoute } = useRouteQuality()
-  const surface = useSurface()
-  // Under 20% tagged: no shares, but the footer says so rather than dropping the stat
-  const surfaceUntagged = useSurfaceState() === 'untagged'
+  const { check: routeCheck, retry: retryRoute } = useRouteCheck()
+  const routeName = useRouteName({ short: true })
+  const session = useCheckStore(s => s.session)
+  const checkOpen = useCheckStore(s => s.open)
+  const setCheckOpen = useCheckStore(s => s.setOpen)
+  const checked = session?.coords === routeCoords ? session : null
+  const imported = !plannerWaypoints.length && routeCoords.length > 0
   const stagesInfo = useStages()
   const splitSuggest = useSplitSuggest(stagesInfo.totalM)
   const setStages = useRouteStore((s) => s.setStages)
@@ -402,55 +419,44 @@ export function PlanPanel() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-bg-main">
-      <div className="shrink-0 px-4 pt-4 pb-3">
-        <h2 className={TAB_TITLE + ' mb-3'}>{t('plan.title')}</h2>
-        <ProfileControl value={routingProfile} onChange={setRoutingProfile} />
-        {!isAuthenticated && (
-          <div className="mt-3 flex items-start gap-2 text-[13px] leading-snug">
-            <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
-            <p>
-              {t('plan.manualNotice')}
-              {accountsEnabled && <button type="button" className="ml-1 text-accent underline" onClick={login}>{t('plan.routingLogin')}</button>}
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Waypoints */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar px-4 pb-3 space-y-1.5 group/list" onDragOver={(e) => e.preventDefault()}>
-        {isEmpty ? (
-          <StartOptions variant="panel" />
+      <div className="flex-1 overflow-y-auto custom-scrollbar px-4 pb-4 group/list" onDragOver={(e) => e.preventDefault()}>
+        <div className="flex items-center justify-between gap-1 pt-4 pb-2">
+          <h2 className={TAB_TITLE + ' min-w-0 break-words'}>
+            {imported ? routeName : t('plan.title')}
+          </h2>
+          {!isEmpty && <div className="flex shrink-0 items-center">
+            <button type="button" title={t('plan.clear')} aria-label={t('plan.clear')}
+              className="size-11 grid place-items-center rounded-control text-text-muted hover:text-danger hover:bg-danger/10"
+              onClick={clearRoute}><Trash2 size={16} /></button>
+            <RouteActions canRecalculate={plannerWaypoints.length >= 2} isRouting={isRouting}
+              onRecalculate={() => calculateRoute(false, 'reload')}
+              onSplit={offerSplitInMenu ? splitInTwo : null}
+              onReverse={plannerWaypoints.length >= 2 && !planLock(plannerWaypoints) ? reverseRoute : null} />
+          </div>}
+        </div>
+        {imported ? (
+          <>
+            <div className="flex items-center gap-1.5 text-[13px] text-text-muted">
+              <FileUp size={15} />
+              {checked?.sample ? t('workspace.sample') : checked?.parsed?.kind.toUpperCase() ?? t('plan.importedTitle')}
+            </div>
+            <div className="mt-5 border-y border-border py-2">
+              <CourseLine onClose={onClose} />
+            </div>
+          </>
         ) : (
           <>
-          {/* The start stays as a chip in the search; the next pick is the finish or a via */}
-          {plannerWaypoints.length > 0 && <div className="px-1 pt-1 pb-1.5"><GeoSearch /></div>}
-          <div className="flex items-center justify-between px-1 py-1">
-            <div className="flex items-center gap-2">
-              <span className="text-label font-medium text-text-muted">{t('plan.course')}</span>
-              {plannerWaypoints.length > 0 && (
-                <span className="font-display text-[14px] font-semibold tabular-nums text-text-muted">
-                  {t('plan.stopCount', { count: plannerWaypoints.length })}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-0.5">
-              <button
-                className="h-11 sm:h-8 px-2.5 rounded-lg text-[12px] font-semibold text-text-muted hover:text-danger hover:bg-danger/10 transition-colors flex items-center gap-1.5"
-                onClick={clearRoute}
-              >
-                <Trash2 size={13} />
-                {t('plan.clear')}
-              </button>
-              <RouteActions
-                canRecalculate={plannerWaypoints.length >= 2}
-                isRouting={isRouting}
-                onRecalculate={() => calculateRoute(false, 'reload')}
-                onSplit={offerSplitInMenu ? splitInTwo : null}
-                // A rider's version of a race runs one way: the race's (its slice is never routed)
-                onReverse={plannerWaypoints.length >= 2 && !planLock(plannerWaypoints) ? reverseRoute : null}
-              />
-            </div>
-          </div>
+            {isEmpty ? <StartOptions variant="panel" /> : <GeoSearch />}
+            <ProfileControl value={routingProfile} onChange={setRoutingProfile} />
+            {!isAuthenticated && (
+              <div className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-text-muted">
+                <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
+                <p>{t('plan.manualNotice')}{' '}
+                  {accountsEnabled && <button type="button" className="text-accent underline" onClick={login}>{t('plan.routingLogin')}</button>}
+                </p>
+              </div>
+            )}
+            {!isEmpty && <p className="pt-6 pb-2 text-sm font-semibold">{t('plan.stopCount', { count: plannerWaypoints.length })}</p>}
           </>
         )}
 
@@ -502,99 +508,32 @@ export function PlanPanel() {
           </button>
         )}
 
-        {plannerWaypoints.length === 0 && routeCoords.length > 0 && (
-          // An imported or opened route has a line but no points to edit
-          <div className="flex items-start gap-3 px-3 py-3 rounded-control border border-dashed border-border text-left">
-            <FileUp size={17} className="text-text-muted shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <p className="text-[13px] font-semibold text-text-main">{t('plan.importedTitle')}</p>
-              <p className="text-[12px] text-text-muted mt-0.5 leading-relaxed">{t('plan.importedHint')}</p>
-            </div>
+        {checked && (
+          <div className="border-b border-border">
+            <button type="button" data-testid="route-check-toggle" aria-expanded={checkOpen}
+              onClick={() => setCheckOpen(!checkOpen)}
+              className="w-full flex items-center gap-3 text-left min-h-16 py-3 hover:text-accent">
+              <ShieldCheck size={18} className="text-text-muted ml-2" />
+              <span className="flex-1">
+                <span className="block text-sm font-semibold">{t('check.label')}</span>
+                <span className="block text-xs mt-1 text-text-muted">{checked.measure.source === 'file' ? t('workspace.file') : t('workspace.checkHint')}</span>
+              </span>
+              <ChevronDown size={16} className={checkOpen ? 'rotate-180' : ''} />
+            </button>
+            <CheckCard onCloseMenu={onClose} />
           </div>
         )}
-
+        {!isEmpty && <div onClick={onClose}><SayStartRow /></div>}
         {routeCoords.length > 0 && showStages && <StagesSection />}
       </div>
 
       {/* Footer */}
-      <div className="px-3 py-3 border-t border-border bg-bg-card shrink-0 empty:hidden">
-        {routeStats.distance > 0 && (
-          <div className="flex items-center gap-2 mb-2.5 px-1">
-            <Ruler size={11} className="text-accent" />
-            <span className="text-label font-medium text-text-muted">{t('plan.distance')}</span>
-            <span data-testid="plan-route-stats" className="ml-auto flex items-center gap-3 font-mono-data text-[13px] font-semibold text-text-main">
-              <span className="whitespace-nowrap">{(routeStats.distance / 1000).toFixed(1)} km</span>
-              {/* D+ of the line on screen only when it is the line for these vias */}
-              {routeCheck === 'fresh' && routeStats.gain > 0 && (
-                <span className="flex items-center gap-0.5 whitespace-nowrap"><ArrowUp size={11} className="text-accent" />{routeStats.gain} m</span>
-              )}
-              {routeCheck === 'checking' && (
-                <span data-testid="plan-gain-checking" role="status" className="flex items-center gap-1 font-sans text-[11px] font-medium text-text-muted">
-                  <ArrowUp size={11} className="text-accent" /><Loader2 size={11} className="animate-spin text-accent" />{t('routeStats.checking')}
-                </span>
-              )}
-            </span>
-          </div>
+      <div className="px-4 pb-4 shrink-0 empty:hidden">
+        {routeCheck === 'failed' && (
+          <button type="button" onClick={retryRoute} data-testid="plan-route-failed" className={BUTTON_COMPACT + ' w-full'}>
+            {t('routeStats.routeFailed')} {t('routeStats.retry')}
+          </button>
         )}
-
-        {routeStats.distance > 0 && (mainRoads || mainRoadsMissing || routeCheck !== 'fresh' || crosswindKm !== null || surface || surfaceUntagged) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-1 mb-2.5 px-1 text-[11px] text-text-muted">
-            {mainRoads && (
-              <span data-testid="plan-main-roads" title={t('routeStats.mainRoadsTitle')} className="flex items-center gap-1">
-                <Car size={11} />
-                {t('routeStats.mainRoads')}
-                <b className="font-mono-data font-semibold text-text-main">{t('routeStats.mainRoadsValue', mainRoads)}</b>
-              </span>
-            )}
-            {!mainRoads && mainRoadsMissing && mainRoadsMissing !== 'routing' && mainRoadsMissing !== 'failed' && (
-              // Why the figure is missing, rather than a stat that silently comes and goes:
-              // "Main roads: not measured (OSRM profile)", the sheet's words
-              <span data-testid="plan-main-roads-missing" title={t(`routeStats.mainRoadsHint.${mainRoadsMissing}`)} className="flex items-center gap-1 text-text-muted/80">
-                <Car size={11} />
-                {`${t('roadbook.facts.label', { label: t('routeStats.mainRoads') })} ${mainRoadsMissingWords(t, mainRoadsMissing, routingProfile).join(' ')}`}
-              </span>
-            )}
-            {routeCheck === 'checking' && routingProvider === 'brouter' && (
-              <span data-testid="plan-main-roads-checking" role="status" className="flex items-center gap-1">
-                <Car size={11} />
-                {t('routeStats.mainRoads')}
-                <Loader2 size={11} className="animate-spin text-accent" />
-                {t('routeStats.checking')}
-              </span>
-            )}
-            {routeCheck === 'failed' && (
-              // The new line couldn't be routed: say so once, with the one tap that fixes it
-              <span data-testid="plan-route-failed" title={t('routeStats.routeFailedTitle')} className="flex items-center gap-1 text-text-main">
-                <AlertTriangle size={11} className="text-danger" />
-                {t('routeStats.routeFailed')}
-                <button type="button" onClick={retryRoute} className="min-h-8 px-1.5 -my-1.5 font-semibold text-accent hover:underline">
-                  {t('routeStats.retry')}
-                </button>
-              </span>
-            )}
-            {crosswindKm !== null && (
-              <span data-testid="plan-crosswind" title={t('routeStats.crosswindTitle')} className="flex items-center gap-1">
-                <Wind size={11} className="text-info" />
-                {t('routeStats.crosswind')}
-                <b className="font-mono-data font-semibold text-text-main">{t('routeStats.crosswindValue', { km: crosswindKm })}</b>
-              </span>
-            )}
-            {surface && (
-              <span data-testid="plan-surface" title={t('surface.hint')} className="flex items-center gap-1">
-                <Grip size={11} />
-                {t('surface.title')}
-                <b className="font-semibold text-text-main">{surfaceSummaryText(t, surface.segments)}</b>
-              </span>
-            )}
-            {!surface && surfaceUntagged && (
-              <span data-testid="plan-surface" title={t('surface.hint')} className="flex items-center gap-1 text-text-muted/80">
-                <Grip size={11} />
-                {t('surface.mostlyUntagged')}
-              </span>
-            )}
-          </div>
-        )}
-
         {routeCoords.length === 0 && plannerWaypoints.length >= 2 && isRouting && (
           <p className="flex items-center justify-center gap-2 min-h-10 text-[12px] font-medium text-text-muted" role="status">
             <RefreshCw size={12} className="animate-spin text-accent" />

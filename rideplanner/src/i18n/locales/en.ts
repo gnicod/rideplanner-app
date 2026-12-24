@@ -1,4 +1,14 @@
 export default {
+  workspace: {
+    routes: 'My routes',
+    loginRoutes: 'Log in to see saved routes',
+    more: 'More',
+    sample: 'Sample route · GPX',
+    file: 'Elevation from the file',
+    checkHint: 'Elevation, cols and water',
+    analysis: 'Analysis',
+    tools: 'Route tools',
+  },
   install: {
     action: 'Install {{app}}',
     apple: 'In Safari, tap Share, then Add to Home Screen.',
@@ -1254,6 +1264,10 @@ export default {
   },
 
   wind: {
+    hint: 'Open-Meteo forecasts along your route use your estimated arrival time at each point.',
+    account: 'Wind forecasts need a connected account. Riding time currently assumes still air.',
+    prev: 'Previous wind reading',
+    next: 'Next wind reading',
     button: 'Wind',
     dialogTitle: 'Wind forecast',
     departureLabel: 'Departure time',
@@ -1643,6 +1657,7 @@ export default {
     measureAgain: 'Measure again',
     cols: 'Cols',
     colsLoading: 'Looking up the cols…',
+    waterAccount: 'Sign in to check water stops along this route.',
     colsFailed: 'Cols not checked: the col list didn\'t answer.',
     retry: 'Retry',
     noClimbs: 'No climb on this route.',

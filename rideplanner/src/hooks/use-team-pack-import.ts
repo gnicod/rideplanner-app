@@ -29,7 +29,7 @@ async function parseRow(file: File, index: number): Promise<TeamPackRow> {
  * open the Team pack view in the Routes panel, one row per file, nothing loaded on the map
  */
 export function useTeamPackImport() {
-  const importOne = useRouteFileImport()
+  const importOne = useRouteFileImport({ check: true })
   const openPack = useTeamPackStore((s) => s.openPack)
   const setActivePanel = useRouteStore((s) => s.setActivePanel)
   const setLoading = useRouteStore((s) => s.setLoading)
