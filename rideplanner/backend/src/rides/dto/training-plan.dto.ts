@@ -37,8 +37,8 @@ export class TrainingPlanDto {
   @Type(() => PlanOverride)
   changes?: PlanOverride[]
 
-  @IsIn(['endurance', 'climbing', 'ftp'])
-  goal: 'endurance' | 'climbing' | 'ftp'
+  @IsIn(['endurance', 'climbing', 'ftp', 'weightLoss'])
+  goal: 'endurance' | 'climbing' | 'ftp' | 'weightLoss'
 
   @IsIn([30, 45, 60])
   minutes: 30 | 45 | 60
