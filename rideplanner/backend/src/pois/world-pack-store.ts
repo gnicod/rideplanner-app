@@ -1,8 +1,7 @@
 import { open, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PmTiles } from '../buildings/pmtiles'
-import { covers, parseCatalog, type Region } from '../shared/world-packs/regions'
-import { decodeTile, expandTile, type PackedTile } from '../shared/world-packs/pack-codec'
+import { covers, parseCatalog, decodeTile, expandTile, type Region, type PackedTile } from '@terrae/engine/pmtiles'
 import type { MarkFeature } from './world-marks-query'
 
 export interface Cell {

@@ -1,7 +1,6 @@
 FROM node:24-alpine AS build
 WORKDIR /app
-COPY package*.json ./
-COPY vendor/ ./vendor/
+COPY package*.json .npmrc ./
 RUN npm ci --no-fund --no-audit
 COPY . .
 ARG VITE_LOCAL_ONLY=1

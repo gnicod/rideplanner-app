@@ -1,5 +1,8 @@
 # Regional World v2 packs
 
+The browser and API use [Terrae's PMTiles module](https://github.com/gnicod/terrae/blob/v0.4.0/pmtiles.ts) for the catalog, tile format and cross-tile references. The browser also uses its range reader and verified downloads. This project owns pack generation, local file access, server-side spatial queries and the IndexedDB store.
+
+
 RidePlanner uses one PMTiles v3 file per region. Its custom payload holds cycling roads, OSM junction IDs, roadside objects and marked crossings at zoom 13, plus distant landmark points at zoom 10. Only tiles fully contained in the supplied coverage are authoritative. Roads that span several tiles keep their complete geometry in one tile and use references within that file.
 
 Free Ride and the live World v2 renderer use the same source order.

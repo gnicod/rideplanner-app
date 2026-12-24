@@ -6,18 +6,10 @@ import { gunzipSync } from 'node:zlib'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { isMainThread, Worker, workerData } from 'node:worker_threads'
-import { build } from 'esbuild'
+import { parseCatalog, regionalReader } from '@terrae/engine/pmtiles'
 import { Compression, PMTiles, tileIdToZxy } from 'pmtiles'
 
 const directory = workerData?.directory ?? resolve(process.argv[2] ?? 'public/world-packs')
-const bundle = await build({
-  stdin: { contents: `
-    export { parseCatalog } from './src/lib/world-v2/regions'
-    export { regionalReader } from './src/lib/world-v2/regional-fetch'
-  `, resolveDir: process.cwd() },
-  define: { 'import.meta.env': '{}' }, bundle: true, write: false, format: 'esm', platform: 'node',
-})
-const { parseCatalog, regionalReader } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const regions = workerData?.regions ?? parseCatalog(JSON.parse(await readFile(resolve(directory, 'manifest.json'), 'utf8')))
 if (!regions.length) throw new Error('Empty catalog')
 

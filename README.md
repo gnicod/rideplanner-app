@@ -1,6 +1,6 @@
 # RidePlanner
 
-Plan a ride in your browser, export a course for your bike computer or train in a fictional world. RidePlanner includes the planner, Ride indoor cycling and an optional API. The standalone [Terrae engine](rideplanner/vendor/README.md) ships as a pinned npm archive. No separate engine checkout or registry login is required.
+Plan a ride in your browser, export a course for your bike computer or train in a fictional world. RidePlanner includes the planner, Ride indoor cycling and an optional API. The standalone [Terrae engine](rideplanner/vendor/README.md) is pinned to the same public release in the browser and the API. No separate engine checkout or registry login is required.
 
 | Alps | Catalunya | Iceland |
 | --- | --- | --- |

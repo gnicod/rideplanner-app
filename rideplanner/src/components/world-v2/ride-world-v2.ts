@@ -5,7 +5,6 @@ import type { RoutePoint } from '@terrae/engine/core'
 import { apiClient } from '../../services/api-client'
 import type { WorldHandle } from '../world3d/world-scene'
 import { buildWorldV2, type WorldV2Options } from '../../../packages/terrae-cycling/renderer'
-import { roadsideWall } from '../../../packages/terrae-worlds/walls'
 import { createRaceRig } from './race-rig'
 import { readW3dQuery, rideDevHooks, rideHideSource } from './ride-debug'
 
@@ -16,7 +15,7 @@ import { readW3dQuery, rideDevHooks, rideHideSource } from './ride-debug'
 type RideWorldOptions = WorldV2Options & { tvAlways?: () => boolean }
 
 export function rideWorldOptions({ tvAlways, ...opts }: RideWorldOptions): WorldV2Options {
-  return { wallModel: roadsideWall, raceRig: (deps, track) => createRaceRig(deps, track, tvAlways, opts.riderKit), bake: apiClient, debug: readW3dQuery(), devHooks: rideDevHooks(), hide: rideHideSource(), ...opts }
+  return { raceRig: (deps, track) => createRaceRig(deps, track, tvAlways, opts.riderKit), bake: apiClient, debug: readW3dQuery(), devHooks: rideDevHooks(), hide: rideHideSource(), ...opts }
 }
 
 /** v2 takes no RouteWorld: the world is built from the road network around the rider, not from prepareRoute */

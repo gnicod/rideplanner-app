@@ -1,5 +1,5 @@
 import type { Bbox } from '../landcover/bbox'
-import { exactTile } from '../shared/world-packs/regions'
+import { exactTile } from '@terrae/engine/pmtiles'
 import type { Cell } from './world-pack-store'
 
 type Point = [number, number]

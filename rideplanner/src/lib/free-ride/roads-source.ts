@@ -2,7 +2,7 @@
 // build's API base as the default (the engine always passes its DataEndpoints.api)
 
 import { fetchTile as fetchTileAt, roadsFetcher as roadsFetcherAt, type RoadsFetcher, type RoadsTile, type Sleep } from '@terrae/engine/core'
-import { regionalFetch } from '../world-v2/regional-fetch'
+import { regionalFetch } from '../world-v2/regions'
 
 export { ROADS_BACKOFF_MS, ROADS_RETRY_BUDGET_MS, ROADS_TRIES } from '@terrae/engine/core'
 
