@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="RidePlanner synthetic fixture">
+  <node id="9100000001" lat="0.022" lon="0.012" version="1"/>
+  <node id="9100000002" lat="0.022" lon="0.105" version="1">
+    <tag k="highway" v="crossing"/><tag k="crossing" v="marked"/>
+  </node>
+  <node id="9100000003" lat="0.024" lon="0.106" version="1">
+    <tag k="power" v="tower"/><tag k="height" v="32"/>
+  </node>
+  <way id="5200000001" version="1">
+    <nd ref="9100000001"/><nd ref="9100000002"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Río"/><tag k="oneway" v="-1"/>
+    <tag k="bridge" v="yes"/><tag k="surface" v="asphalt"/>
+  </way>
+  <way id="5200000002" version="1">
+    <nd ref="9100000002"/><nd ref="9100000003"/><tag k="highway" v="cycleway"/>
+  </way>
+  <way id="5200000003" version="1">
+    <nd ref="9100000001"/><nd ref="9100000003"/><tag k="barrier" v="wall"/>
+  </way>
+  <way id="5200000004" version="1">
+    <nd ref="9100000002"/><nd ref="9100000003"/><tag k="highway" v="track"/><tag k="access" v="private"/>
+  </way>
+</osm>

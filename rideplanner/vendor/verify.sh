@@ -7,6 +7,7 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 tar -xzf "$vendor/terrae-0.3.1-source.tar.gz"
 git apply "$vendor/terrae-engine-0.3.2-ride.0.patch"
+git apply "$vendor/terrae-engine-0.3.2-ride.3.patch"
 npm ci --no-audit
 npm run typecheck
 npm test -- --maxWorkers=2

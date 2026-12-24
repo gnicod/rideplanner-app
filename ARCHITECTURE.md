@@ -11,6 +11,9 @@ flowchart TD
   Planner --> Map[MapLibre and tile providers]
   Client -. authenticated requests .-> API[NestJS API]
   Companion -. paired session .-> API
+  Client --> Packs[World v2 regional PMTiles]
+  API --> Packs
+  API --> Overpass[Cached Overpass fallback]
   API --> DB[(PostgreSQL and PostGIS)]
   API --> Cache[(Redis and Bull)]
   API --> Router[BRouter and configured providers]

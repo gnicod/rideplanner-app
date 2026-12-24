@@ -3,10 +3,14 @@ services:
     build:
       args:
         VITE_LOCAL_ONLY: "0"
+        VITE_WORLD_PACKS_URL: ${WORLD_PACKS_URL:-}
+        VITE_MAPTERHORN_URL: ${MAPTERHORN_URL:-}
         VITE_API_URL: http://localhost:5173/api/v1
         VITE_AUTH0_DOMAIN: ${AUTH0_DOMAIN:?Supply the tenant}
         VITE_AUTH0_CLIENT_ID: ${AUTH0_CLIENT_ID:?Supply the public SPA ID}
         VITE_AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?Supply the audience}
+    volumes:
+      - ${WORLD_PACKS_DIR:-./rideplanner/public/world-packs}:/usr/share/nginx/html/world-packs:ro
     depends_on:
       - backend
   postgres:
@@ -43,7 +47,10 @@ services:
       context: ./rideplanner/backend
       dockerfile: Dockerfile
       target: production
+    volumes:
+      - ${WORLD_PACKS_DIR:-./rideplanner/public/world-packs}:/world-packs:ro
     environment:
+      WORLD_PACKS_DIR: /world-packs
       NODE_ENV: production
       LOCAL_SCHEMA_SYNC: "true"
       REDIS_HOST: redis

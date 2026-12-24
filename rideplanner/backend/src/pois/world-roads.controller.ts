@@ -33,7 +33,7 @@ export const ROADS_THROTTLE = {
 /**
  * The road graph of one z13 tile for the Ride app's free ride: GET /world/roads?z=13&x=&y=.
  * Owner-free like /world/extras (a tile says nothing about the rider), answered from the
- * poi-import tables when the tile lies inside them (local-osm.service.ts), else cached 30 days in
+ * regional PMTiles catalog when covered, else cached 30 days in
  * overpass_cache per tile
  */
 @Controller('world')
@@ -53,10 +53,10 @@ export class WorldRoadsController {
   ): Promise<
     (WorldRoadsResult & { v: 1; credit: string }) | { v: 1; credit: string; pending: true; retryAfterS: number }
   > {
-    // RidePlanner's own import first (ms from SQL), Overpass when it can't answer
+    // A covered tile can have zero roads. Missing coverage falls back to Overpass.
     const graph = await this.local.roadsTile(dto.x, dto.y)
     if (graph) {
-      res?.setHeader(OSM_SOURCE_HEADER, 'local')
+      res?.setHeader(OSM_SOURCE_HEADER, 'pmtiles')
       return { v: 1, credit: '© OpenStreetMap contributors (ODbL)', graph, cached: false }
     }
     const credit = '© OpenStreetMap contributors (ODbL)'

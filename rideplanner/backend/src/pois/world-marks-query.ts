@@ -5,7 +5,7 @@ import { slimExtras, type ExtraFeature } from './world-extras-query'
 
 /**
  * Landmarks for the far rings of World v2 (job S9): the few tall things a local names from 10 km, as bare points. One answer per
- * z10 tile (GET /world/marks?bbox=), made of the extras the import already holds (no new selector, no re-import): turbines, pylons,
+ * z10 tile (GET /world/marks?bbox=), derived from the regional extras: turbines, pylons,
  * ski-lift towers, bell towers, masts, lighthouses and water towers. The full extras box would hand a 25 km tile every hedge and
  * fence of it, so this one filters in the query and answers a few hundred points.
  */
@@ -32,7 +32,7 @@ const LIFTS = /^(chair_lift|gondola|cable_car|mixed_lift|drag_lift|t-bar|j-bar|p
 const BELL_TOWERS = new Set(['bell_tower', 'church', 'campanile'])
 const MAST_TOWERS = new Set(['communication', 'transmission', 'radio', 'tv', 'telecommunication'])
 
-/** The Overpass selectors of the landmarks (the same tag tests as the import's far rows) */
+/** The Overpass selectors of the landmarks (the same tag tests as the pack builder) */
 export const MARK_SELECTORS = [
   'node["generator:source"="wind"]',
   'node["power"="tower"]',
@@ -40,10 +40,6 @@ export const MARK_SELECTORS = [
   'way["man_made"~"^(lighthouse|water_tower)$"]',
   'way["aerialway"]',
 ]
-
-/** SQL for osm_extras rows (tags is jsonb): the same selection as MARK_SELECTORS */
-export const MARKS_SQL_WHERE = `(tags->>'generator:source' = 'wind' OR tags->>'power' = 'tower'
-          OR tags->>'man_made' IN ('tower', 'mast', 'lighthouse', 'water_tower') OR tags ? 'aerialway')`
 
 export function buildMarksBoxQuery(box: Bbox): { query: string; cacheKey: string; line: [number, number][] } {
   const bb = [box.south, box.west, box.north, box.east].map((v) => v.toFixed(5)).join(',')

@@ -59,6 +59,7 @@ export function DataSourcesSheet({ onClose }: { onClose: () => void }) {
           <section key={g.title} className="mt-3" aria-label={t(g.title)}>
             <h3 className="text-[12px] font-medium text-white/75">{t(g.title)}</h3>
             <ul className="mt-1 flex flex-col gap-1.5 text-[13px] leading-snug text-white" data-testid="world3d-source-list">
+              {g.title === 'world3d.srcTerrain' && <li><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Mapterhorn · © Terrain data contributors</a></li>}
               {g.sources.map((s) => {
                 const text = s.i18n ? t(s.text) : s.text
                 return (

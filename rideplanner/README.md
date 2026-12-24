@@ -72,3 +72,5 @@ Use `pair_connected` for newly paired devices and `reconnect_success` for return
 The host serves the homepage and catalogue separately from the Vite build. Publish `hosted/site/public/worlds/analytics.js` at `/worlds/analytics.js` and load it as a module on both pages in place of any existing automatic Umami script to avoid double counting. Keep the public Ride ID and endpoint in sync with the app build. Preserve other live HTML changes.
 
 To test from this directory, build with the same VITE_UMAMI_ENDPOINT and VITE_UMAMI_RIDE_ID as the static script, then run `node e2e/analytics.mjs`. Playwright intercepts all traffic and checks the guest journey without sending test events to production.
+
+For Free Ride and World v2, see [building, hosting and downloading regional PMTiles](tools/world-packs/README.md).

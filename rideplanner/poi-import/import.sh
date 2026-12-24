@@ -8,9 +8,7 @@
 # export (nodes + way/area centroids, pg COPY format) -> roads near a pass or saddle ->
 # load into osm_pois_staging -> sanity checks -> atomic rename swap.
 #
-# The same extracts also feed the 3D world (world-import.sh: osm_roads, osm_extras,
-# osm_crossings): one more output of the same tags-filter pass, its own sanity check and swap,
-# run BEFORE the places so a places failure leaves the world's tables fresh.
+# World v2 reads regional PMTiles. WORLD_IMPORT=1 is only for legacy deployments.
 set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL is required}"
@@ -27,7 +25,7 @@ SKIP_DOWNLOAD="${SKIP_DOWNLOAD:-0}"
 KEEP_DOWNLOADS="${KEEP_DOWNLOADS:-0}"
 USER_AGENT="${USER_AGENT:-RidePlanner-poi-import/1.0 (+https://rideplanner.app)}"
 # 0 skips the 3D world's roads, extras and crossings (world-import.sh)
-WORLD_IMPORT="${WORLD_IMPORT:-1}"
+WORLD_IMPORT="${WORLD_IMPORT:-0}"
 
 # Tags kept by osmium, one filter per POI category. Source of truth:
 #   backend/src/shared/constants/poi-categories.ts (Overpass queries) and

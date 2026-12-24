@@ -34,3 +34,6 @@ backend/src/fit-files/*
 **/*.rd5
 **/*.gpx
 **/*.fit
+
+.world-work
+public/world-packs

@@ -53,7 +53,7 @@ export class WorldExtrasController {
         )
       const features = await this.local.extrasBox(box)
       if (features) {
-        res?.setHeader(OSM_SOURCE_HEADER, 'local')
+        res?.setHeader(OSM_SOURCE_HEADER, 'pmtiles')
         return { v: 1, credit, features, cached: false }
       }
       const r = await this.overpass.worldExtrasBox(box)
@@ -71,7 +71,7 @@ export class WorldExtrasController {
       throw new PayloadTooLargeException(`line longer than ${EXTRAS_MAX_LINE_KM} km: ask piece by piece`)
     const features = await this.local.extrasAlong(line)
     if (features) {
-      res?.setHeader(OSM_SOURCE_HEADER, 'local')
+      res?.setHeader(OSM_SOURCE_HEADER, 'pmtiles')
       return { v: 1, credit, features, cached: false }
     }
     const r = await this.overpass.worldExtrasAlong(line)
@@ -81,7 +81,7 @@ export class WorldExtrasController {
 
   /**
    * The landmarks of a z10 tile for the far rings (S9): turbines, pylons, lift towers, bell towers, masts, lighthouses and water
-   * towers as bare points, from the local import or Overpass (own small query). Box form only; a tile says nothing about the rider
+   * towers as bare points, from regional PMTiles or Overpass (own small query). Box form only; a tile says nothing about the rider
    */
   @UseGuards(OptionalJwtAuthGuard, ThrottlerGuard)
   @Throttle(POI_SEARCH_THROTTLE)
@@ -99,7 +99,7 @@ export class WorldExtrasController {
       )
     const local = await this.local.marksBox(box)
     if (local) {
-      res?.setHeader(OSM_SOURCE_HEADER, 'local')
+      res?.setHeader(OSM_SOURCE_HEADER, 'pmtiles')
       return { v: 1, credit, marks: local, cached: false }
     }
     const r = await this.overpass.worldMarksBox(box)

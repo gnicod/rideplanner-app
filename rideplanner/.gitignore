@@ -41,3 +41,9 @@ dist-w3d
 
 # World v2 bake worker bundle (npm run build:bake)
 dist-bake
+
+# Local OSM extracts and temporary PMTiles builds
+.world-work/
+
+# ODbL regional archives are distributed separately from the source export.
+/public/world-packs/
