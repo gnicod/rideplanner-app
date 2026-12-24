@@ -1,3 +1,5 @@
+import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
+import { readPlayerTeam } from '../lib/race/player-team'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -163,7 +165,7 @@ export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: str
       const config = { size, difficulty, mix, teammates, seed }
       const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
       const seedFtpW = adaptive ? seedPower.ftpW : ftpN
-      const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, adaptive, learned: adaptive && seedPower.learned, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
+      const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
       const raceName = name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
       const { race } = await createRace({ clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
@@ -292,6 +294,7 @@ export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: str
           <DifficultyChoice value={difficulty} onPick={setDifficulty} testId="race-new-difficulty" />
           <Choice label={t('raceMode.field')} value={mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={setMix} testId="race-new-mix" />
           <Choice label={t('raceMode.teammates')} value={teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={setTeammates} testId="race-new-teammates" />
+          <PlayerTeamEditor />
           <RaceFtpField value={ftpText} onChange={setFtpOverride} profileFtpW={user.profileFtpW} ftpOk={ftpOk} testIdPrefix="race-new" />
           <p className="text-[14px] leading-snug text-text-muted" data-testid="race-new-built-around">
             {!ftpOk

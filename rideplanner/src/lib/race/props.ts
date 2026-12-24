@@ -116,7 +116,7 @@ export function raceProps(race: Race, offsetM: number): RaceProps {
       }
     }
   }
-  return { moto, finishM: L + offsetM, flammeRougeM: Math.max(0, L - 1000) + offsetM, lines, podium, userJersey: data.config.jerseys?.[data.userId] ?? null, tt: ttProp(race, offsetM, null), ...(cars.length ? { cars } : {}) }
+  return { moto, finishM: L + offsetM, flammeRougeM: Math.max(0, L - 1000) + offsetM, lines, podium, userKit: data.config.playerTeam?.kit, userJersey: data.config.jerseys?.[data.userId] ?? null, tt: ttProp(race, offsetM, null), ...(cars.length ? { cars } : {}) }
 }
 
 /** The time-trial props of a race (null on a road race); `countdown` from the race hook */

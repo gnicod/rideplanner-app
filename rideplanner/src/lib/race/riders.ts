@@ -126,6 +126,7 @@ export interface FieldConfig {
   user: UserSetup | null
   /** AI team-mates riding for the user (0–4) */
   teammates?: number
+  playerTeam?: PlayerTeam
   /** Started without an FTP: opponents adapt to the user's pace and FTP is calculated at finish */
   adaptive?: boolean
   learned?: boolean
@@ -176,6 +177,8 @@ export interface Team {
   isUser: boolean
 }
 
+export type PlayerTeam = Pick<Team, 'name' | 'kit'>
+
 export interface Field {
   riders: RiderProfile[]
   teams: Team[]
@@ -195,7 +198,7 @@ const NICK: Record<Personality, string[]> = {
 }
 const TEAM_A = ['Vélo', 'Team', 'Equipo', 'Squadra', 'Ciclo', 'Groupe', 'Racing', 'Union']
 const TEAM_B = ['Arvor', 'Jura', 'Cantabria', 'Dolomiti', 'Ardenne', 'Vosges', 'Navarra', 'Brabant', 'Morvan', 'Asturias', 'Piemonte', 'Flandria', 'Cévennes', 'Aragón', 'Limousin', 'Toscana']
-const KITS: TeamKit[] = [
+export const TEAM_KITS: readonly TeamKit[] = [
   { primary: '#d7263d', secondary: '#ffffff' }, { primary: '#1b4f9c', secondary: '#f5c400' }, { primary: '#0b8a5f', secondary: '#ffffff' },
   { primary: '#111111', secondary: '#e8e8e8' }, { primary: '#f28c28', secondary: '#1d1d1d' }, { primary: '#6a2c91', secondary: '#9fe3ff' },
   { primary: '#00a6c8', secondary: '#0b2545' }, { primary: '#ffd400', secondary: '#1a1a1a' }, { primary: '#8c1c13', secondary: '#f2d0a4' },
@@ -204,12 +207,12 @@ const KITS: TeamKit[] = [
 
 function teamCount(size: number): number {
   // Small fields still get a few kits on the road: 10 riders, 3 teams; 20, 5; 40, 10
-  return Math.max(3, Math.min(KITS.length, Math.round(size / 4)))
+  return Math.max(3, Math.min(TEAM_KITS.length, Math.round(size / 4)))
 }
 
 /** Seeded fictional team names and kits, one per team */
 function makeTeams(r: Rng, n: number): Omit<Team, 'leaderId' | 'isUser'>[] {
-  const kits = shuffle(r, KITS.slice())
+  const kits = shuffle(r, TEAM_KITS.slice())
   const places = shuffle(r, TEAM_B.slice())
   return Array.from({ length: n }, (_, id) => ({ id, name: `${pick(r, TEAM_A)} ${places[id % places.length]}`, kit: kits[id % kits.length] }))
 }
@@ -266,6 +269,13 @@ export function buildField(cfg: FieldConfig, seed: number): Field {
   const size = Math.max(2, Math.round(cfg.size))
   const nTeams = teamCount(size)
   const teamsBase = makeTeams(r, nTeams)
+  if (cfg.user && cfg.playerTeam) {
+    // Swap after the draw so the kit stays unique without changing the seeded riders.
+    const { name, kit } = cfg.playerTeam
+    const match = teamsBase.find(t => t.kit.primary === kit.primary)
+    if (match) match.kit = teamsBase[0].kit
+    teamsBase[0] = { id: 0, name, kit }
+  }
   const riders: RiderProfile[] = []
   const userWkg = cfg.user ? cfg.user.ftpW / cfg.user.weightKg : REFERENCE_FTP_WKG
   const powerScale = userWkg / REFERENCE_FTP_WKG

@@ -9,6 +9,7 @@
 // LODs) and the stats after the LOD pass and the ledger changed their numbers: not byte-identical. The engine calls the
 // game's GameHooks at those points and `after()` runs on the EngineFrame once the frame is drawn.
 
+import type { RaceProps } from '../../index'
 import type { CameraTake } from '@terrae/engine/contracts'
 import * as THREE from 'three'
 import type { EngineFrame, GameHooks } from '@terrae/engine/simulation'
@@ -65,13 +66,13 @@ export function createRideGame(d: RideGameDeps): RideGame {
       if (!race) return undefined
       const { dt, pose } = f
       const track = d.ot().track
-      const rp = race.update({
+      const rp: RaceProps | null = race.update({
         dt, s: pose.s, v: pose.speed, track, riding: !state.paused && !hud.finished, held: rig.looking || view || saddle, paused: state.paused,
         finished: hud.finished, aspect: camera.aspect, powerW: input.power, riderPos: raceRider.set(hud.x, hud.altitudeM, hud.z), camPos: camera.position, camLook: raceLook.copy(camera.getWorldDirection(camFwd)).multiplyScalar(30).add(camera.position), fov: camera.fov,
       })
       state.countdown = rp?.tt?.countdown != null
       rig.rider.setTT(!!rp?.tt)
-      rig.rider.setJersey(rp?.userJersey ?? null)
+      rig.rider.setJersey(rp?.userJersey ?? null, rp?.userKit)
       const ramp = race.rampAt(pose.s)
       if (ramp.lift > 0) rig.group.position.y += ramp.lift
       const take = view || saddle ? null : race.camera({
