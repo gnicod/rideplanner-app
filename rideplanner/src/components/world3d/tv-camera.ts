@@ -18,7 +18,7 @@ import { racerPose, type RaceRacerPosition } from '../../lib/world3d/ghost-rider
 import { findHairpins } from '../../lib/world3d/hairpins'
 import type { Summit, Stretch } from '@terrae/engine/landscape'
 import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
-import { BLEND_BACK_S, chooseShot, effortSurge, scoreShots, SHOT_KINDS, ShotDirector, type SceneAhead, type ShotKind, type TvPick } from '../../lib/world3d/tv-director'
+import { BLEND_BACK_S, chooseShot, effortSurge, raceCueAction, scoreShots, SHOT_KINDS, ShotDirector, type SceneAhead, type ShotKind, type TvPick } from '../../lib/world3d/tv-director'
 import { AERIAL, CLEAR_M, clearPose, coveredAhead, gapCaption, heliGeometry, heliViewScore, raceCameraRider, trackingYaw, raceGroupShot, raceGroups, REACH_M, raceTrackingPose, sceneAhead, shotPose, WIDE_RIDER_Y, WIDE_SKY_Y, type HeliSpot, type Pose, type RaceGroupShot, type ShotPlan } from '../../lib/world3d/tv-shots'
 
 export type { TvHud } from '../../../packages/terrae-cycling'
@@ -145,7 +145,7 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
   const hairpinS = (): number[] => (pins ??= findHairpins(d.track, { minGrade: -1, summits: [...d.summits] }).map((h) => h.s))
   const summitS = d.summits.map((t) => t.s)
   let clock = 0
-  let lastCue: string | undefined
+  let lastCue: NonNullable<RaceRacerPosition['cameraCue']> | undefined
   let nextCut = 0
   let autoGroup: number | undefined
   let busy = false
@@ -503,18 +503,22 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           const cue = f.racers?.[0]?.cameraCue
           const holdMoto = cue?.title === 'lineApproach'
           if (!director.shot || holdMoto) autoGroup = undefined
-          if (!holdMoto && cue && cue.title !== lastCue && (!director.shot || director.pick === 'always') && clock >= Math.max(nextCut, director.quietUntil)) {
+          const changed = cue && (cue.title !== lastCue?.title || cue.group !== lastCue?.group)
+          let deferred = director.pick === 'always' && !!changed && !holdMoto && clock < nextCut && clock >= director.quietUntil
+          if (!holdMoto && changed && (!director.shot || director.pick === 'always') && clock >= Math.max(nextCut, director.quietUntil)) {
             const kind = cue.group != null && !f.low ? 'heli-track'
               : cue.title === 'profile' || cue.title === 'climb' ? 'drone-reveal'
               : cue.title === 'sprint' ? 'moto' : cue.title === 'summit' ? 'drone-reveal'
               : cue.title === 'rider' || cue.title === 'attack' ? 'moto' : null
-            if (kind && director.force(kind, { t: clock, covered: coveredFor(f.s, f.v, 15), busy: racing, low: f.low })) {
+            const action = kind && raceCueAction(director.shot, kind, clock, cue.group !== autoGroup)
+            deferred = action === 'defer'
+            if (kind && action === 'cut' && director.force(kind, { t: clock, covered: coveredFor(f.s, f.v, 15), busy: racing, low: f.low })) {
               autoGroup = cue.group
               if (begin(f)) nextCut = clock + (director.pick === 'always' ? 5 : director.pick === 'often' ? 18 : 45)
               else stop(false)
             }
           }
-          lastCue = cue?.title
+          if (!deferred) lastCue = cue
           const was = director.shot
           const tick = director.tick({
             holdMoto,

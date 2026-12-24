@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { clipBands } from './grid-visibility'
 import { TORRENT_M } from './alpine-stream'
 import { BRIDGE_M } from './yorkshire-beck'
 import { livingPlan, type LivingSite } from '../shared/open-world/living-worlds'
@@ -18,7 +19,10 @@ export function roadSections(mesh: THREE.Mesh, size = 1600) {
   const source = mesh.geometry
   const indices = source.index!
   const position = source.getAttribute('position')
-  const sections = new Map<number, { bounds: THREE.Box3; count: number; index: THREE.BufferAttribute }>()
+  // Road triangles arrive in route order. Trim invisible runs in the
+  // same draw call, without splitting the road geometry used by physics.
+  const stride = 256 * 3
+  const sections = new Map<number, { bands: THREE.Box3[]; count: number; index: THREE.BufferAttribute }>()
   const point = new THREE.Vector3()
   const key = (vertex: number) => Math.floor(position.getX(vertex) / size) * 65536 + Math.floor(position.getZ(vertex) / size)
   // Count first, avoiding growable JS arrays for millions of indices.
@@ -26,7 +30,7 @@ export function roadSections(mesh: THREE.Mesh, size = 1600) {
     const cell = key(indices.getX(i))
     const part = sections.get(cell)
     if (part) part.count += 3
-    else sections.set(cell, { bounds: new THREE.Box3(), count: 3, index: indices })
+    else sections.set(cell, { bands: [], count: 3, index: indices })
   }
   for (const part of sections.values()) {
     part.index = new THREE.BufferAttribute(new Uint32Array(part.count), 1)
@@ -34,19 +38,23 @@ export function roadSections(mesh: THREE.Mesh, size = 1600) {
   }
   for (let i = 0; i < indices.count; i += 3) {
     const part = sections.get(key(indices.getX(i)))!
+    if (part.count % stride === 0) part.bands.push(new THREE.Box3())
     for (let j = 0; j < 3; j++) {
       const k = indices.getX(i + j)
       part.index.setX(part.count++, k)
-      part.bounds.expandByPoint(point.set(position.getX(k), position.getY(k), position.getZ(k)))
+      part.bands[part.bands.length - 1].expandByPoint(point.set(position.getX(k), position.getY(k), position.getZ(k)))
     }
   }
-  return Array.from(sections.values(), ({ bounds, index }) => {
+  return Array.from(sections.values(), ({ bands, index }) => {
+    const bounds = new THREE.Box3()
+    for (const box of bands) bounds.union(box)
     const geometry = new THREE.BufferGeometry()
     for (const [name, attr] of Object.entries(source.attributes)) geometry.setAttribute(name, attr)
     geometry.setIndex(index)
     geometry.boundingBox = bounds
     geometry.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere())
     const part = new THREE.Mesh(geometry, mesh.material)
+    clipBands(part, bands, stride)
     part.userData.roadOk = true
     return part
   })

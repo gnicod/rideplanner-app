@@ -26,7 +26,12 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
   return {
     setJersey: rider.setJersey,
     reset() {
-      for (const mesh of parts.values()) mesh.count = 0
+      // Empty kit and equipment batches otherwise still reach the render
+      // list and shadow pass after a split or a change of time trial kit.
+      for (const mesh of parts.values()) {
+        mesh.count = 0
+        mesh.visible = false
+      }
     },
     draw(matrix: THREE.Matrix4, colour: THREE.Color, equipment: THREE.Color, crank: number, wheel: number, standing: number, speed: number, tt: boolean, motion: RiderMotion, stroke: PedalStroke) {
       rider.setTT(tt)
@@ -41,6 +46,7 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
           mesh.setColorAt(mesh.count, equipmentPart ? equipment : colour)
         }
         if (mesh.count === 0) {
+          mesh.visible = true
           mesh.instanceMatrix.needsUpdate = true
           if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
         }
