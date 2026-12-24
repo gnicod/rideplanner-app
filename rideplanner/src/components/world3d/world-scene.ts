@@ -93,6 +93,7 @@ import { createDuelView } from './duel-view'
 import { createTvCamera } from './tv-camera'
 import { landmarkJpeg } from './landmark-jpeg'
 import { CaptureQueue } from '@terrae/engine/capture-canvas'
+import { RaceFramePacer } from '../../lib/world3d/frame-pacer'
 import { DEFAULT_TV_PICK, type ShotKind } from '../../lib/world3d/tv-director'
 
 /** Biomes whose bare rock takes the GLiM class stone (deserts and steppes keep their regional rock) */
@@ -1473,7 +1474,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     sky.position.copy(camera.position)
     glow.position.copy(camera.position).addScaledVector(sunDir, 25000)
-    shadowLook.copy(outLook)
+    // A race helicopter can be hundreds of metres away at the break.
+    // Keep the existing shadow resolution around the riders in the shot.
+    if (tvPose && tvRacers) shadowLook.set(tvPose.look.x, tvPose.look.y, tvPose.look.z)
+    else shadowLook.copy(outLook)
   }
 
   function cull() {
@@ -1703,8 +1707,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const bodyMeter = new BodyMeter()
   const frameStats = { maxGapMs: 0, frames: 0, maxStreamMs: 0 }
   if (!landscape) stream.setRider(state.s, true)
-  function frame() {
+  // Fixed quality only. Automatic quality would read intentional idle time as GPU pressure.
+  const pacer = query.get('w3dfps') === '30' ? new RaceFramePacer() : null
+  function frame(stamp: number) {
     raf = requestAnimationFrame(frame)
+    if (pacer && racerProvider && readyOnce && visible && !governor.auto && !state.paused && !pacer.due(stamp)) return
     // performance.now(), not the rAF timestamp: some engines hand rAF a different clock,
     // and a negative step froze the HUD. Clamped to [0, 50 ms]
     const now = performance.now()
@@ -1768,6 +1775,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     stepLight(Math.min(0.1, Math.max(0, rawMs / 1000)))
     step(dt)
     placeRider(dt)
+    // The lens and the rendered pack must sample the same race tick.
+    let racersNow = racerProvider ? racerProvider(state.s, lastSdt) : null
+    if (ttNow) racersNow = ttRacersOf(racersNow, ttNow)
+    tvRacers = racersNow
     updateCamera(dt)
     if (polar) clouds.visible = nightOfSpec(lightSpec) < .25 || (!!weather && weather.sky !== 'clear')
     clouds.setWindow(state.s)
@@ -1838,7 +1849,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       Object.assign(sun.shadow.camera, { left: -wantReach, right: wantReach, top: wantReach, bottom: -wantReach })
       sun.shadow.camera.updateProjectionMatrix()
     }
-    const shTarget = state.cam === 'drone' ? shadowLook : R
+    const shTarget = state.cam === 'drone' || (tvOn && tvRacers) ? shadowLook : R
     snapShadowCentre(shTarget, sunDir, wantReach, sun.shadow.mapSize.x, shadowCentre)
     sun.position.copy(shadowCentre).addScaledVector(sunDir, 400)
     sun.target.position.copy(shadowCentre)
@@ -1847,10 +1858,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     if (opts.openWorld) {
       const adaptive = governor.auto && (resolution.underPressure || detailBudget?.underPressure || (resolution.integrated && governor.frameMs > 27))
       reuseShadow = adaptive && !reuseShadow && !!sun.shadow.map && state.cam === 'chase' &&
-        lastShadow.distanceToSquared(R) < .34 ** 2 && lastSun.distanceToSquared(sunDir) < .000001
+        lastShadow.distanceToSquared(shTarget) < .34 ** 2 && lastSun.distanceToSquared(sunDir) < .000001
       sun.shadow.autoUpdate = !reuseShadow
       if (!reuseShadow) {
-        lastShadow.copy(R)
+        lastShadow.copy(shTarget)
         lastSun.copy(sunDir)
       }
     }
@@ -1876,9 +1887,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     ghosts.update(ghostProvider ? ghostProvider(state.s) : null, state.s, dt, reducedMotion || state.paused || state.finished)
     if (canvas.dataset.ghosts !== ghosts.kinds()) canvas.dataset.ghosts = ghosts.kinds()
     racers.setTT(!!ttNow)
-    let racersNow = racerProvider ? racerProvider(state.s, lastSdt) : null
-    if (ttNow) racersNow = ttRacersOf(racersNow, ttNow)
-    tvRacers = racersNow
     racers.update(racersNow, state.s, dt, reducedMotion || state.paused || state.finished)
     if (canvas.dataset.racers !== String(racers.count())) canvas.dataset.racers = String(racers.count())
     const cyclists = traffic.cyclistsOn() ? 'on' : 'off'

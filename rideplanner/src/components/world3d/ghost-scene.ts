@@ -308,7 +308,8 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   const standingBodies = new THREE.InstancedMesh(standingGeo, bodyMat, max)
   const thighs = new THREE.InstancedMesh(thighGeo, legMat, max * 2)
   const shins = new THREE.InstancedMesh(shinGeo, legMat, max * 2)
-  for (const m of [bodies, standingBodies, thighs, shins]) {
+  const lightParts = [bodies, standingBodies, thighs, shins]
+  for (const m of lightParts) {
     m.count = 0
     m.frustumCulled = false
     m.userData.caster = true
@@ -438,12 +439,12 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       standingBodies.count = kStand
       thighs.count = k * 2
       shins.count = k * 2
-      bodies.instanceMatrix.needsUpdate = true
-      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true
-      standingBodies.instanceMatrix.needsUpdate = true
-      if (standingBodies.instanceColor) standingBodies.instanceColor.needsUpdate = true
-      thighs.instanceMatrix.needsUpdate = true
-      shins.instanceMatrix.needsUpdate = true
+      for (const mesh of lightParts) {
+        mesh.visible = mesh.count > 0
+        if (!mesh.visible) continue
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
       drawn = k + detailed
     },
     setTrack(t) { track = t },

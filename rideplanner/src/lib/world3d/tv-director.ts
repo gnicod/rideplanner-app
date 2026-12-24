@@ -81,6 +81,15 @@ export interface Shot {
   seed: number
 }
 
+// Do not rewind a moving shot for a new caption. Give an automatic cut
+// time to settle before another story interrupts it. The line hold in
+// tick() and explicit viewer requests bypass this editorial delay.
+export function raceCueAction(shot: Shot | null, kind: ShotKind, t: number, retarget: boolean) {
+  if (!shot) return 'cut'
+  if (shot.kind === kind && !retarget) return 'keep'
+  return t - shot.t0 < 3 ? 'defer' : 'cut'
+}
+
 export interface Tick {
   started?: Shot
   ended?: Shot

@@ -55,6 +55,10 @@ it('shares the player equipment across teammates and keeps opponents and distant
     expect(rig.count()).toBe(3)
     rig.update(null, 100, 0.016, false)
     expect(rig.count()).toBe(0)
+    expect(scene.children.every(mesh => !mesh.visible)).toBe(true)
+    rig.update(pack, 50, 0.016, false)
+    expect(active('tt-helmet').every(mesh => mesh.visible)).toBe(true)
+    expect(scene.children.some(mesh => mesh.visible)).toBe(true)
   } finally {
     rig.dispose()
   }

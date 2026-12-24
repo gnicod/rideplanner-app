@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approachingRaceLine, engineTvPick, FIRST_QUIET_S, ShotDirector, type Moment } from './tv-director'
+import { raceCueAction, approachingRaceLine, engineTvPick, FIRST_QUIET_S, ShotDirector, type Moment } from './tv-director'
 import { readTvPick, writeTvPick } from './view-prefs'
 
 const moment = (t: number, overrides: Partial<Moment> = {}): Moment => ({
@@ -91,4 +91,13 @@ describe('moto view at scoring lines', () => {
     d.setPick('off', 13)
     expect(d.tick(moment(14, { holdMoto: true }))).toEqual({})
   })
+})
+
+it('lets a new shot settle and never restarts its move for a caption alone', () => {
+  const shot = { kind: 'heli-track' as const, t0: 12, dur: 10, seed: .4 }
+  expect(raceCueAction(null, 'moto', 0, false)).toBe('cut')
+  expect(raceCueAction(shot, 'moto', 13, false)).toBe('defer')
+  expect(raceCueAction(shot, 'moto', 15, false)).toBe('cut')
+  expect(raceCueAction(shot, 'heli-track', 18, false)).toBe('keep')
+  expect(raceCueAction(shot, 'heli-track', 18, true)).toBe('cut')
 })

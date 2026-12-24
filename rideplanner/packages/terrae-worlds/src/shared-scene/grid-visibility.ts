@@ -16,13 +16,20 @@ export function clipGrid(mesh: Mesh, columns: number, rows: number, padding = 0)
     for (let i = y * (columns + 1); i < end; i++) box.expandByPoint(point.fromBufferAttribute(positions, i))
     bands.push(box.expandByScalar(padding))
   }
+  clipBands(mesh, bands, height * columns * 6)
+}
+
+// Each mesh owns its index buffer. Keep everything between the first and
+// last visible band, including partial bands at either boundary.
+export function clipBands(mesh: Mesh, bands: Box3[], stride: number) {
+  const geo = mesh.geometry
+  const count = geo.index!.count
   const whole = new Box3()
   for (const band of bands) whole.union(band)
   // Most tiles never move after the ride origin is applied.
   const transform = new Matrix4()
   const bounds = whole.clone()
   const world = bands.map(band => band.clone())
-  const stride = columns * 6
   mesh.intersectsFrustum = frustum => {
     if (!transform.equals(mesh.matrixWorld)) {
       transform.copy(mesh.matrixWorld)
@@ -35,8 +42,8 @@ export function clipGrid(mesh: Mesh, columns: number, rows: number, padding = 0)
     while (first <= last && !frustum.intersectsBox(world[first])) first++
     if (first > last) return false
     while (last > first && !frustum.intersectsBox(world[last])) last--
-    const start = first * height
-    geo.setDrawRange(start * stride, (Math.min(rows, (last + 1) * height) - start) * stride)
+    const start = first * stride
+    geo.setDrawRange(start, Math.min(count, (last + 1) * stride) - start)
     return true
   }
 }

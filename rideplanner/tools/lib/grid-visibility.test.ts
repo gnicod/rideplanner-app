@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { Frustum, Matrix4, Mesh, PlaneGeometry } from 'three'
-import { clipGrid } from '../../packages/terrae-worlds/src/shared-scene/grid-visibility'
+import { Box3, Vector3, Frustum, Matrix4, Mesh, PlaneGeometry } from 'three'
+import { clipBands, clipGrid } from '../../packages/terrae-worlds/src/shared-scene/grid-visibility'
 
 it('retains shared band edges, the last partial row and the whole grid on a wider cut', () => {
   const mesh = new Mesh(new PlaneGeometry(4, 19, 4, 19))
@@ -24,4 +24,17 @@ it('leaves irregular stream cutouts alone', () => {
   mesh.geometry.setIndex([0, 5, 1])
   clipGrid(mesh, 4, 19)
   expect(mesh.intersectsFrustum).toBe(Mesh.prototype.intersectsFrustum)
+})
+
+it('cuts only whole road triangles and restores the prefix when the camera turns', () => {
+  const mesh = new Mesh(new PlaneGeometry(4, 3, 1, 3))
+  const bands = [0, 1, 2].map(i => new Box3(new Vector3(-2, .5-i, 0), new Vector3(2, 1.5-i, 0)))
+  clipBands(mesh, bands, 6)
+  const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().makeOrthographic(-1, 1, .2, -.2, 1, 10))
+  for (const y of [0, 1, -1]) {
+    mesh.position.set(0, y, -5)
+    mesh.updateMatrixWorld()
+    expect(mesh.intersectsFrustum(frustum)).toBe(true)
+    expect(mesh.geometry.drawRange).toEqual({ start: (y + 1) * 6, count: 6 })
+  }
 })
