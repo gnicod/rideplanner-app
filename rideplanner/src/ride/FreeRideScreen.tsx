@@ -3,8 +3,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, LocateFixed, MapPin, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ElevationPoint, RouteData } from '../types'
-import { TERRAIN_SOURCE } from '../config/constants'
-import { browserTileFetcher } from '../lib/dem-elevation'
+import { RegionalDownloads } from './RegionalDownloads'
+import { rideDem } from '../config/world-endpoints'
 import { totalGain } from '../lib/elevation-gain'
 import { buildFreeRide, type FreeRideFailure } from '../lib/free-ride/free-ride'
 import { roadsFetcher } from '../lib/free-ride/roads-source'
@@ -145,7 +145,7 @@ export default function FreeRideScreen() {
       // Only fetch the first few kilometres. World3dView extends the walk while riding.
       lengthM: 3000,
       roads: roadsFetcher(),
-      dem: browserTileFetcher(TERRAIN_SOURCE.tiles[0]),
+      dem: rideDem,
       signal: c.signal,
       name: t('rideApp.freeRideName', { name: start.name }),
     })
@@ -225,6 +225,7 @@ export default function FreeRideScreen() {
             </button>
             {locating === 'failed' && <p role="alert" className="mt-2 text-[14px] text-text-muted">{t('rideApp.freeRideNoLocation')}</p>}
           </div>
+          <RegionalDownloads />
         </div>
       )}
 

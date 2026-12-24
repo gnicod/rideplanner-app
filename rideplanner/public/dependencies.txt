@@ -25,7 +25,7 @@ Runtime dependencies including platform options
 @sentry/core@10.45.0  MIT  https://www.npmjs.com/package/@sentry/core/v/10.45.0
 @sentry/react@10.45.0  MIT  https://www.npmjs.com/package/@sentry/react/v/10.45.0
 @socket.io/component-emitter@3.1.2  MIT  https://www.npmjs.com/package/@socket.io/component-emitter/v/3.1.2
-@terrae/engine@0.3.2-ride.0  AGPL-3.0-only  rideplanner/vendor/ (included source and patch)
+@terrae/engine@0.3.2-ride.3  AGPL-3.0-only  rideplanner/vendor/ (included source and patch)
 @types/geojson@7946.0.16  MIT  https://www.npmjs.com/package/@types/geojson/v/7946.0.16
 @types/react@19.2.10  MIT  https://www.npmjs.com/package/@types/react/v/19.2.10
 @vis.gl/react-mapbox@8.1.0  MIT  https://www.npmjs.com/package/@vis.gl/react-mapbox/v/8.1.0
@@ -70,6 +70,7 @@ openid-client@6.8.1  MIT  https://www.npmjs.com/package/openid-client/v/6.8.1
 opening_hours@3.15.0  LGPL-3.0-only  https://www.npmjs.com/package/opening_hours/v/3.15.0
 pbf@4.0.2  BSD-3-Clause  https://www.npmjs.com/package/pbf/v/4.0.2
 pbf@5.2.1  BSD-3-Clause  https://www.npmjs.com/package/pbf/v/5.2.1
+pmtiles@4.5.0  BSD-3-Clause  https://www.npmjs.com/package/pmtiles/v/4.5.0
 potpack@2.1.0  ISC  https://www.npmjs.com/package/potpack/v/2.1.0
 protocol-buffers-schema@3.6.1  MIT  https://www.npmjs.com/package/protocol-buffers-schema/v/3.6.1
 quickselect@3.0.0  ISC  https://www.npmjs.com/package/quickselect/v/3.0.0
@@ -911,7 +912,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
-@terrae/engine@0.3.2-ride.0
+@terrae/engine@0.3.2-ride.3
 GNU AFFERO GENERAL PUBLIC LICENSE
 Version 3, 19 November 2007
 
@@ -2407,6 +2408,28 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+pmtiles@4.5.0
+https://github.com/protomaps/PMTiles/blob/3b10e67edb65c6b04549f74c0279cef8328d859c/LICENSE
+The below license (BSD-3) applies to the reference implementations in this repository.
+
+The PMTiles specification itself is public domain, or CC0 where applicable.
+
+Sample tilesets available in this repository are subject to their own license terms.
+
+---
+
+Copyright 2021 Protomaps LLC
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 potpack@2.1.0
 ISC License

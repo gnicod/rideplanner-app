@@ -4,7 +4,7 @@ import type { RangeFetcher } from '../landcover/cog-reader'
 /**
  * A minimal PMTiles v3 reader over HTTP range requests (https://github.com/protomaps/PMTiles,
  * spec v3): the header, the root and leaf directories (gzip or uncompressed), then single tiles.
- * Used for Overture Maps' buildings archive. No dependency beyond node:zlib.
+ * Used for Overture buildings and regional World packs. No dependency beyond node:zlib.
  */
 
 export interface PmHeader {
@@ -57,6 +57,7 @@ export function parseDirectory(b: Buffer): Entry[] {
     let v = 0
     let mul = 1
     for (;;) {
+      if (p >= b.length || mul > Number.MAX_SAFE_INTEGER) throw new Error('Malformed PMTiles directory')
       const c = b[p++]
       v += (c & 127) * mul
       if (c < 128) return v
@@ -64,6 +65,7 @@ export function parseDirectory(b: Buffer): Entry[] {
     }
   }
   const n = varint()
+  if (n > (b.length - p) / 4) throw new Error('Truncated PMTiles directory')
   const entries: Entry[] = Array.from({ length: n }, () => ({ tileId: 0, offset: 0, length: 0, runLength: 0 }))
   let last = 0
   for (const e of entries) {

@@ -94,14 +94,14 @@ export class PoisService {
   /** Marked pedestrian crossings along a line (the indoor 3D world), owner-free */
   async crossingsAlong(line: [number, number][]): Promise<CrossingsResult & { source: WorldSource }> {
     const local = await this.localOsmService.crossingsAlong(line)
-    if (local) return { elements: local, cached: false, source: 'local' }
+    if (local) return { elements: local, cached: false, source: 'pmtiles' }
     return { ...(await this.overpassService.crossingsAlong(line)), source: 'overpass' }
   }
 
   /** Marked pedestrian crossings inside a box (World v2) */
   async crossingsBox(box: Bbox): Promise<CrossingsResult & { source: WorldSource }> {
     const local = await this.localOsmService.crossingsBox(box)
-    if (local) return { elements: local, cached: false, source: 'local' }
+    if (local) return { elements: local, cached: false, source: 'pmtiles' }
     return { ...(await this.overpassService.crossingsBox(box)), source: 'overpass' }
   }
 

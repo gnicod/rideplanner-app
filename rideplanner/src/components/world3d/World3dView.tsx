@@ -102,8 +102,7 @@ import { useRideTelemetry } from './use-ride-telemetry'
 import { TurnButtons } from './TurnButtons'
 import { joinSurface, joinTail, walkFrom } from '../../lib/free-ride/swap-points'
 import { walkSurface } from '../../lib/free-ride/free-ride'
-import { browserTileFetcher } from '@terrae/engine/dem'
-import { rideEndpoints } from '../../config/world-endpoints'
+import { rideDem, rideEndpoints } from '../../config/world-endpoints'
 import type { SurfaceSegment } from '../../types'
 
 /** ?w3dfly=<m>: fly a plane at that height over the ground instead of riding (v2 only, dev hooks only; null = the ride) */
@@ -117,7 +116,6 @@ const TIME_SCALES = [1, 4, 16] as const
 /** Terrain heights for a road swapped ahead (the free ride's own source) */
 /** Where the world reads its data (E8a): the build's API base, the map's Terrarium tiles, OpenFreeMap, this site's root */
 const ENDPOINTS = rideEndpoints()
-const SWAP_DEM = browserTileFetcher(ENDPOINTS.terrarium)
 /** A free ride walks on when its end is this close (metres; the world builds 15 km ahead) ... */
 const FREE_EXTEND_WHEN_M = 10_000
 /** ... by this much */
@@ -446,7 +444,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         src.revert()
         setTurnVersion(src.version)
       }
-      const joined = await joinTail(ridePointsRef.current, atM, walkFrom(rp.path.walk, atM - rp.atM), { dem: SWAP_DEM, signal }).catch(() => null)
+      const joined = await joinTail(ridePointsRef.current, atM, walkFrom(rp.path.walk, atM - rp.atM), { dem: rideDem, signal }).catch(() => null)
       if (!joined || worldRef.current !== w || signal?.aborted) return undo()
       // The new road's corridor data, asked for its points only (the world reads it first there)
       const tailPts = joined.points.slice(joined.junctionIdx)
