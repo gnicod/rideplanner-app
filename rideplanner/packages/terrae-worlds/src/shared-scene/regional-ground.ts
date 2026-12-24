@@ -68,6 +68,8 @@ export const REGIONAL_GROUND: Record<LivingRegion, Profile> = {
   nepal: ground('steppe', 1, 0.43, '#214b42', '#889030', '#603543', '#df9363', '#914120'),
   greece: ground('chalk', 1.31, 0.33, '#777432', '#cabb64', '#888072', '#f1daad', '#928432'),
   cape: ground('scrub', 1.34, 0.35, '#444a32', '#a99835', '#684351', '#c1815b', '#b4573b'),
+  ardennaise: ground('forest', 1.18, 0.39, '#204936', '#60863a', '#555660', '#a5977a', '#abc34e'),
+  flandrienne: ground('pasture', 0.92, 0.47, '#517333', '#a6c357', '#686363', '#bfaa82', '#f0ce50'),
   rio: ground('forest', 1.43, 0.28, '#144834', '#558631', '#544054', '#b0846f', '#93ad2a'),
 }
 

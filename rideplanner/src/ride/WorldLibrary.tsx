@@ -17,6 +17,8 @@ import { RideShortcuts } from './RideShortcuts'
 import { FreeRideLink } from './FreeRideLink'
 
 const searchNames: Record<string,string> = {
+  ardennaise:'Belgium Belgique Bélgica Ardennes Wallonie Liège Bastogne Flèche Wallonne',
+  flandrienne:'Belgium Belgique Bélgica Flanders Flandres Flandes Vlaanderen Ronde',
   rio:'Brasil Brésil Rio', cape:'Afrique du Sud Sudáfrica Cape Town Le Cap', nepal:'Népal Himalaya',
   vietnam:'Viêt Nam Hà Giang', greece:'Grèce Grecia Santorini Cyclades',
   lapland:'Laponie Laponia', jordan:'Jordanie Jordania Petra Pétra',
@@ -55,10 +57,15 @@ export function WorldLibrary() {
   const stages = filtered?.length && !wholeWorld ? filtered : tour?.stages ?? []
   const world = tour && compiledWorld(tour.world)
   const progress = usePassport(tour?.world)
-  const climb = tour && [...tour.stages].sort((a, b) => (b.ascentM ?? 0) - (a.ascentM ?? 0))[0]
+  const classicClimbs = tour?.stages.filter(s => s.climbGrade !== undefined) ?? []
+  const climb = tour && (classicClimbs.length ? classicClimbs : [...tour.stages])
+    .sort((a, b) => (b.ascentM ?? 0) - (a.ascentM ?? 0))[0]
   const km = world && Array.from(world.roads.values()).reduce((m, r) => m + r.track.total, 0) / 1000
   // Put the expansion first in the picker. The stage race keeps its original order.
-  const groups = tour?.stages.some(s => s.district) ? [
+  const groups = classicClimbs.length ? [
+    { title: t('rideApp.classicsClimbs'), stages: stages.filter(s => s.climbGrade !== undefined) },
+    { title: '', stages: stages.filter(s => s.climbGrade === undefined) },
+  ] : tour?.stages.some(s => s.district) ? [
     { title: t('rideApp.mountainDistrict'), stages: stages.filter(s => s.district) },
     { title: t('rideApp.originalStages'), stages: stages.filter(s => !s.district) },
   ] : [{ title: '', stages }]
@@ -119,6 +126,16 @@ export function WorldLibrary() {
             </div>
           </div>
           {tour.highRoad && <HighRoadCard stage={tour.highRoad} world={world} />}
+          {classicClimbs.length > 0 && (
+            <small className="mx-4 my-2 block text-xs text-text-muted">
+              {t('rideApp.classicsProfiles')}{' '}
+              <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+              {' · '}
+              {tour.world === 'ardennaise'
+                ? <a className="underline" href="https://geoportail.wallonie.be/catalogue/a004e570-99d6-4fe5-b83d-49b774409278.html" target="_blank" rel="noreferrer">SPW · MNT 2021–2022</a>
+                : <a className="underline" href="https://metadata.vlaanderen.be/srv/api/records/f52b1a13-86bc-4b64-8256-88cc0d1a8735" target="_blank" rel="noreferrer">Digitaal Vlaanderen · DHM II</a>}
+            </small>
+          )}
           <SignatureStage key={'signature-'+world.def.id} world={world} stage={tour.signatureRide} progress={progress} />
           {!search && <AdventureBook key={world.def.id} world={world} progress={progress} />}
           {climb && <a className="mx-3 mt-3 flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-xl bg-bg-sunken px-4 py-2 text-sm hover:text-accent" href={hrefFor({ name: 'route', id: climb.id })}>
@@ -133,8 +150,13 @@ export function WorldLibrary() {
                   href={hrefFor({ name: 'route', id: stage.id })}>
                   {stage.name}
                   <span className="flex shrink-0 flex-col items-end gap-x-3 text-text-muted tabular-nums sm:flex-row">
-                    <span>{t('rideApp.km', { km: stage.km.toFixed(1) })}</span>
-                    <span className="text-xs sm:min-w-20 sm:text-right sm:text-sm">↗ {stage.ascentM} m</span>
+                    {stage.climbGrade !== undefined
+                      ? <span>{Math.round(stage.km * 1000)} m · {stage.climbGrade.toFixed(1)}%</span>
+                      : <span>{t('rideApp.km', { km: stage.km.toFixed(1) })}</span>}
+                    <span className="text-xs sm:min-w-20 sm:text-right sm:text-sm">
+                      {stage.peakGrade !== undefined && <>{t('rideApp.classicsPeak', { grade: stage.peakGrade.toFixed(1) })} · </>}
+                      ↗ {stage.ascentM} m
+                    </span>
                   </span>
                 </a>
                 <a href={hrefFor({ name: 'raceNew', scenic: stage.id })} title={t('rideApp.scenicRaceOneDay')}

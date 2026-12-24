@@ -109,6 +109,7 @@ export function networkRoads(w: CompiledWorld, base: StripBuf, paint: StripBuf, 
     const first = base.r.length / 3
     const paintFirst = paint.r.length / 3
     // A row is used by the crown, shoulders and paint. Classify it once.
+    const cobbles = reviewSurface() ? undefined : road.def.cobblesFromM
     const paved = new Map<number,number>()
     function villageSurface(s:number) {
       const known=paved.get(s)
@@ -142,7 +143,7 @@ export function networkRoads(w: CompiledWorld, base: StripBuf, paint: StripBuf, 
       for (const s of t.s) if (s > a + 0.05 && s < b - 0.05) rows.push(s)
       rows.push(b)
       addRoadStrips(base, paint, t, rows, {
-        surface: centres.length ? villageSurface : undefined,
+        surface: cobbles !== undefined ? s => s >= cobbles ? -3 : 0 : centres.length ? villageSurface : undefined,
         noSkirt: s => (!!road.def.bridge && Math.abs(s-road.def.bridge.span)<road.def.bridge.halfSpan)
           || (span !== undefined && Math.abs(s - span)<98)
           || (bridge !== undefined && id === 'valley' && Math.abs(s-bridge)<16)

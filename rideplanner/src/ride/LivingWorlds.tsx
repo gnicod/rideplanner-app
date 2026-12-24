@@ -46,6 +46,8 @@ const shows: Record<LivingRegion, Labels> = {
   nepal: ['Yak caravans', 'Caravanes de yaks', 'Caravanas de yaks'],
   greece: ['Island regatta', 'Régate des îles', 'Regata de las islas'],
   cape: ['Penguin colony', 'Colonie de manchots', 'Colonia de pingüinos'],
+  ardennaise: ['Falcons', 'Faucons', 'Halcones'],
+  flandrienne: ['Vintage cars', 'Voitures anciennes', 'Coches clásicos'],
   rio: ['Carnival', 'Carnaval', 'Carnaval'],
 }
 

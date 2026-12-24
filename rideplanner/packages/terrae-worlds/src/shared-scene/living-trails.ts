@@ -38,6 +38,8 @@ const districts = {
   nepal: 'high',
   greece: 'port',
   cape: 'vine',
+  ardennaise: 'pasture',
+  flandrienne: 'pasture',
   rio: 'plaza',
 } as const satisfies Record<LivingRegion, string>
 

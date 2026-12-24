@@ -1,5 +1,5 @@
 // Rounded road metres in each direction for the library map. Checked against
-// AroundLeg in around-world.test.ts to avoid compiling 43 maps on a phone.
+// AroundLeg in around-world.test.ts to avoid compiling every map on a phone.
 export const LEG_METRES: Record<string, [number, number]> = {
   sweden: [69789, 27939],
   siljan: [8538, 8538],
@@ -41,6 +41,8 @@ export const LEG_METRES: Record<string, [number, number]> = {
   asturias: [87867, 16089],
   atlantic: [32281, 12061],
   canaries: [26183, 10928],
+  ardennaise: [36095, 8669],
+  flandrienne: [37024, 9483],
   dales: [27329, 10201],
   marches: [8458, 8458],
   scotland: [70921, 28709],

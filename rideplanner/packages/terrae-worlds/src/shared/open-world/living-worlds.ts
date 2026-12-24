@@ -43,6 +43,8 @@ export const programmes = {
   greece: ['regatta', ['fish', 'gulls', 'cafe', 'orchard'], 'reef', 'whale', '#087bdd', '#fcfcf6'],
   cape: ['penguins', ['wine', 'surf', 'gliders', 'gulls'], 'reef', 'whale', '#16af99', '#ffb82e'],
   rio: ['carnival', ['volley', 'gliders', 'surf', 'fruit'], 'woods', 'monarchs', '#08b888', '#ffdc25'],
+  ardennaise: ['falcons', ['songbirds', 'sheep', 'dairy', 'orchard'], 'woods', 'migration', '#da3836', '#ffd870'],
+  flandrienne: ['vintage', ['hay', 'market', 'cafe', 'horses'], 'arcade', 'balloons', '#ecb700', '#232328'],
 } as const
 
 export type LivingRegion = keyof typeof programmes
@@ -140,6 +142,8 @@ const outings: Record<LivingRegion, [Encounter, Encounter]> = {
   greece: ['fish', 'cafe'],
   cape: ['surf', 'wine'],
   rio: ['gliders', 'volley'],
+  ardennaise: ['sheepdogs', 'cheese'],
+  flandrienne: ['dairy', 'orchard'],
 }
 const life = ['play', 'cafe', 'dog', 'songbirds'] as const
 

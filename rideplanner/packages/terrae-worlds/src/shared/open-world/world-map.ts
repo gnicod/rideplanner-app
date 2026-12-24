@@ -25,6 +25,10 @@ export interface RoadDef {
   half?: number
   /** Steepest grade the profile allows (0.09 = 9 %) */
   maxGrade?: number
+  /** Fixed profile. Each point has an elevation and sits STEP_M from the previous point. */
+  elevationsM?: readonly number[]
+  /** Start of a cobbled sector extending to the end of the road, in road metres. */
+  cobblesFromM?: number
   /** Narrow country lanes have neither centre nor edge paint. */
   unmarked?: boolean
   /** Adds discoverable distance without raising the original jersey target. */
@@ -128,17 +132,18 @@ function spline(pts: [number, number][]): [number, number][] {
 }
 
 /** Resample a polyline every `step` metres */
-function resample(line: [number, number][], step: number): { x: number[]; z: number[]; s: number[] } {
+function resample(line: [number, number][], step: number, intervals?: number): { x: number[]; z: number[]; s: number[] } {
   const acc = [0]
   for (let i = 1; i < line.length; i++) acc.push(acc[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))
   const total = acc[acc.length - 1]
-  const n = Math.max(2, Math.floor(total / step) + 1)
+  const n = (intervals ?? Math.max(1, Math.floor(total / step))) + 1
+  const spacing = intervals ? total / intervals : step
   const x: number[] = []
   const z: number[] = []
   const s: number[] = []
   let j = 0
   for (let k = 0; k < n; k++) {
-    const d = k === n - 1 ? total : k * step
+    const d = k === n - 1 ? total : k * spacing
     while (j < acc.length - 2 && acc[j + 1] < d) j++
     const span = acc[j + 1] - acc[j]
     const t = span > 0 ? (d - acc[j]) / span : 0
@@ -180,6 +185,40 @@ function profile(raw: number[], step: number, maxGrade: number, pinA: number | n
     if (pinA !== null) y[0] = pinA
   }
   return y
+}
+
+// The simulator measures straight chords between points. Following the surveyed
+// tangents with exact length chords prevents bends shortening the stage and
+// changing its grades when projected back into a ride.
+export function surveyPoints(controls: [number, number][], intervals: number) {
+  const { x, z } = resample(spline(controls), STEP_M, intervals)
+  const pts = [controls[0]]
+  for (let i = 1; i <= intervals; i++) {
+    const dx = x[i] - x[i - 1], dz = z[i] - z[i - 1]
+    const scale = STEP_M / Math.hypot(dx, dz)
+    pts.push([pts[i - 1][0] + scale * dx, pts[i - 1][1] + scale * dz])
+  }
+  return pts
+}
+
+// Move the connecting road onto each fixed climb endpoint. Ease the sub-step
+// offset over 40 m on both sides so the junction doesn't kink the approach.
+function alignJunction(line: ReturnType<typeof resample>, [x, z]: [number, number]) {
+  const { x: xs, z: zs } = line
+  let nearest = 0, distance = Infinity
+  for (let i = 0; i < xs.length; i++) {
+    const d = (xs[i] - x) ** 2 + (zs[i] - z) ** 2
+    if (d < distance) {
+      nearest = i
+      distance = d
+    }
+  }
+  const dx = x - xs[nearest], dz = z - zs[nearest]
+  for (let i = Math.max(1, nearest - 10); i <= Math.min(xs.length - 2, nearest + 10); i++) {
+    const weight = (1 + Math.cos(Math.PI * (i - nearest) / 10)) / 2
+    xs[i] += dx * weight
+    zs[i] += dz * weight
+  }
 }
 
 /** Round only abrupt vertical bends left by the two-way grade clamp.
@@ -240,7 +279,15 @@ export function compileWorld(def: WorldDef): CompiledWorld {
     best.d = Math.sqrt(distance2)
     return best
   }
-  for (const r of def.roads) {
+  const junctions = def.roads.filter(r => r.elevationsM).flatMap(r => [r.pts[0], r.pts[r.pts.length - 1]])
+  function roadLine(r: RoadDef) {
+    if (r.elevationsM) {
+      if (r.elevationsM.length !== r.pts.length) throw new Error('Missing elevation sample on ' + r.name)
+      return {
+        x: r.pts.map(p => p[0]), z: r.pts.map(p => p[1]),
+        s: r.pts.map((_, i) => i * STEP_M), y: r.elevationsM,
+      }
+    }
     const pts = r.pts.map((p) => [p[0], p[1]] as [number, number])
     // An end within 30 m of a road already laid joins it: same point, same height
     let pinA: number | null = null
@@ -256,9 +303,17 @@ export function compileWorld(def: WorldDef): CompiledWorld {
       pinB = b.y
     }
     const line = resample(spline(pts), STEP_M)
+    for (const point of junctions) {
+      if (r.pts.some(p => p[0] === point[0] && p[1] === point[1])) alignJunction(line, point)
+    }
     const raw = line.x.map((x, i) => Math.max(1.5, def.terrain(x, line.z[i])))
     const y = profile(raw, STEP_M, r.maxGrade ?? 0.085, pinA, pinB)
     roundGrades(y, line.s)
+    return { ...line, y }
+  }
+  for (const r of def.roads) {
+    const line = roadLine(r)
+    const { y } = line
     const n = line.s.length
     const track: Track = {
       n,

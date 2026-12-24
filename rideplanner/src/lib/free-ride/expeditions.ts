@@ -16,6 +16,7 @@ export const journeys = [
   ['japan', 'china', 'bali', 'cappadocia'],
   ['lapland', 'sweden', 'scotland', 'jordan', 'egypt'],
   ['vietnam', 'nepal', 'greece', 'cape', 'rio'],
+  ['ardennaise', 'flandrienne'],
 ]
 
 export function stagePercent(world: CompiledWorld, route: string, roads: Exploration['roads']) {

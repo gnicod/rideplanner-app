@@ -43,6 +43,8 @@ export const LANDSCAPES = {
   nepal: kit('slate', 'chestnut', 'lashed', '65524b', 'cf8831'),
   greece: kit('ashlar', 'chestnut', 'dressed', '76563a', '3075a5'),
   cape: kit('ashlar', 'chestnut', 'iron', '70402e', 'b15134'),
+  ardennaise: kit('slate', 'chestnut', 'rubble', '59423a', 'ac5637'),
+  flandrienne: kit('ashlar', 'cedarRail', 'iron', '593c2b', 'c39936'),
   rio: kit('ashlar', 'cedarRail', 'iron', '674129', '14999c'),
 } as const satisfies Record<LivingRegion, ReturnType<typeof kit>>
 

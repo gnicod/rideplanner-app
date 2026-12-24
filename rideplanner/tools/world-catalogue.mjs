@@ -18,7 +18,7 @@ const { WORLD_TOURS, tourCourse, compiledWorld, OPEN_WORLDS, routePoints } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 
 const regions = {
-  Europe: 'alps asturias atlantic catalunya dales dolomites greece iceland jura lapland norway provence pyrenees scotland sweden tuscany',
+  Europe: 'alps ardennaise flandrienne asturias atlantic catalunya dales dolomites greece iceland jura lapland norway provence pyrenees scotland sweden tuscany',
   Asia: 'bali cappadocia china japan jordan nepal vietnam',
   Americas: 'mexico patagonia peru rio rockies utah',
   Africa: 'canaries cape egypt',

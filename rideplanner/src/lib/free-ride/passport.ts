@@ -43,6 +43,7 @@ const jerseys:Record<string,[string,string]> = {
   lapland:['#284070','#4dffbf'], jordan:['#9e3026','#ffd293'], egypt:['#115675','#ffbb2a'],
   sweden:['#0667ab','#ffcf16'], scotland:['#493170','#9de1bd'],
   vietnam:['#487940','#f5e333'], nepal:['#ca2443','#2842aa'], greece:['#2158cb','#fcfeff'],
+  ardennaise:['#235c42','#e95835'], flandrienne:['#f5cb13','#27252b'],
   cape:['#006a54','#ffa81d'], rio:['#ffce17','#11834e'],
 }
 
