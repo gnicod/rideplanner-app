@@ -9,8 +9,7 @@ import type { Track } from '@terrae/engine/routes'
 import { gradeAt as courseGradeAt } from './course'
 import { raceGoals, type Goal } from './objectives'
 import { batteryShare } from './battery'
-import { JERSEY_COLOURS } from './jerseys'
-import { slateNow } from './props'
+import { racerAppearance, slateNow } from './props'
 import { raceBroadcast, type RaceBroadcast } from './broadcast'
 import { hopTarget, results, ttSplitTimes, ttUserStart, type Race, type RaceEvent, type SlateGroup } from './race'
 import { splitAt } from './itt'
@@ -119,12 +118,6 @@ export function ttHud(race: Race): TTHud | null {
   return { elapsedS: Math.max(0, end - start), nextCheck, lastCheck, checks: checks.length }
 }
 
-/** The colour a rider wears: a leader's jersey, else the team kit */
-function kitColour(race: Race, id: number): string {
-  const j = race.data.config.jerseys?.[id]
-  return j ? JERSEY_COLOURS[j] : teamColour(race, id)
-}
-
 function teamColour(race: Race, id: number): string {
   const p = race.data.field.riders[id]
   return race.data.field.teams.find((t) => t.id === p.team)?.kit.primary ?? '#888888'
@@ -231,7 +224,7 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
       id: r.id,
       distanceM: r.d + offsetM,
       lane,
-      colour: kitColour(race, r.id),
+      ...racerAppearance(race, r.id),
       speedMs: r.v,
       ...(standing ? { standing: true } : {}),
       ...(sprinting ? { sprinting: true } : {}),

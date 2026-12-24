@@ -4,6 +4,7 @@
 // rebuilt when a swap brings a new one. They go into one holder group, so the ledger counts them (`tris()` joins the world's fixed
 // cost, create-world-v2.ts worldFixed) and the J9 road-clearance sweep runs over the signs, as in v1. The builders are v1's
 // (ghost-scene, race-props-scene, tt-scene, climb-signs-scene, tv-camera): the same pictures, over a different ground.
+import type { RiderKit } from '../../../packages/terrae-cycling/riders'
 import type { RaceRigDeps, RaceRig } from '../../../packages/terrae-cycling'
 import { raceTraffic } from '../world3d/race-traffic'
 import * as THREE from 'three'
@@ -33,7 +34,7 @@ export type { RaceRigDeps, RaceFrame, CameraTake, RaceRig, RaceRigFactory } from
 
 const DRIVE_CHECK_S = 3
 
-export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => boolean): RaceRig {
+export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => boolean, kit?: RiderKit): RaceRig {
   const setRaceTraffic = raceTraffic(d.scene)
   const holder = new THREE.Group()
   holder.name = 'race rig'
@@ -49,7 +50,7 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
   let track = track0
   let fly: FlyoverRoute | null = null
   const ghosts: GhostScene = buildGhosts(host, track, d.sunDir, d.pixelRatio)
-  const racers: RacerScene = buildRacers(host, track, toon, 60, d.hiPoly)
+  const racers: RacerScene = buildRacers(host, track, toon, 60, d.hiPoly, undefined, kit)
   let props: RacePropsScene | null = null
   let ttScene: TTScene | null = null
   let signs: ReturnType<typeof buildClimbSigns> | null = null
@@ -330,8 +331,8 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
         }
         tt.waiting.slice(0, 4).forEach((id, i) => {
           const colour = tt.waitingKits?.[i] ?? '#888888'
-          if (i === 0) ttRacers.push({ id, distanceM: tt.rampM - 2.6, lane: RIDER_LANE_M, colour, lift: RAMP.h, still: true })
-          else ttRacers.push({ id, distanceM: tt.rampM - 1.2 - 1.9 * i, lane: RIDER_LANE_M + RAMP.half + 0.9, colour, still: true })
+          if (i === 0) ttRacers.push({ ...tt.waitingAppearance?.[i], id, distanceM: tt.rampM - 2.6, lane: RIDER_LANE_M, colour, lift: RAMP.h, still: true })
+          else ttRacers.push({ ...tt.waitingAppearance?.[i], id, distanceM: tt.rampM - 1.2 - 1.9 * i, lane: RIDER_LANE_M + RAMP.half + 0.9, colour, still: true })
         })
         now = ttRacers
       }

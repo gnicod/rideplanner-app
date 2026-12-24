@@ -381,6 +381,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     return m
   }
   const roadFrame = add(frame)
+  roadFrame.name = 'bike-frame'
   const roadBody = add(body)
   const head = add(headGeo, roadBody)
   const bottle = add(expandRideModel('bidon',accessories.bidon), roadFrame)
@@ -417,11 +418,14 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     const tg = new THREE.Group()
     const riderRoles = new Set<TTRole>(['kit', 'band', 'bib', 'skin', 'helmet', 'visor', 'glove'])
     const fixed = parts.filter(x => x.piece === 'static')
-    const tb = mergeTTParts(fixed.filter(x => riderRoles.has(x.role)), r => pal[r])
+    // Keep the team helmet paint independent of a leader's skinsuit.
+    const helmet = mergeTTParts(fixed.filter(x => x.role === 'helmet'), r => pal[r])
+    const tb = mergeTTParts(fixed.filter(x => riderRoles.has(x.role) && x.role !== 'helmet'), r => pal[r])
     const chassis = mergeTTParts(fixed.filter(x => !riderRoles.has(x.role)), r => pal[r])
-    geos.push(tb, chassis)
+    geos.push(tb, chassis, helmet)
     const torso = add(tb, tg)
-    add(chassis, tg)
+    add(helmet, torso).name = 'tt-helmet'
+    add(chassis, tg).name = 'bike-frame'
     const tw = (['rear', 'front'] as const).map((piece) => {
       const c = piece === 'rear' ? TT_FRAME.WR : TT_FRAME.WF
       const wg = mergeTTParts(parts.filter((x) => x.piece === piece), (r) => pal[r])
