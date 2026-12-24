@@ -1,3 +1,4 @@
+import { clipGrid } from './grid-visibility'
 import { blossomDrift } from './blossom-drift'
 import { fjordFerry } from './fjord-ferry'
 import { roadsideFans, routeStops } from './roadside-fans'
@@ -346,6 +347,7 @@ export function openWorldLandscape(
     geo.computeBoundingBox()
     const bounds = new THREE.Box3()
     mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds.copy(geo.boundingBox!).applyMatrix4(mesh.matrixWorld))
+    if (step === NEAR_STEP) clipGrid(mesh, m - 1, m - 1)
     mesh.matrixAutoUpdate = false
     mesh.receiveShadow = true
     return mesh
@@ -408,6 +410,7 @@ export function openWorldLandscape(
     // below islands and the expensive second layer beneath each cove.
     const seaMesh = new THREE.Mesh(ocean, mats.water)
     seaMesh.renderOrder = .16
+    clipGrid(seaMesh, 136, 88, 2)
     root.add(seaMesh)
     // Fine water over the harbours and coves the kit names: the depth (turquoise shallows) needs a close grid
     for (const b of kit.fineWater ?? []) {
@@ -418,6 +421,7 @@ export function openWorldLandscape(
       seaAttrs(patch)
       const inlet = new THREE.Mesh(patch, mats.water)
       inlet.renderOrder = .12
+      clipGrid(inlet, nx, nz, 2)
       root.add(inlet)
     }
   }

@@ -419,14 +419,19 @@ export function raceTrackingPose(plan: ShotPlan, i: PoseInput, heightAt: HeightA
   }
   const drone = plan.kind === 'drone-reveal'
   const orbit = plan.kind === 'heli-orbit'
-  const along = moto ? 7 : drone ? -lerp(8, 17, k) : orbit ? lerp(-12, 12, k) : 14
-  const lateral = side * (moto ? 1.65 : drone ? 1.2 : orbit ? 10 : 6)
-  const up = moto ? 2.45 : drone ? lerp(4, 9, k) : orbit ? 19 : 14
+  // Track from a front quarter into a side view, keeping the rider
+  // centred while the background moves. Widen for a stretched bunch.
+  const span = Math.max(0, Math.min(34, i.spreadM ?? 0) - 7)
+  const sweep = lerp(0.42, 1.16, k)
+  const radius = 15 + span * .32
+  const along = moto ? 7 : drone ? -lerp(8, 17, k) : orbit ? lerp(-12, 12, k) : Math.cos(sweep) * radius
+  const lateral = side * (moto ? 1.65 : drone ? 1.2 : orbit ? 10 : Math.sin(sweep) * radius)
+  const up = moto ? 2.45 : drone ? lerp(4, 9, k) : orbit ? 19 : 13 + span * .21
   const x = s.x + tx * along - tz * lateral
   const z = s.z + tz * along + tx * lateral
   const pos = { x, y: Math.max(s.y + up, heightAt(x, z) + (moto ? 2 : 4)), z }
   const look = { x: s.x, y: s.y + 1, z: s.z }
   const distance = Math.hypot(pos.x - s.x, pos.y - look.y, pos.z - s.z)
-  const frame = moto ? 5.2 : drone ? lerp(7, 13, k) : 17
+  const frame = moto ? 5.2 : drone ? lerp(7, 13, k) : 15 + span * .49
   return { pos, look, fov: fovForFrame(distance, frame, i.aspect, 20, 64), near: 0.3 }
 }

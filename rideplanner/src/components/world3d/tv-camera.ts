@@ -395,9 +395,11 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
 
   let trackedRacer: number | undefined
   let yaw: number | undefined
+  let framedSpread: number | undefined
   const begin = (f: TvFrame): boolean => {
     trackedRacer = undefined
     yaw = undefined
+    framedSpread = undefined
     const shot = director.shot
     if (!shot) return false
     // The helicopter now and then shows the break instead (a race with one ahead)
@@ -561,7 +563,13 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           const moto = plan.kind === 'moto'
           const [tx, tz] = tangentAt(d.track, s, moto ? 9 : 24)
           yaw = trackingYaw(yaw, Math.atan2(tz, tx), f.dt, moto)
+          // A split can change the measured group length in a single frame.
+          // Ease the lens to its new framing without zooming out for stragglers.
+          const span = Math.min(34, sub.spread)
+          framedSpread = framedSpread === undefined || f.still ? span
+            : framedSpread + (span - framedSpread) * damp(1.6, f.dt)
           const pose = raceTrackingPose(plan, {
+            spreadM: framedSpread,
             k, tSec: clock - shot.t0, subject: at, dir: [Math.cos(yaw), Math.sin(yaw)],
             grade: plan.kind === 'moto' ? gradeAt(d.track, s) : 0,
             raceMetres: f.s, aspect: f.aspect, still: f.still,
