@@ -148,7 +148,7 @@ export function createScenicWorld(
 
   const sunDir = new THREE.Vector3(0.56, 0.56, -0.61).normalize()
   const ghosts = buildGhosts(scene, track, sunDir, Math.min(window.devicePixelRatio || 1, det.pixelRatio))
-  const racers = buildRacers(scene, track, toon, 60, det.tier === 'epic')
+  const racers = buildRacers(scene, track, toon, 60, det.tier === 'epic', undefined, opts.riderKit)
   const raceProps = buildRaceProps(scene, track, toon, scenic.groundHeight, det.tier === 'epic' ? 1.5 : 1)
 
   let climbSigns = null as ReturnType<typeof buildClimbSigns> | null

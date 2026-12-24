@@ -5,11 +5,13 @@
 // are metres from the road's centre line, positive to the right of travel (ambient.ts).
 // The props module draws; nothing here knows about three.js.
 
-import type { MotoProp, LineProp, PodiumStep, TeamCarProp, RaceProps, TTProp } from '../../../packages/terrae-cycling'
+import type { RacerAppearance } from '../world3d/ghost-riders'
+import { JERSEY_COLOURS } from './jerseys'
+import type { TTProp as BaseTTProp, MotoProp, LineProp, PodiumStep, TeamCarProp, RaceProps } from '../../../packages/terrae-cycling'
 import { motoGroup } from './moto'
 import { results, type GroupLabel, type Race, type SlateGroup } from './race'
 
-export type { MotoProp, LineProp, PodiumStep, TeamCarProp, RaceProps, TTProp } from '../../../packages/terrae-cycling'
+export type { MotoProp, LineProp, PodiumStep, TeamCarProp, RaceProps } from '../../../packages/terrae-cycling'
 
 /** A slate stays up this long after it was written, seconds of race time */
 export const SLATE_SHOW_S = 90
@@ -28,6 +30,17 @@ export const PELOTON_CAR2_BEHIND_M = 31
 export const BREAK_CAR_BEHIND_M = 15
 export const BREAK_CAR_MIN_GAP_S = 60
 export const TEAM_CAR_LANE_M = 1.55
+
+export type TTProp = BaseTTProp & { waitingAppearance?: RacerAppearance[] }
+
+export function racerAppearance(race: Race, id: number): RacerAppearance & { colour: string } {
+  const { field, config } = race.data
+  const team = field.teams.find(t => t.id === field.riders[id].team)
+  const jersey = config.jerseys?.[id]
+  const colour = jersey ? JERSEY_COLOURS[jersey] : team?.kit.primary ?? '#888888'
+  const teamJersey = team?.isUser ? config.playerTeam?.kit : undefined
+  return { teammate: team?.isUser, teamJersey, secondary: team?.kit.secondary, jersey, colour }
+}
 
 function colourOf(race: Race, id: number): string {
   const p = race.data.field.riders[id]
@@ -128,13 +141,15 @@ export function ttProp(race: Race, offsetM: number, countdown: number | null): T
   const userOff = u && data.t >= (tt.startT[u.id] ?? 0) && !u.finished && countdown === null
   // In start order, the next rider off first (not the user: our own rider is drawn apart)
   const waiting = tt.order.filter((id) => id !== data.userId && data.riders[id] && data.t < (tt.startT[id] ?? 0))
+  const waitingAppearance = waiting.map(id => racerAppearance(race, id))
   return {
     rampM: offsetM,
     countdown,
     checkpoints: data.lines.filter((l) => l.kind === 'checkpoint').map((l, i) => ({ n: i + 1, atM: l.at + offsetM })),
     car: u && userOff ? { distanceM: Math.max(0, u.d - TT_CAR_BEHIND_M) + offsetM, lane: TT_CAR_LANE_M } : null,
     waiting,
-    waitingKits: waiting.map((id) => colourOf(race, id)),
+    waitingAppearance,
+    waitingKits: waitingAppearance.map(r => r.colour),
   }
 }
 

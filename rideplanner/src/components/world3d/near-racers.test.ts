@@ -1,0 +1,62 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { Color, InstancedMesh, Scene } from 'three'
+import { makeToon } from '@terrae/engine/scene'
+import { createRace } from '../../lib/race/race'
+import { syntheticProfile } from '../../lib/race/profiles'
+import { racerPositions } from '../../lib/race/race-view'
+import { buildRacers } from './ghost-scene'
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('shares the player equipment across teammates and keeps opponents and distant riders separate', () => {
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) })
+  const race = createRace({ size: 20, teammates: 2, difficulty: 'amateur', user: { ftpW: 180, weightKg: 70 } },
+    syntheticProfile('flat', 3, 8), 3)
+  const riders = racerPositions(race, 0)
+  const mates = riders.filter(r => r.teammate)
+  expect(mates).toHaveLength(2)
+  const other = riders.find(r => !r.teammate)!
+  const s = Float64Array.from({ length: 201 }, (_, i) => i)
+  const track = { s, x: s, n: s.length, total: 200, routeTotal: 200, truncated: false, baseAlt: 0,
+    z: new Float64Array(s.length), y: new Float64Array(s.length), gradeY: new Float64Array(s.length) }
+  const scene = new Scene()
+  const kit = { body: '#119988', band: '#fbbc11', frame: '#ed6311', helmet: '#fe9111' }
+  const rig = buildRacers(scene, track, makeToon(), 60, false, undefined, kit)
+  const active = (name: string) => scene.children.filter(m => m.name === name && (m as InstancedMesh).count) as InstancedMesh[]
+  try {
+    const pack = [...mates, other].map((r, i) => ({ ...r, distanceM: 50 + i * 2 }))
+    rig.update(pack, 50, 0.016, false)
+    expect(rig.count()).toBe(3)
+    for (const [part, paint] of [['road-helmet', kit.helmet], ['bike-frame', kit.frame], ['rider-torso', kit.body]]) {
+      const meshes = active(part)
+      const team = meshes.find(m => m.count === 2)!
+      const colours = team.geometry.getAttribute('color')
+      const colour = new Color()
+      expect(Array.from({ length: colours.count }, (_, i) => colour.fromBufferAttribute(colours, i).getHexString())).toContain(paint.slice(1))
+      const rival = meshes.find(m => m.count === 1)!
+      rival.getColorAt(0, colour)
+      expect(colour.getHexString()).toBe((part === 'rider-torso' ? other.colour : other.secondary!).slice(1))
+    }
+    const teamJersey = { primary: '#a331c9', secondary: '#ffcb35' }
+    race.data.config.playerTeam = { name: 'Test Club', kit: teamJersey }
+    const selected = racerPositions(race, 50).filter(r => r.teammate)
+    rig.update(selected, 50, 0.016, false)
+    const fabric = active('rider-torso').find(m => m.count === 2)!.geometry.getAttribute('color')
+    const colours = new Set(Array.from({ length: fabric.count }, (_, i) => new Color().fromBufferAttribute(fabric, i).getHexString()))
+    expect(colours.has(teamJersey.primary.slice(1))).toBe(true)
+    expect(colours.has(teamJersey.secondary.slice(1))).toBe(true)
+    rig.setTT(true)
+    rig.update(pack, 50, 0.016, false)
+    expect(active('road-helmet')).toHaveLength(0)
+    expect(active('tt-helmet').map(m => m.count)).toEqual([2, 1])
+    expect(active('bike-frame').map(m => m.count)).toEqual([2, 1])
+    rig.update(pack, 100, 0.016, false)
+    expect(active('bike-frame')).toHaveLength(0)
+    expect(rig.count()).toBe(3)
+    rig.update(null, 100, 0.016, false)
+    expect(rig.count()).toBe(0)
+  } finally {
+    rig.dispose()
+  }
+  expect(scene.children).toHaveLength(0)
+})

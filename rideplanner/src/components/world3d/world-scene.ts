@@ -826,7 +826,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
   // Race mode: the peloton, instanced (ghost-scene.ts buildRacers)
-  const racers = buildRacers(scene, track, toon, 60, gd.hiPolyRiders, broadcast ? (det.tier === 'low' ? 1 : 3) : 0)
+  const racers = buildRacers(scene, track, toon, 60, gd.hiPolyRiders, det.tier === 'low' ? 4 : undefined, opts.riderKit)
   let racerProvider: RacerProvider | null = null
   // ...and its props (race-props-scene.ts). Review: ?w3dprops=moto rides the moto with a sample slate
   const raceGround = landscape && 'groundY' in landscape ? landscape.groundY : groundY
@@ -1290,8 +1290,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     tt.waiting.slice(0, 4).forEach((id, i) => {
       const colour = tt.waitingKits?.[i] ?? '#888888'
-      if (i === 0) ttRacers.push({ id, distanceM: tt.rampM - 2.6, lane: RIDER_LANE_M, colour, lift: RAMP.h, still: true })
-      else ttRacers.push({ id, distanceM: tt.rampM - 1.2 - 1.9 * i, lane: RIDER_LANE_M + RAMP.half + 0.9, colour, still: true })
+      if (i === 0) ttRacers.push({ ...tt.waitingAppearance?.[i], id, distanceM: tt.rampM - 2.6, lane: RIDER_LANE_M, colour, lift: RAMP.h, still: true })
+      else ttRacers.push({ ...tt.waitingAppearance?.[i], id, distanceM: tt.rampM - 1.2 - 1.9 * i, lane: RIDER_LANE_M + RAMP.half + 0.9, colour, still: true })
     })
     return ttRacers
   }

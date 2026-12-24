@@ -4,11 +4,20 @@
 // pass through the ambient riders. Pure (no three.js): placement, smoothing, the draw window
 // and the off-screen edge marker are tested here; components/world3d/ghost-scene.ts draws.
 
+import type { Jersey } from '../race/jerseys'
 import type { GhostKind, GhostMarker, GroupLabel, RacerPosition as EngineRacerPosition } from '../../../packages/terrae-cycling'
 import { riderSurfaceY, tangentAt, trackAt, visualPitchAt, type Track } from '@terrae/engine/routes'
 import { laneSide, RIDER_LANE_M } from '@terrae/engine/environment'
 
-export type { GhostKind, GhostPosition, GhostMarker, RacerPosition } from '../../../packages/terrae-cycling'
+export type { GhostKind, GhostPosition, GhostMarker } from '../../../packages/terrae-cycling'
+
+export interface RacerAppearance {
+  teammate?: boolean
+  teamJersey?: { primary: string; secondary: string }
+  jersey?: Jersey
+  secondary?: string
+}
+export type RacerPosition = EngineRacerPosition & RacerAppearance
 
 /** Live simulated group data carried with a racer for the broadcast overlay and TV camera. */
 export interface RaceGroupPosition {
@@ -21,7 +30,7 @@ export interface RaceGroupPosition {
 }
 
 /** Application-only racer metadata; the vendored engine contract stays unchanged. */
-export interface RaceRacerPosition extends EngineRacerPosition {
+export interface RaceRacerPosition extends RacerPosition {
   raceGroup?: RaceGroupPosition
   cameraCue?: { title: string; group?: number; duel?: [number, number] }
   focusGroupId?: number | null

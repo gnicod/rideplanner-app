@@ -5,13 +5,14 @@
 // Placement, smoothing, the draw window and the edge markers are in lib/world3d/ghost-riders.ts.
 
 import * as THREE from 'three'
+import { buildNearRacers } from './near-racers'
 import type { GhostKind, GhostPosition } from '../../lib/world3d/ghost-riders'
 import { easeGhost, ghostInWindow, ghostMarker, ghostPose, MARKER_BAND, RACER_DRAW_M, racerPose, type GhostMarker, type RacerPosition } from '../../lib/world3d/ghost-riders'
 import { tangentAt, type Track } from '@terrae/engine/routes'
 import { COURSE_MAGENTA, FX, riderSheen, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
 import { lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
 import { PedalStroke } from '../../../packages/terrae-cycling/riding'
-import { RiderMotion, makeRider, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
+import { RiderMotion, type RiderKit, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
 
 const VERT = `
 attribute float aBone;
@@ -273,9 +274,8 @@ export function buildGhosts(scene: THREE.Scene, track: Track, sunDir: THREE.Vect
 }
 
 // ---------- Race mode: the peloton (lib/race), instanced ----------
-// One instanced body (the light rider, white parts in the team's jersey colour) and instanced
-// thighs and shins posed on the CPU, like the ambient riders (life-scene.ts). Racers beyond
-// RACER_DRAW_M are not drawn. Kenji's deeper peloton work (LOD tiers, impostors) comes later.
+// Reserve the articulated player rig for the closest riders. The rest of the
+// visible pack shares the lightweight bodies and two leg batches.
 
 export interface RacerScene {
   setTrack(track: Track): void
@@ -288,29 +288,12 @@ export interface RacerScene {
   dispose(): void
 }
 
-export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = 0): RacerScene {
-  // Pose one road rig repeatedly, copying each joint into an instanced batch.
-  // This keeps the foreground draw count independent of group size.
-  const rig = closeCount ? makeRider(toon, .55, undefined, 'team') : null
+export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = hiPoly ? 12 : 8, playerKit?: RiderKit): RacerScene {
+  const bodyGeo = lightRiderGeometry()
+  const nearLimit = Math.min(max, closeCount)
+  const batches = new Map<string, ReturnType<typeof buildNearRacers>>()
   // The mesh rig is shared, but breathing and load transfer belong to each racer.
   const motions = new Map<number, { motion: RiderMotion; stroke: PedalStroke }>()
-  const joints = new Map<THREE.BufferGeometry, THREE.Mesh[]>()
-  rig?.group.traverse(source => {
-    if (!(source instanceof THREE.Mesh) || source.material.side === THREE.BackSide) return
-    const sources = joints.get(source.geometry) ?? []
-    sources.push(source)
-    joints.set(source.geometry, sources)
-  })
-  const parts = Array.from(joints, ([geometry, sources]) => {
-    const material = sources[0].material as THREE.Material
-    const batch = new THREE.InstancedMesh(geometry, material, closeCount * sources.length)
-    batch.frustumCulled = false
-    batch.userData.caster = !material.transparent
-    batch.count = 0
-    scene.add(batch)
-    return { sources, batch, tint: !material.transparent }
-  })
-  const bodyGeo = lightRiderGeometry()
   const standingGeo = standingRiderGeometry()
   // A time trial: the TT bike and the aero position (built the first time a TT is on)
   let ttGeo: THREE.BufferGeometry | null = null
@@ -359,13 +342,14 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   return {
     update(racers, usS, dt, still) {
       let k = 0
-      const nearby = rig && racers && !tt ? racers
-        .filter(r => r.distanceM >= usS && r.distanceM < usS + 14)
-        .sort((a, b) => a.distanceM - b.distanceM).slice(0, closeCount) : null
+      for (const batch of batches.values()) batch.reset()
       let detailed = 0
       let kSeated = 0
       let kStand = 0
       if (racers) {
+        const gap = (r: RacerPosition) => Math.abs(r.distanceM - usS)
+        const closest = racers.filter(r => gap(r) <= 22)
+          .sort((a, b) => Number(!!b.teammate) - Number(!!a.teammate) || gap(a) - gap(b)).slice(0, nearLimit)
         for (const r of racers) {
           if (k + detailed >= max) break
           const before = lastS.get(r.id)
@@ -375,7 +359,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           const v = r.speedMs ?? (before !== undefined && dt > 0 ? Math.max(0, (r.distanceM - before) / dt) : 0)
           // Waiting in the start house: the cranks level, ready to push off
           let a = r.still ? Math.PI * 0.08 : crank.get(r.id) ?? r.id * 0.7
-          const rate = rig && !tt ? 83 + 5 * Math.sin(r.id * 2.7) : 88
+          const rate = !tt ? 83 + 5 * Math.sin(r.id * 2.7) : 88
           if (!still && !r.still) a -= (Math.max(0, Math.min(1, v / 3)) * rate / 60) * Math.PI * 2 * dt
           crank.set(r.id, a)
           const at = racerPose(track, r.distanceM, r.lane)
@@ -395,7 +379,18 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           // On the start ramp (a time trial): up on the deck, down the slope
           E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
           M.compose(V.set(at.x, at.y + (r.lift ?? 0), at.z), Qt.setFromEuler(E), S.set(1, 1, 1))
-          if (rig && nearby?.includes(r)) {
+          const kit = r.teamJersey
+            ? { ...playerKit, body: r.teamJersey.primary, band: r.teamJersey.secondary }
+            : r.teammate ? playerKit : undefined
+          const col = colourOf(kit && !r.jersey ? kit.body : r.colour)
+          if (closest.includes(r)) {
+            const key = kit ? [kit.body, kit.band, r.jersey].join('/') : 'opponents'
+            let batch = batches.get(key)
+            if (!batch) {
+              batch = buildNearRacers(scene, toon, nearLimit, hiPoly, kit)
+              if (kit && r.jersey) batch.setJersey(r.jersey)
+              batches.set(key, batch)
+            }
             let body = motions.get(r.id)
             if (!body) {
               body = { motion: new RiderMotion(), stroke: new PedalStroke() }
@@ -407,21 +402,13 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             motion.step(elapsed, false)
             stroke.cadence = rate
             stroke.advance(elapsed, v, Math.tan(at.pitch), r.sprinting ? 500 : stand ? 370 : 185, !stand)
-            rig.group.position.setFromMatrixPosition(M)
-            rig.group.rotation.set(lean + (still ? 0 : stroke.rock(a)), at.yaw, at.pitch, 'YZX')
-            rig.pose(a, -r.distanceM / .34, still ? Number(stand) : stroke.standing, motion, v, stroke)
-            rig.group.updateMatrixWorld(true)
-            for (const { sources, batch, tint } of parts) {
-              for (let i = 0; i < sources.length; i++) {
-                const index = detailed * sources.length + i
-                batch.setMatrixAt(index, sources[i].matrixWorld)
-                if (tint) batch.setColorAt(index, colourOf(r.colour))
-              }
-            }
+            E.set(lean + (still || tt ? 0 : stroke.rock(a)), at.yaw, r.pitch ?? at.pitch, 'YZX')
+            M.makeRotationFromEuler(E).setPosition(at.x, at.y + (r.lift ?? 0), at.z)
+            batch.draw(M, col, colourOf(r.secondary ?? r.colour), a, -r.distanceM / .34,
+              still ? Number(stand) : stroke.standing, v, tt, motion, stroke)
             detailed++
             continue
           }
-          const col = colourOf(r.colour)
           if (stand) {
             standingBodies.setMatrixAt(kStand, M)
             standingBodies.setColorAt(kStand, col)
@@ -457,11 +444,6 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       if (standingBodies.instanceColor) standingBodies.instanceColor.needsUpdate = true
       thighs.instanceMatrix.needsUpdate = true
       shins.instanceMatrix.needsUpdate = true
-      for (const { sources, batch } of parts) {
-        batch.count = detailed * sources.length
-        batch.instanceMatrix.needsUpdate = true
-        if (batch.instanceColor) batch.instanceColor.needsUpdate = true
-      }
       drawn = k + detailed
     },
     setTrack(t) { track = t },
@@ -479,11 +461,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
         scene.remove(m)
         m.dispose()
       }
-      for (const { batch } of parts) {
-        scene.remove(batch)
-        batch.dispose()
-      }
-      rig?.dispose()
+      for (const batch of batches.values()) batch.dispose()
       bodyGeo.dispose()
       standingGeo.dispose()
       ttGeo?.dispose()
