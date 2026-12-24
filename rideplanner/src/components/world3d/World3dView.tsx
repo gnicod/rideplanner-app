@@ -516,8 +516,15 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   })
   // The route's real surface (BRouter way tags, or the tile lookup): the ribbon's look and the rolling resistance
   const plannerSurface = useRouteStore(selectSurface)
+  // WorldRide changes its itinerary in place on turns. Fixed races have no navigation.
+  const worldSurface = useMemo(() => {
+    if (!openWorld) return null
+    if (worldPath) return worldPath.surfaces()
+    const world = compiledWorld(openWorld.id)
+    return world.def.roads.some(r => r.cobblesFromM !== undefined) ? new WorldRide(world, openWorld.route).surfaces() : []
+  }, [openWorld, worldPath, routeVersion])
   // Review tool only: stretches from a BRouter route's way tags (w3d-shots --surface; the review build has no backend)
-  const surfaceStretches = around ? null : (devHookEnabled() ? (window as unknown as { __w3dSurface?: typeof plannerSurface }).__w3dSurface : null) ?? swapSurface ?? plannerSurface
+  const surfaceStretches = (devHookEnabled() ? (window as unknown as { __w3dSurface?: typeof plannerSurface }).__w3dSurface : null) ?? worldSurface ?? swapSurface ?? plannerSurface
   // The planned route's own surface: the part before a junction left by keeps it
   const surfaceBaseRef = useRef(plannerSurface)
   useEffect(() => { surfaceBaseRef.current = plannerSurface }, [plannerSurface])

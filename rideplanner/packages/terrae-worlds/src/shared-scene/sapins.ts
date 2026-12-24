@@ -34,6 +34,10 @@ export function cascadeWater() {
  * direction. A drop of 25 m separates climbs. Leave the junctions
  * clear and calculate every number from the ridden profile. */
 export function climbBoards(w: CompiledWorld): [number, number, string, string, string][] {
+  const measured = [...w.roads].filter(([, road]) => road.def.elevationsM)
+  if (measured.length) {
+    return measured.flatMap(([road, { def, track }]) => boardsForClimb(w, road, def.name, 0, track.total, 1))
+  }
   let best: { road: string; name: string; from: number; to: number; rise: number; dir: number } | undefined
   for (const [road, { track: t, def }] of w.roads) {
     for (const dir of [1, -1]) {
@@ -50,6 +54,10 @@ export function climbBoards(w: CompiledWorld): [number, number, string, string, 
   }
   if (!best) return []
   const { road, name, from, to, dir } = best
+  return boardsForClimb(w, road, name, from, to, dir)
+}
+
+function boardsForClimb(w: CompiledWorld, road: string, name: string, from: number, to: number, dir: number) {
   const t = w.roads.get(road)!.track
   const clear = (s: number) => {
     if (s < 32 || s > t.total - 32) return false

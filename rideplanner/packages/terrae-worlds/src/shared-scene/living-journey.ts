@@ -39,6 +39,8 @@ export const journeys = {
   nepal: 'suspension',
   greece: 'reef',
   cape: 'balcony',
+  ardennaise: 'fir',
+  flandrienne: 'abbey',
   rio: 'coast',
 } as const satisfies Record<LivingRegion, string>
 
@@ -62,7 +64,7 @@ export function waysideDetail(g: Stage) {
   const road = journeys[region]
   const winter = g.season === 'winter'
   const east = ['china', 'bali', 'vietnam', 'japan', 'nepal'].includes(region)
-  const cold = ['scotland', 'dales', 'jura', 'alps', 'rockies', 'sweden', 'norway', 'lapland', 'iceland'].includes(
+  const cold = ['ardennaise', 'flandrienne', 'scotland', 'dales', 'jura', 'alps', 'rockies', 'sweden', 'norway', 'lapland', 'iceland'].includes(
     region,
   )
   if (villages.has(kind)) {

@@ -1,3 +1,4 @@
+import type { SurfaceSegment } from '../../types'
 import { rideLoops, type RideLoop } from './ride-loops'
 import { ANNOUNCE_M, MIN_REACT_M, type JunctionAhead, type TurnSource } from './turns'
 import {
@@ -65,6 +66,28 @@ export class WorldRide implements TurnSource {
 
   private length(legs: Leg[]) {
     return legs.reduce((sum, leg) => sum + this.span(leg), 0)
+  }
+
+  /** Map uphill road stations to the current itinerary, including partial
+   * sections and descents. Unlisted stretches use the default asphalt. */
+  surfaces(): SurfaceSegment[] {
+    const out: SurfaceSegment[] = []
+    let at = 0
+    for (const leg of this.plan.legs) {
+      const length = this.span(leg)
+      const { road, s0, s1 } = leg
+      const start = this.graph.w.roads.get(road)!.def.cobblesFromM
+      if (start !== undefined && length > 0 && Math.max(s0, s1) > start) {
+        const boundary = at + length * Math.max(0, Math.min(1, (start - s0) / (s1 - s0)))
+        out.push({
+          startDistance: s1 > s0 ? boundary : at,
+          endDistance: s1 > s0 ? at + length : boundary,
+          surface: 'cobbles',
+        })
+      }
+      at += length
+    }
+    return out
   }
 
   /** Convert a ridden interval to metres on each underlying road. Both

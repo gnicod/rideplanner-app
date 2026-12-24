@@ -8,6 +8,8 @@ export interface TourCourse extends ScenicCourse {
   heights: number[]
   district?: boolean
   ascentM?: number
+  climbGrade?: number
+  peakGrade?: number
   /** A route through an open world: its roads, its places, shared with the other stages of that world */
   world?: { id: string; route: string; free?: boolean }
 }
@@ -47,14 +49,20 @@ export const TOURS = [
 /** Every route of an open world as a stage: the same map, different roads */
 function worldTour(id: string, style: StageStyle) {
   const def = OPEN_WORLDS[id]
-  const measured = new Map<string, { km: number; ascentM: number }>()
+  const measured = new Map<string, { km: number; ascentM: number; grade: number; peak: number }>()
   function stats(route: string) {
     const cached = measured.get(route)
     if (cached) return cached
     const points = routePoints(compiledWorld(id), route)
-    let gain = 0
-    for (let i = 1; i < points.length; i++) gain += Math.max(0, points[i].elevation - points[i-1].elevation)
-    const result = { km: points[points.length - 1].distance / 1000, ascentM: Math.round(gain) }
+    let gain = 0, peak = 0
+    for (let i = 1; i < points.length; i++) {
+      const rise = points[i].elevation - points[i-1].elevation
+      gain += Math.max(0, rise)
+      peak = Math.max(peak, 100 * rise / (points[i].distance - points[i-1].distance))
+    }
+    const end = points[points.length - 1]
+    const grade = 100 * (end.elevation - points[0].elevation) / end.distance
+    const result = { km: end.distance / 1000, ascentM: Math.round(gain), grade, peak }
     measured.set(route, result)
     return result
   }
@@ -100,6 +108,11 @@ function worldTour(id: string, style: StageStyle) {
       district: r.district,
       get km() { return stats(r.id).km },
       get ascentM() { return stats(r.id).ascentM },
+      get climbGrade() {
+        return r.legs.length === 1 && def.roads.find(road => road.id === r.legs[0].road)?.elevationsM
+          ? stats(r.id).grade : undefined
+      },
+      get peakGrade() { return this.climbGrade === undefined ? undefined : stats(r.id).peak },
       heights: [],
       format: r.format ?? 'road',
       world: { id, route: r.id },
@@ -122,6 +135,7 @@ export const WORLD_TOURS = [
   worldTour('sweden', 'maresme'), worldTour('scotland', 'baume'),
   worldTour('vietnam', 'montseny'), worldTour('nepal', 'galibier'), worldTour('greece', 'garraf'),
   worldTour('cape', 'maresme'), worldTour('rio', 'cingles'),
+  worldTour('ardennaise', 'baume'), worldTour('flandrienne', 'chalain'),
 ]
 
 export const WORLD_RIDES = WORLD_TOURS.map((tour): TourCourse => {

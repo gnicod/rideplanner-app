@@ -40,6 +40,16 @@ interface Country {
 }
 
 const countries: Record<string, Country> = {
+  ardennaise: {
+    base: 120, grass: ['#648442', '#82a14e', '#769446'], stone: '#606169', far: '#456958',
+    trees: ['beech', 'oak', 'fir', 'silver-fir'], ink: ['#28503a', '#4f7435', '#669241'],
+    density: 510, farmhouse: 'cottage', animal: 'sheep', boundary: 'stonewall',
+  },
+  flandrienne: {
+    base: 10, grass: ['#a7bd4d', '#dbb846', '#91b658', '#e5cc5b'], stone: '#887569', far: '#758e57',
+    trees: ['poplar', 'ash', 'oak'], ink: ['#608b3c', '#446928', '#7f9f38'],
+    density: 75, farmhouse: 'barn', animal: 'montbeliarde', boundary: 'rail',
+  },
   norway: {
     base: 0, grass: ['#638347', '#74964e', '#548154'], stone: '#687681', far: '#455e79',
     trees: ['fir', 'silver-fir', 'fir'], ink: ['#25534d', '#43724c', '#639454'],
@@ -193,7 +203,7 @@ function countryKit(id: string): WorldKit {
         prop(shape, p.x, w.def.waterLevel!, p.z, r, r, r, '#ffffff', yaw)
         return
       }
-      if (shape === 'hayloft' || shape === 'comtois' || shape === 'fort-belin' || shape === 'fort-saint-andre') {
+      if (shape === 'stone-abbey' || shape === 'windmill' || shape === 'hayloft' || shape === 'comtois' || shape === 'fort-belin' || shape === 'fort-saint-andre') {
         prop(shape, p.x, H(p.x, p.z) - 0.35, p.z, r, r, r, '#ffffff', yaw)
         return
       }
@@ -202,7 +212,9 @@ function countryKit(id: string): WorldKit {
       prop(shape, p.x, y, p.z, r, height, r, '#ffffff', yaw)
     },
     backdropBase: c.base ?? (japan ? 830 : atlantic ? 0 : id === 'cappadocia' ? 970 : id === 'pyrenees' ? 925 : alpine ? 1190 : jura ? 480 : 490),
-    backdrop: ranges ?? (japan ? FUJI : atlantic ? [{ r: 9300, colour: c.far, haze: 0.4, height: a => Math.max(0, -Math.sin(a)) * hills(a, 250, 670, 17, 7) }] : [
+    backdrop: id === 'ardennaise' || id === 'flandrienne' ? [
+      { r: 8800, colour: c.far, haze: 0.34, height: a => id === 'ardennaise' ? hills(a, 190, 335, 11, 6) : hills(a, 45, 98, 9, 4) },
+    ] : ranges ?? (japan ? FUJI : atlantic ? [{ r: 9300, colour: c.far, haze: 0.4, height: a => Math.max(0, -Math.sin(a)) * hills(a, 250, 670, 17, 7) }] : [
       { r: 17000, colour: '#6e86b4', haze: 0.34, height: a => ridges(a, alpine ? 2600 : 930, alpine ? 2650 : 1300, 14, 53), snow: alpine ? 3380 : undefined },
       { r: 8500, colour: c.far, haze: 0.22, height: a => hills(a, alpine ? 740 : 240, alpine ? 1250 : 530, 13, 9) },
     ]),
@@ -380,6 +392,18 @@ export function roadsides(x0: number, z0: number, size: number, { w, prop, rand,
           }
         }
         continue
+      }
+      if (id === 'flandrienne' && !village) {
+        // Long, one-sided rows of poplars separate the open fields.
+        if (field % 3 === 0 && side > 0) {
+          const p = at(field % 2 ? 8 : -8)
+          if (clear(p, 7)) prop('poplar', p.x, p.y - .25, p.z, .85, 1.1 + .2 * rand(), .85, pick(c.ink, rand), yaw)
+        }
+        continue
+      }
+      if (id === 'ardennaise' && def.elevationsM && !village) {
+        const p = at(-side * (7.5 + 3 * rand()))
+        if (clear(p, 7)) prop(pick(c.trees, rand), p.x, p.y - .25, p.z, 1.1, 1.25, 1.1, pick(c.ink, rand), yaw)
       }
       if (id === 'iceland' || id === 'utah') continue
       if (def.id === 'south' && side > 0 && (id === 'norway' || id === 'rockies')) continue

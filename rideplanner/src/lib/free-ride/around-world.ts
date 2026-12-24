@@ -35,6 +35,8 @@ export const CIRCUIT = [
   'asturias',
   'atlantic',
   'canaries',
+  'ardennaise',
+  'flandrienne',
   'dales',
   'scotland',
 ]

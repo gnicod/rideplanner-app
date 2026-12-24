@@ -295,6 +295,8 @@ export const signatures = {
   greece: ride('Aegean acropolis', ['pass', 'secret', 'spur'], 13180, 12080, 'temple', 'secret', 2010, '#38a7d6'),
   cape: ride('Cape of the lantern', ['spur', 'secret', 'pass'], 12330, 12120, 'harbour', 'spur', 10800, '#28917a'),
   rio: ride('Viaduto da floresta', ['pass', 'secret', 'spur'], 11280, 13200, 'viaduct', 'secret', 1840, '#f4af19'),
+  ardennaise: ride('Les trois murs', ['south', 'grove', 'north', 'secret', 'south', 'pass', 'north', 'link', 'south', 'spur'], 'start', 'end', 'fort', 'pass', 1070, '#d43c32'),
+  flandrienne: ride('Kasseien en hellingen', ['south', 'grove', 'north', 'secret', 'south', 'pass', 'north', 'link', 'south', 'spur'], 'start', 'end', 'citadel', 'pass', 1400, '#ffcb13'),
 } satisfies Record<string, ReturnType<typeof ride>>
 
 export function signature(id: string) {

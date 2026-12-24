@@ -23,6 +23,8 @@ const regions: Record<string, Flora> = {
   jordan: ['#cd7150', '#dc2961', '#fc9d34', 'acacia', '#657e2a'],
   greece: ['#f3d09f', '#ff217e', '#fff4cd', 'olive', '#779347'],
   vietnam: ['#908366', '#fa4b86', '#fff458', 'shade-tree', '#84b327'],
+  ardennaise: ['#9b9288', '#e080ab', '#ffe782', 'beech', '#578438'],
+  flandrienne: ['#bb9067', '#ee4020', '#edd427', 'poplar', '#698a36'],
   rio: ['#bb7f54', '#ef235f', '#ff9b28', 'fan-palm', '#6fa82e'],
   cape: ['#b77548', '#ff493b', '#ffcf1c', 'parasol', '#657823'],
   nepal: ['#c78c66', '#e62054', '#ffbb52', 'silver-fir', '#2c5948'],

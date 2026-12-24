@@ -1,3 +1,4 @@
+import { ARDENNAISE, FLANDRIENNE } from './worlds/classics'
 import { addHighRoad } from './worlds/high-roads'
 import { crossingMap, isCrossing } from './worlds/crossings'
 import { HORIZONS } from './worlds/horizons'
@@ -12,7 +13,7 @@ import { ALPS, CANARIES, DALES, JURA, OUTBACK, PROVENCE } from './worlds/regions
 import { CATALUNYA } from './worlds/catalunya'
 import { ASTURIAS, CHINA, MEXICO } from './worlds/highlands'
 
-export const OPEN_WORLDS: Record<string, WorldDef> = Object.fromEntries([CATALUNYA, JURA, ALPS, DALES, OUTBACK, CANARIES, PROVENCE, JAPAN, DOLOMITES, ATLANTIC, PYRENEES, CAPPADOCIA, NORWAY, ICELAND, TUSCANY, ROCKIES, UTAH, ASTURIAS, CHINA, MEXICO, ...SOUTHERN_WORLDS, ...LATITUDE_WORLDS, ...HORIZONS].map(expandDistrict).map(addHighRoad).map(w => [w.id, w]))
+export const OPEN_WORLDS: Record<string, WorldDef> = Object.fromEntries([CATALUNYA, JURA, ALPS, DALES, OUTBACK, CANARIES, PROVENCE, JAPAN, DOLOMITES, ATLANTIC, PYRENEES, CAPPADOCIA, NORWAY, ICELAND, TUSCANY, ROCKIES, UTAH, ASTURIAS, CHINA, MEXICO, ...SOUTHERN_WORLDS, ...LATITUDE_WORLDS, ...HORIZONS, ARDENNAISE, FLANDRIENNE].map(expandDistrict).map(addHighRoad).map(w => [w.id, w]))
 
 const cache = new Map<string, CompiledWorld>()
 export function compiledWorld(id: string): CompiledWorld {
