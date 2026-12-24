@@ -157,7 +157,7 @@ describe('World v2 shader patches', () => {
 
   it('adds dappled foliage and boosted backlit translucency in crownLight', () => {
     const m = crownLight(new THREE.MeshLambertMaterial({ vertexColors: true }), 'tree')
-    expect(m.customProgramCacheKey()).toContain('-crowntreet')
+    expect(m.customProgramCacheKey()).toContain('-crown2treet')
     const sh = runCompile(m)
     expect(sh.fragmentShader).toContain('cwLeaf')
     expect(sh.fragmentShader).toContain('cwBack')
