@@ -27,6 +27,11 @@ export function terraeWorlds() {
 // Crossings, festivals and other regions borrow these shapes at both levels of detail.
 const regions = [
   {
+    file: 'classic-models', group: 'classics',
+    worlds: ['ardennaise', 'flandrienne'],
+    reused: [],
+  },
+  {
     file: 'ride-landmarks', group: 'frontiers',
     worlds: ['norway', 'iceland', 'tuscany', 'rockies', 'utah', 'asturias', 'china', 'mexico'],
     reused: ['hoodoo', 'lookout', 'pagoda', 'stave-church', 'temple', 'tile-house'],

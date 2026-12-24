@@ -35,6 +35,19 @@ function classics(ardennes: boolean): WorldDef {
   const link: Point[] = ardennes
     ? [[1900, 1340], [1720, 960], [1950, 530], [2130, 310], [1910, 20], [1640, -170], [1660, -590], [2010, -1230], [1900, -2210]]
     : [[1900, 980], [1940, 650], [1470, 140], [1560, -200], [1920, -450], [2040, -860], [1790, -1310], [1900, -2180]]
+  // Face the approach at a three-quarter angle. The centres sit 12 m off the
+  // surveyed road, leaving room for the mill sails and projecting shop sign.
+  function landmark(index: number, metres: number, side: -1 | 1, kind: string) {
+    const { pts } = climbs[index]
+    const i = metres / STEP_M
+    const [x, z] = pts[i]
+    const [u, v] = pts[i - 8]
+    const approach = Math.atan2(u - x, v - z)
+    return {
+      kind, climbLandmark: true, x: x + side * 12 * Math.cos(approach),
+      z: z - side * 12 * Math.sin(approach), yaw: approach - side * 0.9,
+    }
+  }
   const w = expedition({
     id: ardennes ? 'ardennaise' : 'flandrienne',
     title: ardennes ? 'Ardennaise' : 'Flandrienne',
@@ -82,8 +95,18 @@ function classics(ardennes: boolean): WorldDef {
       ? ['Vallée de l’Amblève', 'Boucle de la Meuse', 'Crêtes du Condroz', 'Forêt de Stavelot']
       : ['Vlaamse Ardennen', 'Scheldebocht', 'De Kasseien', 'Rondje Melden'],
     places: ardennes
-      ? [{ kind: 'stone-abbey', x: -1545, z: -165 }, { kind: 'fort-belin', x: 3570, z: -690 }]
-      : [{ kind: 'windmill', x: -1730, z: -180 }, { kind: 'windmill', x: 3635, z: -650 }],
+      ? [
+          landmark(0, 596, -1, 'stockeu-fermette'),
+          landmark(1, 636, 1, 'redoute-keep'),
+          landmark(2, 836, 1, 'huy-chapel'),
+          { kind: 'stone-abbey', x: -1545, z: -165 },
+        ]
+      : [
+          landmark(0, 244, -1, 'koppenberg-hoeve'),
+          landmark(1, 1540, 1, 'kwaremont-cafe'),
+          landmark(2, 300, -1, 'paterberg-mill'),
+          { kind: 'windmill', x: -1730, z: -180 },
+        ],
   })
   for (const [i, id] of ['grove', 'pass', 'spur'].entries()) {
     const { elevationsM, cobblesFromM, name } = climbs[i]

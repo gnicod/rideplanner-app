@@ -645,7 +645,13 @@ export function openWorldLandscape(
       if (Math.abs(p.x-x)>limit+17 || Math.abs(p.z-z)>limit+17) return false
       return Math.abs((x-p.x)*p.dx+(z-p.z)*p.dz)<limit && Math.abs((z-p.z)*p.dx-(x-p.x)*p.dz)<(p.monument ? (p.monument==='lake'||p.monument==='ferry'?112:32) : p.passage ? 16 : 12)
     })
+    // Keep approaches open even when the building sits across a tile boundary.
+    const landmarks = w.def.places.filter(p => p.climbLandmark &&
+      Math.abs(p.x - t.cx) < TILE / 2 + 52 && Math.abs(p.z - t.cz) < TILE / 2 + 52)
+    const nearLandmark = (x: number, z: number, radius = 38) =>
+      landmarks.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < radius ** 2)
     const scatter: OpenWorldApi['prop'] = (k,x,y,z,...args) => {
+      if (landmarks.length && nearLandmark(x, z, TREES.has(k) || k === 'poplar' ? 38 : 10)) return
       if ((TREES.has(k)||k==='snow-drift'||k==='walker'||k==='stall'||k==='shrub'||k==='hedge'||k==='bench') && beside(x,z)) return
       prop(k,x,y,z,...args)
     }
@@ -711,7 +717,7 @@ export function openWorldLandscape(
       }
       meadow.set(g, sites)
     }
-    const reserved = (x: number, z: number) => nearBoard(x,z) ||
+    const reserved = (x: number, z: number) => nearBoard(x,z) || nearLandmark(x,z) ||
       nearby.some(s => (s.x-x)**2 + (s.z-z)**2 < 100**2)
     const borders = [...batch].filter(([k]) => HEROES.has(k) || k === 'rail' || k === 'field-gate' || k === 'stonewall')
       .flatMap(([,list]) => list.map(v => v.m.elements))
