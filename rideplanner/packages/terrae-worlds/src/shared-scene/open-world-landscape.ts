@@ -340,6 +340,12 @@ export function openWorldLandscape(
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
     geo.computeBoundingSphere()
     const mesh = new THREE.Mesh(geo, land)
+    // Flat tiles have very loose spheres. Draw opaque foreground first so
+    // hidden terrain fragments can fail the depth test before lighting.
+    mesh.renderOrder = .04
+    geo.computeBoundingBox()
+    const bounds = new THREE.Box3()
+    mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds.copy(geo.boundingBox!).applyMatrix4(mesh.matrixWorld))
     mesh.matrixAutoUpdate = false
     mesh.receiveShadow = true
     return mesh
@@ -553,6 +559,22 @@ export function openWorldLandscape(
     // bound on the distance before requesting the full branch geometry.
     const far = k === 'canopy' && w.def.id === 'china' ? 'canopy-far' : DISTANT.get(k)
     if ((far || levels || hasJoinery(k) || k === 'savagnin') && mesh.count > 5) mesh.computeBoundingBox()
+    // A diagonal row can miss the whole camera or shadow frustum even
+    // when the batch sphere encloses it. Only use fixed instance transforms
+    // and the original geometry here. Other LODs retain Three's sphere test.
+    if ((TREES.has(k) || k === 'stone-bank' || k === 'fell-wall') && list.length > 1) {
+      if (!geo.boundingBox) geo.computeBoundingBox()
+      const boxes = list.map(v => geo.boundingBox!.clone().applyMatrix4(v.m).expandByScalar(1))
+      const world = new THREE.Box3()
+      mesh.intersectsFrustum = frustum => {
+        if (!frustum.intersectsObject(mesh)) return false
+        if (mesh.geometry !== geo) return true
+        for (const box of boxes) {
+          if (frustum.intersectsBox(world.copy(box).applyMatrix4(mesh.matrixWorld))) return true
+        }
+        return false
+      }
+    }
     const reach = REACH.get(k) ?? Infinity
     if (k === 'savagnin') {
       batches.set(mesh, { k, reach, transition: d => {

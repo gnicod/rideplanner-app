@@ -18,6 +18,30 @@ export type { Pose } from '../../../packages/terrae-cycling'
 export const CLOSE_CHASE = { back: 4.8, right: .87, up: 1.72, clearance: 1.05, fov: 46 } as const
 export const chaseAimHeight = (distance: number) => .8 + distance * .164
 
+// Stay with the same rider while the group reshuffles within a shot.
+export function raceCameraRider(racers: readonly RaceRacerPosition[], groupId: number | undefined, centre: number, spread: number, previous?: number) {
+  let nearest: RaceRacerPosition | undefined
+  let best = Infinity
+  for (const r of racers) {
+    if (groupId !== undefined && r.raceGroup?.id !== groupId) continue
+    const distance = Math.abs(r.distanceM - centre)
+    if (distance > spread / 2 + 0.1) continue
+    if (r.id === previous) return r
+    if (distance < best) {
+      best = distance
+      nearest = r
+    }
+  }
+  return nearest
+}
+
+export function trackingYaw(previous: number | undefined, angle: number, dt: number, moto: boolean) {
+  if (previous === undefined) return angle
+  const delta = angle - previous
+  const turn = Math.atan2(Math.sin(delta), Math.cos(delta))
+  return previous + turn * -Math.expm1(-dt / (moto ? 0.1 : 0.35))
+}
+
 export interface ShotPlan {
   /** Follow from behind for the entire scoring-line shot. */
   followMoto?: boolean

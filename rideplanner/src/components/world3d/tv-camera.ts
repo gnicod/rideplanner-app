@@ -19,7 +19,7 @@ import { findHairpins } from '../../lib/world3d/hairpins'
 import type { Summit, Stretch } from '@terrae/engine/landscape'
 import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
 import { BLEND_BACK_S, chooseShot, effortSurge, scoreShots, SHOT_KINDS, ShotDirector, type SceneAhead, type ShotKind, type TvPick } from '../../lib/world3d/tv-director'
-import { AERIAL, CLEAR_M, clearPose, coveredAhead, gapCaption, heliGeometry, heliViewScore, raceGroupShot, raceGroups, REACH_M, raceTrackingPose, sceneAhead, shotPose, WIDE_RIDER_Y, WIDE_SKY_Y, type HeliSpot, type Pose, type RaceGroupShot, type ShotPlan } from '../../lib/world3d/tv-shots'
+import { AERIAL, CLEAR_M, clearPose, coveredAhead, gapCaption, heliGeometry, heliViewScore, raceCameraRider, trackingYaw, raceGroupShot, raceGroups, REACH_M, raceTrackingPose, sceneAhead, shotPose, WIDE_RIDER_Y, WIDE_SKY_Y, type HeliSpot, type Pose, type RaceGroupShot, type ShotPlan } from '../../lib/world3d/tv-shots'
 
 export type { TvHud } from '../../../packages/terrae-cycling'
 
@@ -393,7 +393,11 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
     return most
   }
 
+  let trackedRacer: number | undefined
+  let yaw: number | undefined
   const begin = (f: TvFrame): boolean => {
+    trackedRacer = undefined
+    yaw = undefined
     const shot = director.shot
     if (!shot) return false
     // The helicopter now and then shows the break instead (a race with one ahead)
@@ -543,23 +547,22 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           let at = f.rider
           let s = f.s
           if (sub.focus === 'selected' || sub.focus === 'break') {
-            let nearest: RaceRacerPosition | undefined
-            for (const r of f.racers) {
-              if (sub.groupId !== undefined && r.raceGroup?.id !== sub.groupId) continue
-              if (Math.abs(r.distanceM - sub.s) > sub.spread / 2 + 0.1) continue
-              if (!nearest || Math.abs(r.distanceM - sub.s) < Math.abs(nearest.distanceM - sub.s)) nearest = r
-            }
+            const nearest = raceCameraRider(f.racers, sub.groupId, sub.s, sub.spread, trackedRacer)
+            trackedRacer = nearest?.id
             if (nearest) {
               at = racerPose(d.track, nearest.distanceM, nearest.lane)
               s = nearest.distanceM
             }
-          }
+          } else trackedRacer = undefined
           const cue = f.racers[0]?.cameraCue?.title
           if (plan.kind === 'moto' && (cue === 'lineApproach' || cue === 'sprint' || cue === 'summit')) {
             plan.followMoto = true
           }
+          const moto = plan.kind === 'moto'
+          const [tx, tz] = tangentAt(d.track, s, moto ? 9 : 24)
+          yaw = trackingYaw(yaw, Math.atan2(tz, tx), f.dt, moto)
           const pose = raceTrackingPose(plan, {
-            k, tSec: clock - shot.t0, subject: at, dir: tangentAt(d.track, s, 9),
+            k, tSec: clock - shot.t0, subject: at, dir: [Math.cos(yaw), Math.sin(yaw)],
             grade: plan.kind === 'moto' ? gradeAt(d.track, s) : 0,
             raceMetres: f.s, aspect: f.aspect, still: f.still,
           }, d.groundY)
