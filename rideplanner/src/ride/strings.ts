@@ -103,6 +103,9 @@ const EN = {
   navExplore: 'Open worlds',
   browseWorlds: 'View all',
   stageRaces: 'Stage races',
+  worldStageRaces: '5-day world races',
+  worldStageRacesHint: 'Five stages across different worlds, grouped by stage length.',
+  stageLength: 'Stage length',
   navRoutes: 'Real routes',
   navWorkouts: 'Workouts',
   icu: {
@@ -804,6 +807,9 @@ const FR: typeof EN = {
   navExplore: 'Mondes ouverts',
   browseWorlds: 'Tout voir',
   stageRaces: 'Courses par étapes',
+  worldStageRaces: 'Courses mondiales (5 jours)',
+  worldStageRacesHint: 'Cinq étapes à travers plusieurs mondes, classées par durée.',
+  stageLength: 'Durée par étape',
   navRoutes: 'Parcours réels',
   navWorkouts: 'Séances',
   icu: {
@@ -1505,6 +1511,9 @@ const ES: typeof EN = {
   navExplore: 'Mundos abiertos',
   browseWorlds: 'Ver todos',
   stageRaces: 'Carreras por etapas',
+  worldStageRaces: 'Carreras mundiales (5 días)',
+  worldStageRacesHint: 'Cinco etapas por distintos mundos, agrupadas por duración.',
+  stageLength: 'Duración por etapa',
   navRoutes: 'Rutas reales',
   navWorkouts: 'Entrenamientos',
   icu: {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Plus, Trophy } from 'lucide-react'
+import { ChevronRight, Globe, Plus, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { coreSummary, type CoreSummary } from '../lib/race/stage-race'
@@ -9,8 +9,10 @@ import { DifficultyChip } from '../components/race-mode/DifficultyChip'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { registerRaceStrings } from '../components/race-mode/strings'
 import { WORLD_TOURS } from './scenic-tours'
+import { STAGE_RACE_DURATIONS, WORLD_STAGE_RACES, type StageRaceDuration } from './world-stage-races'
 import { hrefFor } from './use-hash-route'
 import { listRaces, type RaceListItem } from './ride-races'
+import { SEGMENT, SEGMENT_TRACK } from '../components/ui/styles'
 import { BUTTON_PRIMARY, CARD_LINK, EMPTY, H2, HINT, LABEL, PAGE_TITLE } from './ride-ui'
 
 /** One segment per stage: ridden in the course colour, the next one outlined, the rest grey */
@@ -47,6 +49,8 @@ export function RacesSection() {
   const { t } = useTranslation()
   const { getToken, isAuthenticated } = useAuth()
   const [items, setItems] = useState<RaceListItem[] | null>(null)
+  const [duration, setDuration] = useState<'all' | StageRaceDuration>('all')
+  const filteredGlobal = duration === 'all' ? WORLD_STAGE_RACES : WORLD_STAGE_RACES.filter((r) => r.targetMinutes === duration)
 
   useEffect(() => {
     let live = true
@@ -119,6 +123,36 @@ export function RacesSection() {
           })}
         </ul>
       )}
+      <h2 className={`mt-8 ${H2}`}>{t('rideApp.worldStageRaces')}</h2>
+      <p className={HINT}>{t('rideApp.worldStageRacesHint')}</p>
+      <div role="group" aria-label={t('rideApp.stageLength')} className={`${SEGMENT_TRACK} mt-4 inline-grid w-full grid-cols-4 sm:w-auto`}>
+        {(['all', ...STAGE_RACE_DURATIONS] as const).map((opt) => (
+          <button
+            key={opt}
+            type="button"
+            aria-pressed={duration === opt}
+            onClick={() => setDuration(opt)}
+            className={`${SEGMENT} px-3 text-sm`}
+          >
+            {opt === 'all' ? t('rideApp.library.all') : t('rideApp.scenicMinutes', { min: opt })}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2" data-testid="world-stage-races">
+        {filteredGlobal.map((race) => (
+          <a key={race.id} href={hrefFor({ name: 'raceNew', tour: race.id })} className={CARD_LINK} data-testid="world-stage-race">
+            <Globe className="shrink-0 text-course" size={22} aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <strong className="block truncate">{race.name}</strong>
+              <span className="block text-sm text-text-muted tabular-nums">
+                {t('rideApp.stageCount', { count: race.stages.length })} · {t('rideApp.scenicMinutes', { min: race.targetMinutes })}
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-text-muted">{race.worlds.join(' · ')}</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-text-muted" aria-hidden="true" />
+          </a>
+        ))}
+      </div>
       <h2 className={`mt-8 ${H2}`}>{t('rideApp.stageRaces')}</h2>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {WORLD_TOURS.map(tour => (
