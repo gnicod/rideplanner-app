@@ -92,6 +92,11 @@ struct Feature {
         int key = y * N + x;
         if (cells.count(key))
             keys.insert(key);
+        // A missing z10 parent can span z13 tiles that are already packaged.
+        // Match it independently so those children's landmarks are kept.
+        int parent = -1 - ((y / 8) * N + (x / 8));
+        if (cells.count(parent))
+            keys.insert(parent);
     }
     void point(Id id, osmium::Location location) {
         double lon = location.lon(), lat = location.lat();
@@ -130,8 +135,14 @@ struct Feature {
             detail = string("[\"") + kind + suffix + attributes(t, extraTags) + "," + pts + "]";
         // Each pack needs a local copy of any way crossing regional boundaries.
         map<int, int> homes;
-        set<int> far;
         for (int key : keys) {
+            if (key < 0) {
+                if (extra &&
+                    (oneOf(t["power"], {"tower"}) || oneOf(t["generator:source"], {"wind"}) ||
+                     oneOf(t["man_made"], {"tower", "mast", "water_tower", "lighthouse"}) || t["aerialway"]))
+                    emit(key, detail);
+                continue;
+            }
             auto [home, first] = homes.emplace(cells.at(key).region, key);
             if (first) {
                 if (isRoad)
@@ -146,14 +157,6 @@ struct Feature {
                     emit(key, "[\"R" + prefix + to_string(id) + "]");
                 if (extra)
                     emit(key, "[\"D" + prefix + to_string(2 * id + (kind == 'w')) + "]");
-            }
-            // Negative addresses distinguish landmark tiles from detail tiles.
-            if (extra &&
-                (oneOf(t["power"], {"tower"}) || oneOf(t["generator:source"], {"wind"}) ||
-                 oneOf(t["man_made"], {"tower", "mast", "water_tower", "lighthouse"}) || t["aerialway"])) {
-                int parent = -1 - ((key / N / 8) * N + (key % N / 8));
-                if (cells.count(parent) && far.insert(parent).second)
-                    emit(parent, detail);
             }
         }
     }

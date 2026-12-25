@@ -3,7 +3,7 @@
 The browser and API use [Terrae's PMTiles module](https://github.com/gnicod/terrae/blob/v0.4.0/pmtiles.ts) for the catalog, tile format and cross-tile references. The browser also uses its range reader and verified downloads. This project owns pack generation, local file access, server-side spatial queries and the IndexedDB store.
 
 
-RidePlanner uses one PMTiles v3 file per region. Its custom payload holds cycling roads, OSM junction IDs, roadside objects and marked crossings at zoom 13, plus distant landmark points at zoom 10. Only tiles fully contained in the supplied coverage are authoritative. Roads that span several tiles keep their complete geometry in one tile and use references within that file.
+RidePlanner uses one PMTiles v3 file per region. Its custom payload holds cycling roads, OSM junction IDs, roadside objects and marked crossings at zoom 13, plus distant landmark points at zoom 10. Only tiles fully covered by the source data on land are authoritative. Roads that span several tiles keep their complete geometry in one tile and use references within that file.
 
 Free Ride and the live World v2 renderer use the same source order.
 
@@ -47,7 +47,26 @@ The command downloads one Geofabrik extract and its polygon at a time. To reuse 
 
 The collector reads each sorted snapshot three times. It indexes only referenced nodes, joins their coordinates, then writes ways into compressed groups of tiles. The final encoder uses the same API reducers as the small builder. Allow space for the largest input, staging files, the catalog and any previous versions. `--jobs 1` reduces peak memory during encoding. Large catalogs use up to three verification workers by default. Set `WORLD_VERIFY_JOBS=1` to verify sequentially. Run one catalog writer at a time.
 
-Downloads are geographic sectors, with separate islands and overseas areas. Boundaries follow zoom 10 tiles and do not trace administrative borders. A way spanning two regions has a complete copy on both sides. A partial tile at the edge of a source polygon uses the API fallback. Pack coverage is limited to the source extracts.
+Downloads are geographic sectors, with separate islands and overseas areas. Boundaries follow zoom 10 tiles and do not trace administrative borders. A way spanning two regions has a complete copy on both sides. The initial builds skip partial tiles at the edge of a source polygon. Complete the boundary pass below to avoid falling back to the API there.
+
+### Audit and repair a full country catalog
+
+Run this after the individual country builds and before publishing the 22 packs. The first pass finds missing zoom 13 detail and zoom 10 landmark tiles using both extract polygons and independent country outlines. It checks each region separately, including tiles available only in another download. The second pass fills missing tiles from matching snapshots. It preserves existing compressed payloads, including earlier repairs.
+
+Use [Natural Earth Admin 0 Countries](https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip) and [Natural Earth Land](https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_land.zip) at 1:10m for the independent outline and land checks. Use [Geofabrik](https://download.geofabrik.de/) for road and landmark data. In a dedicated directory, keep a matching NAME.poly and NAME.osm.pbf for each source listed in edge-sources.txt. Use the final path component as NAME. For example, europe/germany/saarland becomes saarland.poly and saarland.osm.pbf. Verify each download against the provider checksum and use a single date across the collection.
+
+```sh
+python3 -m pip install -r tools/world-packs/requirements-edges.txt
+python3 -B tools/world-packs/test_edges.py
+python3 -B tools/world-packs/edges.py .world-work/countries .world-work/input \
+  .world-work/ne_10m_admin_0_countries.zip --apply \
+  --land .world-work/ne_10m_land.zip --extracts .world-work/input
+python3 -B tools/world-packs/edges.py .world-work/countries .world-work/input \
+  .world-work/ne_10m_admin_0_countries.zip
+npm run world:verify -- .world-work/countries
+```
+
+Audit mode exits unsuccessfully if gaps remain. Repair mode rejects missing extracts and uncovered land in a candidate tile. It deduplicates OSM IDs by tile and object type, then writes self-contained additions. A checked empty tile prevents unnecessary fallback over open water. The outlines are approximate and the audit checks coverage, not the completeness of OSM mapping. A changed coastline or extract boundary may require another neighbouring source. Keep attribution and source dates current in SOURCES.txt.
 
 ## Custom regions
 
@@ -108,7 +127,7 @@ npm run test:tools -- --maxWorkers=2
 
 ### Stelvio border tiles
 
-The Italian extract clips the upper SS38 near Switzerland. After a country build, use a complete cross-border extract to fill the six zoom 13 tiles at x 4332–4334 and y 2895–2896. The command keeps existing payloads and references intact and writes a new content-addressed Nord-Ovest archive only when coverage is missing. Keep the old file available for clients holding the previous manifest.
+The Italian extract clips the upper SS38 near Switzerland. For a targeted repair of an older catalog, use a complete cross-border extract to fill the six zoom 13 tiles at x 4332–4334 and y 2895–2896. The command keeps existing payloads and references intact and writes a new content-addressed Nord-Ovest archive only when coverage is missing. Keep the old file available for clients holding the previous manifest.
 
 From the app directory with the pack environment active, fetch the buffered area once during generation. The following Overpass query includes the nodes of ways extending outside the box. Check that the response is complete and contains no error remarks before using it. A complete local OSM extract covering the same area also works.
 
