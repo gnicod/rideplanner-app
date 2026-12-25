@@ -58,7 +58,7 @@ import { lightFor, type LightSpec } from '@terrae/engine/scene'
 import { LightButton, LightSheet } from './LightPicker'
 import { CreditLine, DataSourcesSheet } from './DataSources'
 import { selectSurface, useRouteStore } from '../../store/route-store'
-import { SEASON_KEY, TIME_KEY, readRaceViewMode, readTvPick, readWeatherPick, writeRaceViewMode, writeTvPick, writeWeatherPick, type RaceViewMode } from '../../lib/world3d/view-prefs'
+import { readVegetation, writeVegetation, SEASON_KEY, TIME_KEY, readRaceViewMode, readTvPick, readWeatherPick, writeRaceViewMode, writeTvPick, writeWeatherPick, type RaceViewMode } from '../../lib/world3d/view-prefs'
 import { engineTvPick, type ShotKind, type TvPick } from '../../lib/world3d/tv-director'
 import { mountainFronts, passingShowers, pickedMood, weatherKey, type WeatherPick } from '../../lib/world3d/weather-pick'
 import { createLandcoverSource } from './landcover-source'
@@ -719,8 +719,12 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   }
   // The geometry half of the level comes with a build: a new tier rebuilds the world where it
   // stands in preview; during a ride the rendering half applies live and the geometry waits
+  const [vegetation, setVegetation] = useState(() => readVegetation(safeStorage()))
+  const [builtVegetation, setBuiltVegetation] = useState(vegetation)
+  if (!riding && builtVegetation !== vegetation) setBuiltVegetation(vegetation)
   const [geoTier, setGeoTier] = useState(detail.tier)
   if (!riding && detail.tier !== geoTier) setGeoTier(detail.tier)
+  const enhancedVegetation = useV2 && geoTier === 'epic' && builtVegetation
   const telemetryOn = useMemo(() => readTelemetryOn(useV2 && flagRequested('worldv2')), [useV2])
   // RT1: ride telemetry (samples every 5 s, events, the Mark button), logged-in riders who have it on
   const hudRef = useRef<HudState | null>(null)
@@ -1005,7 +1009,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           theme: 'ghibli',
           season: seasonRef.current,
           quality: qualityParam,
-          detail: DETAIL_LEVELS[geoTier],
+          detail: enhancedVegetation ? { ...DETAIL_LEVELS.epic, enhancedVegetation: true } : DETAIL_LEVELS[geoTier],
           surface: surfaceRef.current,
           tv: engineTvPick(tvRef.current), tvAlways: () => tvRef.current === 'always',
         }
@@ -1048,7 +1052,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       releaseModels?.()
       worldRef.current = null
     }
-  }, [around, points, t, startKm, maxKm, pendingReady, qualityParam, geoTier, biggestClimb, scenicWorld, startMParam, scenic, openWorld, navigation, worldPath, gpu.renderer, useV2, freeRide, publishClimbs, ride.coachOwner])
+  }, [around, points, t, startKm, maxKm, pendingReady, qualityParam, geoTier, enhancedVegetation, biggestClimb, scenicWorld, startMParam, scenic, openWorld, navigation, worldPath, gpu.renderer, useV2, freeRide, publishClimbs, ride.coachOwner])
   useEffect(() => {
     surfaceRef.current = surfaceStretches
     worldRef.current?.setSurface(surfaceStretches)
@@ -1837,6 +1841,11 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           detailPick={detailPick}
           onDetail={pickDetail}
           autoDetail={autoDetail}
+          vegetation={useV2 ? {
+            checked: vegetation,
+            pending: riding && vegetation !== builtVegetation,
+            onChange: (v) => { setVegetation(v); writeVegetation(safeStorage(), v) },
+          } : undefined}
           tvPick={tvPick}
           onTv={pickTv}
           raceViewMode={raceViewMode}

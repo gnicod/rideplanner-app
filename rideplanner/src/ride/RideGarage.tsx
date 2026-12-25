@@ -20,9 +20,10 @@ import {
   TIME_PICKS, TIME_PICKS_V2, type TimePickV2,
 } from '@terrae/engine/environment'
 import { pageNightOff } from '../components/world-v2/ride-gates'
-import { readRaceViewMode, writeRaceViewMode, readSeasonPick, readTimePick, readTvPick, readWeatherPick, writeSeasonPick, writeTimePick, writeTvPick, writeWeatherPick } from '../lib/world3d/view-prefs'
+import { readVegetation, writeVegetation, readRaceViewMode, writeRaceViewMode, readSeasonPick, readTimePick, readTvPick, readWeatherPick, writeSeasonPick, writeTimePick, writeTvPick, writeWeatherPick } from '../lib/world3d/view-prefs'
 import { TV_PICKS, tvKey, type TvPick } from '../lib/world3d/tv-director'
 import { WEATHER_PICKS, weatherKey, type WeatherPick } from '../lib/world3d/weather-pick'
+import { VegetationSwitch } from '../components/world3d/VegetationSwitch'
 import { lookStorage } from '../lib/world3d/look-invert'
 import { SoundSettings } from '../components/world3d/SoundSettings'
 import { RideSettings } from './RideSettings'
@@ -291,6 +292,7 @@ function GarageRider() {
 function GarageWorld() {
   const { t } = useTranslation()
   const storage = lookStorage()
+  const [vegetation, setVegetation] = useState(() => readVegetation(storage))
   const [detail, setDetail] = useState<DetailPick>(() => readDetailPick(storage))
   const [season, setSeason] = useState<SeasonPick>(() => readSeasonPick(storage))
   const [time, setTime] = useState<TimePickV2>(() => readTimePick(storage))
@@ -316,6 +318,7 @@ function GarageWorld() {
       <div className={`${CARD} mt-4 flex flex-col gap-4 p-4`}>
         {group(t('world3d.weather'), WEATHER_PICKS, weather, (p) => { setWeather(p); writeWeatherPick(storage, p) }, (p) => weatherKey(p as WeatherPick))}
         {group(t('world3d.detail'), DETAIL_PICKS, detail, (p) => { setDetail(p); writeDetailPick(storage, p) }, detailKey)}
+        <VegetationSwitch checked={vegetation} onChange={(v) => { setVegetation(v); writeVegetation(storage, v) }} />
         {group(t('world3d.season'), SEASON_PICKS, season, (p) => { setSeason(p); writeSeasonPick(storage, p) }, (p) => `world3d.${p}`)}
         {group(t('world3d.timeOfDay'), !pageNightOff() ? TIME_PICKS_V2 : TIME_PICKS, time, (p) => { setTime(p); writeTimePick(storage, p) }, (p) => `world3d.${p}`)}
         {group(t('world3d.tvCameras'), TV_PICKS, tv, (p) => { setTv(p); writeTvPick(storage, p) }, (p) => tvKey(p as TvPick))}
