@@ -11,6 +11,7 @@ import type { LookInvert } from '../../lib/world3d/look-invert'
 import { WEATHER_PICKS, weatherKey, type WeatherPick } from '../../lib/world3d/weather-pick'
 import { TV_PICKS, tvKey, type TvPick } from '../../lib/world3d/tv-director'
 import type { RaceViewMode } from '../../lib/world3d/view-prefs'
+import { VegetationSwitch } from './VegetationSwitch'
 import { SoundSettings } from './SoundSettings'
 
 /** One icon per sky; Live wears the real sky's (the sun until it is known) */
@@ -116,7 +117,7 @@ export function LightButton({ open, onToggle, season, time, weather = 'live', li
  * Season and time of day in one place: a bottom sheet on phones (the HUD stays clear until it
  * is opened), a small panel over the bar from tablet width. A pick re-grades the world live
  */
-export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, weatherPick = 'live', onWeather, liveSky = null, seasonPick, onSeason, autoSeason, timePick, onTime, autoTime, timePicks = TIME_PICKS, daylight, onDaylight, solarMinutes = null, onSolarMinutes, detailPick, onDetail, autoDetail, tvPick = 'sometimes', onTv, raceViewMode, onRaceViewMode, invert, onInvert }: {
+export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, weatherPick = 'live', onWeather, liveSky = null, seasonPick, onSeason, autoSeason, timePick, onTime, autoTime, timePicks = TIME_PICKS, daylight, onDaylight, solarMinutes = null, onSolarMinutes, detailPick, onDetail, autoDetail, vegetation, tvPick = 'sometimes', onTv, raceViewMode, onRaceViewMode, invert, onInvert }: {
   onClose: () => void
   /** Visual art-direction theme (Painted Facets, Realistic, Aquarelle, Riviera Poster, Ukiyo-e or Impressionist Oil) */
   themePick?: WorldTheme
@@ -141,6 +142,7 @@ export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, 
   detailPick: DetailPick
   onDetail: (p: DetailPick) => void
   autoDetail: DetailTier
+  vegetation?: { checked: boolean; onChange: (v: boolean) => void; pending: boolean }
   /** TV cameras while riding (lib/world3d/tv-director.ts): Off, Sometimes or Often */
   tvPick?: TvPick
   onTv?: (p: TvPick) => void
@@ -240,6 +242,7 @@ export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, 
           </div>
           <p className="mt-1.5 text-[13px] text-white/70">{t('world3d.detailHint')}</p>
           <p className="mt-1 text-[13px] text-white/70" data-testid="world3d-detail-epic-note">{t('world3d.detailEpicNote')}</p>
+          {vegetation && <div className="mt-2"><VegetationSwitch {...vegetation} /></div>}
         </fieldset>
         {onTv && (
           <fieldset className="mb-3" data-testid="world3d-tv">

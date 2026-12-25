@@ -47,7 +47,7 @@ Runtime dependencies including platform options
 @sentry/server-utils@10.78.2  MIT  https://www.npmjs.com/package/@sentry/server-utils/v/10.78.2
 @socket.io/component-emitter@3.1.2  MIT  https://www.npmjs.com/package/@socket.io/component-emitter/v/3.1.2
 @sqltools/formatter@1.2.5  MIT  https://www.npmjs.com/package/@sqltools/formatter/v/1.2.5
-@terrae/engine@0.4.2  AGPL-3.0-only  https://github.com/gnicod/terrae/releases/tag/v0.4.2
+@terrae/engine@0.4.3  AGPL-3.0-only  https://github.com/gnicod/terrae/releases/tag/v0.4.3
 @tokenizer/inflate@0.4.1  MIT  https://www.npmjs.com/package/@tokenizer/inflate/v/0.4.1
 @tokenizer/token@1.0.0  MIT  https://www.npmjs.com/package/@tokenizer/token/v/1.0.0
 @tsconfig/node10@1.0.12  MIT  https://www.npmjs.com/package/@tsconfig/node10/v/1.0.12
@@ -1176,7 +1176,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-@terrae/engine@0.4.2
+@terrae/engine@0.4.3
 GNU AFFERO GENERAL PUBLIC LICENSE
 Version 3, 19 November 2007
 

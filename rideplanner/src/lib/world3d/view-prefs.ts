@@ -69,3 +69,9 @@ export const readRaceViewMode = (s: Pick<Storage, 'getItem'> | null): RaceViewMo
   return readRaceBroadcast(s) ? 'tv' : 'data'
 }
 export const writeRaceViewMode = (s: Pick<Storage, 'setItem'> | null, mode: RaceViewMode): void => write(s, RACE_VIEW_MODE_KEY, mode)
+
+export const VEGETATION_KEY = 'rideplanner:world3d-enhanced-vegetation'
+export const readVegetation = (s: Pick<Storage, 'getItem'> | null): boolean =>
+  read(s, VEGETATION_KEY, ['0', '1'] as const, '0') === '1'
+export const writeVegetation = (s: Pick<Storage, 'setItem'> | null, enabled: boolean): void =>
+  write(s, VEGETATION_KEY, enabled ? '1' : '0')
