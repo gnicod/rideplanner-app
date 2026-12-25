@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/use-auth'
 import { apiClient } from '../services/api-client'
 import { scenicRoute } from './scenic-routes'
 import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
+import { WORLD_STAGE_RACES, worldStageRace } from './world-stage-races'
 import { savedRouteData } from '../lib/saved-route'
 import { createStageRace } from '../lib/race/stage'
 import { MAX_STAGES, profilePairs } from '../lib/race/stage-race'
@@ -33,6 +34,7 @@ interface RouteSummary {
   name: string
   totalDistance: number
   elevationGain?: number | null
+  durationMin?: number
 }
 
 /**
@@ -79,7 +81,8 @@ function presetTitle(preset: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura
 }
 
 export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: string; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string }) {
-  const tour = [...TOURS, ...WORLD_TOURS].find(item => item.id === tourId)
+  const globalTour = worldStageRace(tourId)
+  const tour = [...TOURS, ...WORLD_TOURS, ...WORLD_STAGE_RACES].find(item => item.id === tourId)
   registerRaceStrings()
   const { t } = useTranslation()
   const { getToken, isAuthenticated } = useAuth()
@@ -186,7 +189,13 @@ export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: str
       <h1 className={TAB_TITLE + ' mt-1'}>{tour?.name ?? t('rideApp.newRaceTitle')}</h1>
 
       <div className="mt-5 flex flex-col gap-7">
-        {tour ? <p className="text-sm text-text-muted">{t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}</p> : (
+        {tour ? (
+          <p className="text-sm text-text-muted">
+            {globalTour
+              ? `${t('rideApp.stageCount', { count: globalTour.stages.length })} · ${t('rideApp.scenicMinutes', { min: globalTour.targetMinutes })} · ${t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}`
+              : t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}
+          </p>
+        ) : (
         <section className="flex flex-col gap-4" aria-labelledby="race-new-race">
           <h2 id="race-new-race" className={H3}>{t('rideApp.raceSection')}</h2>
           <label className="flex flex-col gap-1.5">
@@ -212,8 +221,15 @@ export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: str
                   {spec && <ScenicThumb variant="compact" worldId={spec.worldId} stageNumber={spec.tour === 'tdf' ? spec.stageNumber : undefined} />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold">{r.name}</span>
-                    <span className="block text-[13px] text-text-muted tabular-nums">{t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}
-                      {tour && <> · +{r.elevationGain} m · {t(formats[i] === 'itt' ? 'raceMode.stageItt' : 'raceMode.stageRoad')}</>}
+                    <span className="block text-[13px] text-text-muted tabular-nums">
+                      {t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}
+                      {tour && (
+                        <>
+                          {' · '}+{r.elevationGain} m
+                          {r.durationMin ? ` · ${t('rideApp.scenicMinutes', { min: r.durationMin })}` : ''}
+                          {' · '}{t(formats[i] === 'itt' ? (i === 0 ? 'raceMode.prologue' : 'raceMode.stageItt') : 'raceMode.stageRoad')}
+                        </>
+                      )}
                     </span>
                     {kind === 'stage' && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-accent"
                       aria-label={t('rideApp.rideSolo') + ' · ' + r.name}
