@@ -1,6 +1,9 @@
 import type { StageStyle } from '../../packages/terrae-worlds/scenery'
+import { riderFrom, stretchSeconds } from '../lib/ride-time'
 import { scenicRoute, type ScenicCourse } from './scenic-routes'
 import { OPEN_WORLDS, compiledWorld, highRoads, signature, routePoints } from '../../packages/terrae-worlds'
+
+const RACE_RIDER = riderFrom(null, { effort: 'race' })
 
 export interface TourCourse extends ScenicCourse {
   style: StageStyle
@@ -159,5 +162,6 @@ export function previewStage(stage: ScenicCourse) {
   const { elevationData, totalDistance } = scenicRoute(stage)
   let gain = 0
   for (let i = 1; i < elevationData.length; i++) gain += Math.max(0, elevationData[i].elevation - elevationData[i-1].elevation)
-  return { id: stage.id, name: stage.name, totalDistance, elevationGain: Math.round(gain) }
+  const durationMin = Math.round(stretchSeconds(elevationData, 0, elevationData.length - 1, RACE_RIDER) / 60)
+  return { id: stage.id, name: stage.name, totalDistance, elevationGain: Math.round(gain), durationMin }
 }

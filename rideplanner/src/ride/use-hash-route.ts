@@ -55,7 +55,7 @@ export function parseHash(hash: string): RideRoute {
   }
   let m = h.match(/^\/route\/([^/?#]+)\/?$/)
   if (m) return { name: 'route', id: decodeURIComponent(m[1]) }
-  m = h.match(/^\/tour\/([a-z-]+)\/?$/)
+  m = h.match(/^\/tour\/([a-z0-9-]+)\/?$/)
   if (m) return { name: 'raceNew', tour: m[1] }
   m = h.match(/^\/race\/([^/?#]+)\/practice\/([^/?#]+)\/?$/)
   if (m) return { name: 'route', id: decodeURIComponent(m[2]), fromRace: decodeURIComponent(m[1]) }
