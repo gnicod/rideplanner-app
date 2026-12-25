@@ -38,6 +38,11 @@ class CountryTest(unittest.TestCase):
             rows = db.execute('SELECT data FROM items WHERE z=? AND tile=? ORDER BY rowid', (z, y * build.N + x))
             self.assertEqual(actual[z, x, y], [json.loads(row[0]) for row in rows])
 
+    def test_landmark_in_missing_parent_without_detail_tile(self):
+        parent = (10, 512, 511)
+        rows = self.collect({parent: 0})
+        self.assertEqual([r[:2] for r in rows[parent]], [['n', 9100000003]])
+
     def test_cross_region_way_has_a_home_on_both_sides(self):
         left, middle, right = [(13, x, 4095) for x in range(4096, 4099)]
         rows = self.collect({left: 0, middle: 0, right: 1})
