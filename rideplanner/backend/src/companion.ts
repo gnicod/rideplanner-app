@@ -150,7 +150,7 @@ export function attachCompanion(server: HttpServer, origins: string[], tickets?:
   return io
 }
 
-function relay(socket: Socket, host: boolean, peer: () => Socket | undefined) {
+export function relay(socket: Socket, host: boolean, peer: () => Socket | undefined) {
   if (host) {
     socket.on('state', (state: unknown) => {
       if (state && typeof state === 'object') peer()?.volatile.emit('state', state)
@@ -165,8 +165,9 @@ function relay(socket: Socket, host: boolean, peer: () => Socket | undefined) {
         (key === 'weather' || key === 'season' || key === 'time') &&
         typeof value === 'string' &&
         /^[a-z]{1,16}$/.test(value)
+      const raceMode = key === 'raceMode' && (value === 'tv' || value === 'data')
       const solar = key === 'solar' && typeof value === 'number' && value >= 0 && value <= 1425 && value % 15 === 0
-      if (choice || solar) peer()?.emit('scene', key, value, stamp)
+      if (choice || raceMode || solar) peer()?.emit('scene', key, value, stamp)
     })
     socket.on('press', (action: unknown, stamp: unknown) => {
       if (typeof action === 'string' && actions.has(action) && Number.isSafeInteger(stamp))
