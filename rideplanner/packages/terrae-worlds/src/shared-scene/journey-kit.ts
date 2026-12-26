@@ -9,7 +9,9 @@ import type { WorldKit } from './open-world-kits'
 import type { Sight } from './sight-plan'
 
 const tint = new Color()
-type Tile = Pick<OpenWorldApi, 'w' | 'H' | 'rand' | 'prop'>
+// Patagonian granite is a warm grey.
+const granite = (id: SouthernRegion) => id === 'patagonia' ? '#9b8d85' : '#787082'
+type Tile = Pick<OpenWorldApi, 'w' | 'H' | 'rand' | 'prop' | 'glaciers'>
 const tree: Record<SouthernRegion, Shape> = {
   peru: 'acacia', bali: 'tropical', patagonia: 'wind-larch', newzealand: 'silver-fir',
 }
@@ -43,19 +45,27 @@ function journeyKit(id: SouthernRegion, base: number): WorldKit {
       if (!bali) {
         const snow = h+field*103+brush*51-185*slope
         const line = peru ? 1450 : ice ? 670 : 926
-        out.lerp(tint.set('#e5eeff'),smoothstep(line,line+112,snow))
+        out.lerp(tint.set('#e5eeff'),smoothstep(line,line+(ice ? 58:112),snow))
       }
       if (h < 7) out.lerp(tint.set(bali ? '#ffe19f' : ice ? '#989a9d' : '#c1b895'),smoothstep(0,6,7-h))
       out.multiplyScalar(.94+.15*field+.12*brush)
     },
-    scatter(x0,z0,size,{H,rand,w,prop}) {
+    scatter(x0,z0,size,{H,rand,w,prop,glaciers}) {
       for (let j=0; j<(bali ? 345 : peru ? 124 : 310); j++) {
         const x=x0+rand()*size, z=z0+rand()*size
         const y=H(x,z)
         if (y<districtWaterAt(w.def,x,z)+2 || w.roadNear(x,z).d < 28) continue
         const high = !bali && y-base > (ice ? 550 : 790)
+        // The head of each glacier: open snow with a scatter of seracs.
+        if (glaciers && glaciers.bare(x,z)>.3) {
+          if (glaciers.ice(x,z)>.8 && w.roadNear(x,z).d>46) {
+            const k=6+rand()*9
+            prop(j%2 ? 'serac':'serac-block',x,y-1,z,k,k*(.5+rand()*.75),k,'#ffffff',j)
+          }
+          continue
+        }
         if (high || Math.abs(H(x+5,z)-y)>3) {
-          if (j%4===0) prop('crag',x,y-4,z,6,5+rand()*13,8,ice ? '#77748a' : peru ? '#a64b37' : '#676463',j)
+          if (j%4===0) prop('crag',x,y-4,z,6,5+rand()*13,8,ice ? '#94877f' : peru ? '#a64b37' : '#676463',j)
           continue
         }
         const patch = vnoise(x/110,z/88)
@@ -71,8 +81,10 @@ function journeyKit(id: SouthernRegion, base: number): WorldKit {
           const x=x0+size*rand(), z=z0+size*rand()
           if (z<2300 || z>3280 || H(x,z)>base-6) continue
           if (ice || !bali && i%3===0) {
-            const k=ice ? 13+rand()*57 : 33+rand()*55
-            prop('crag',x,base-8,z,k,k*(1+rand()*2),k,ice ? (i%2 ? '#9eddf4' : '#e8ffff') : peru ? '#8d5041' : '#35635a',i)
+            const k=ice ? 7+rand()*rand()*30 : 33+rand()*55
+            // Bergs drift low in the water, most of them well out from the shore.
+            if (ice) prop('floe',x,base-.6,z,k,k*(.42+rand()*.46),k,'#ffffff',i)
+            else prop('crag',x,base-8,z,k,k*(1+rand()*2),k,peru ? '#8d5041' : '#35635a',i)
           } else if (i%4===0) prop('sailboat',x,base,z,1.6,1.6,1.6,'#ffe7b0',i)
         }
       }
@@ -86,7 +98,7 @@ export const JOURNEY_KITS = {
   patagonia: journeyKit('patagonia',212), newzealand: journeyKit('newzealand',310),
 }
 
-export function journeyVerge(x0:number,z0:number,size:number,{w,H,rand,prop}:Tile) {
+export function journeyVerge(x0:number,z0:number,size:number,{w,H,rand,prop,glaciers}:Tile) {
   const id = w.def.id
   if (!isSouthern(id)) return
   const bali=id==='bali', peru=id==='peru'
@@ -99,8 +111,12 @@ export function journeyVerge(x0:number,z0:number,size:number,{w,H,rand,prop}:Til
     const h=y-w.def.waterLevel!
     if (h<1 || w.roadNear(x,z).d<7) continue
     const k=1+rand()*.9
+    if (glaciers && glaciers.bare(x,z)>.3) {
+      prop('gneiss',x,y-.4,z,k*(.6+rand()),k*.8,k,i%4 ? '#95908d':'#b9b1a6',i)
+      continue
+    }
     if (!bali && h>(peru ? 1020 : id==='patagonia' ? 630 : 840)) {
-      prop('gneiss',x,y-.78,z,k*1.6,k*1.3,k*1.7,'#787082',i)
+      prop('gneiss',x,y-.78,z,k*1.6,k*1.3,k*1.7,granite(id),i)
     } else if (rand()<.52+.22*Math.sin(i/23)) {
       if (peru && z < -2870 && z > -5900 && x > 2350) prop('tropical',x,y-.51,z,k,k*1.35,k,'#366249',i)
       else prop(bali && i%4===0 ? 'palm' : tree[id],x,y-.51,z,k,k,k,leaf[id],i)
@@ -151,14 +167,17 @@ export const farSequences: Record<SouthernRegion, JourneyFeature[]> = {
 
 // The shore and the secret lane have their own fixed approaches. Inland
 // roads tell a different story each time the base sequence comes round.
-export function inlandFeature(id:SouthernRegion, road:string, s:number, feature:JourneyFeature):JourneyFeature {
+export function inlandFeature(id:SouthernRegion, road:string, s:number, feature:JourneyFeature, above=Infinity):JourneyFeature {
   if (road==='south' || road==='secret') return feature
+  // Away from the lake a glacier needs height. Lenga woods and sheep fill the
+  // low pampa, where a wall of ice used to stand in the grass.
+  if (id==='patagonia' && above<260 && (feature==='ice' || feature==='portal')) return feature==='ice' ? 'trees' : 'pasture'
   const ridge=road==='north'
   const inner=road==='pass' || road==='spur' || road==='grove'
   const upper=s>=9000
   if (id==='peru' && (feature==='tower' || (feature==='ruins' && (ridge || !upper)))) return 'observatory'
   if (id==='bali' && ((feature==='temples' && (!inner || upper)) || (feature==='market' && inner))) return 'procession'
-  if (id==='patagonia' && (feature==='tower' || (feature==='ice' && (ridge || upper)))) return 'needles'
+  if (id==='patagonia' && ((feature==='tower' && above>=260) || (feature==='ice' && (ridge || upper)))) return 'needles'
   if (id==='newzealand') {
     if (feature==='tower') return upper || ridge ? 'hut' : 'lookout'
     if (feature==='vineyard' && (ridge || !inner || upper)) return 'launch'
@@ -171,6 +190,8 @@ export function journeySight(site:Sight, {w,H,prop}:Pick<OpenWorldApi,'w'|'H'|'p
   if (!isSouthern(id)) return
   const t=w.roads.get(site.road)!.track, rand=seeded(site.seed)
   const {s,side,feature}=site
+  // Two seracs with a few turned copies read as one broken front.
+  const berg=(i:number):Shape=>i%2 ? 'serac':'serac-block'
   const peru=id==='peru', bali=id==='bali', ice=id==='patagonia'
   function at(u:number,v:number) {
     const p=trackAt(t,s+u)
@@ -250,7 +271,7 @@ export function journeySight(site:Sight, {w,H,prop}:Pick<OpenWorldApi,'w'|'H'|'p
       const p=bank(u,side*(58+rand()*19),29*k)
       if(p)prop('granite-spire',p.x,p.y-4,p.z,k,k*(.65+.65*rand()),k,'#ffffff',p.yaw+i*.81)
       const q=bank(u,-side*(38+rand()*13),23)
-      if(q)prop('crag',q.x,q.y-5,q.z,18,14+rand()*29,17,'#90cbeb',i)
+      if(q)prop(berg(i),q.x,q.y-2,q.z,19,13+rand()*19,17,'#ffffff',q.yaw+i)
     }
     for (const u of [-62,-42,38,64]) house('alpine-hut',u,-side*15,.88)
   } else if (feature==='hut' || feature==='launch' || feature==='lookout') {
@@ -280,7 +301,8 @@ export function journeySight(site:Sight, {w,H,prop}:Pick<OpenWorldApi,'w'|'H'|'p
       if (span || ice) {
         for(let i=-4;i<=4;i++) {
           const p=bank(i*9,e*(20+rand()*8),13)
-          if (p) prop('crag',p.x,p.y-4,p.z,9,10+rand()*25,10,ice ? '#a3d8f3' : '#65746a',i)
+          if (p && ice) prop(berg(i),p.x,p.y-2,p.z,11,9+rand()*17,11,'#ffffff',p.yaw+i)
+          else if (p) prop('crag',p.x,p.y-4,p.z,9,10+rand()*25,10,'#65746a',i)
         }
       }
       if (bali) {
@@ -321,7 +343,8 @@ export function journeySight(site:Sight, {w,H,prop}:Pick<OpenWorldApi,'w'|'H'|'p
     if (feature==='tower') house(peru?'adobe':bali?'meru':'lookout',0,side*21,1.32)
     for (const e of [-1,1]) for(let i=-7;i<=7;i++){
       const p=bank(i*14,e*(30+rand()*19),21)
-      if(p)prop('crag',p.x,p.y-6,p.z,14,18+rand()*43,13,ice ? '#b1dbf1' : peru ? '#ad6949':'#686f64',i)
+      if(p && feature==='ice')prop(berg(i),p.x,p.y-2,p.z,16,12+rand()*24,14,'#ffffff',p.yaw+i)
+      else if(p)prop('crag',p.x,p.y-6,p.z,14,18+rand()*43,13,ice ? '#a39384' : peru ? '#ad6949':'#686f64',i)
     }
   } else if (feature==='market'||feature==='hamlet'||feature==='temples'||feature==='quay') {
     for(const e of [-1,1])for(let i=-4;i<=4;i++) {
@@ -354,7 +377,8 @@ export function journeySight(site:Sight, {w,H,prop}:Pick<OpenWorldApi,'w'|'H'|'p
   for(let i=-20;i<=20;i++) {
     const e=i%2 ? -1:1, p=bank(i*6,e*5.94,1)
     if (!p) continue
-    if(ice || feature==='ice')prop('gneiss',p.x,p.y-.31,p.z,.91,.86,1.1,'#a4cadc',i)
-    else prop('flower-drift',p.x,p.y,p.z,1.22,1.43,1.18,bali?'#ee4935':peru?'#e98d19':'#a35bd6',p.yaw)
+    const cold=ice && (feature==='ice' || feature==='portal' || feature==='needles')
+    if(cold)prop('gneiss',p.x,p.y-.31,p.z,.91,.86,1.1,i%3 ? '#9a9490':'#c9dce4',i)
+    else prop('flower-drift',p.x,p.y,p.z,1.22,1.43,1.18,bali?'#ee4935':peru?'#e98d19':ice && i%3 ? '#e8b13c':'#a35bd6',p.yaw)
   }
 }

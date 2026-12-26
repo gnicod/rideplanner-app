@@ -57,6 +57,8 @@ const { values, positionals } = parseArgs({
   options: {
     review: { type: 'string' },
     motion: { type: 'boolean' },
+    detail: { type: 'string', default: 'medium' },
+    size: { type: 'string', default: '1280x720' },
     warm: { type: 'boolean' },
     light: { type: 'string', default: 'morning' },
     weather: { type: 'string', default: 'clear' },
@@ -73,6 +75,8 @@ const { values, positionals } = parseArgs({
   },
 })
 const seconds = Number(values.seconds)
+const [width, height] = values.size.split('x').map(Number)
+if (!(width > 0 && height > 0)) throw new Error('Use --size WIDTHxHEIGHT')
 if (!Number.isFinite(seconds) || seconds < 5) throw new Error('Use at least five seconds per route')
 if (values.all && positionals.length) throw new Error('Use either --all or specific routes')
 if (values.review) {
@@ -89,7 +93,7 @@ if (baseline && (baseline.seconds !== seconds || baseline.diagnostics !== diagno
 async function openRide(page, route) {
   const params = new URLSearchParams({
     stats: '1', w3dintro: '0', w3dlight: route.light ?? 'morning', w3dseason: route.season ?? 'summer', w3dweather: route.weather ?? 'clear',
-    w3ddetail: 'medium', w3dq: values.adaptive ? 'auto' : 'off', w3dautoprobe: 'off',
+    w3ddetail: values.detail, w3dq: values.adaptive ? 'auto' : 'off', w3dautoprobe: 'off',
   })
   if (diagnostics || route.file || values.warm) params.set('w3ddev', '1')
   if (values.blobs) params.set('w3dblobs', values.blobs)
@@ -259,7 +263,7 @@ const browser = await chromium.launch({
 })
 try {
   for (const name of names) {
-    const page = await browser.newPage({ storageState: process.env.RIDE_STORAGE_STATE, serviceWorkers: 'block', viewport: { width: 1280, height: 720 } })
+    const page = await browser.newPage({ storageState: process.env.RIDE_STORAGE_STATE, serviceWorkers: 'block', viewport: { width, height } })
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
     page.on('console', msg => {

@@ -1,3 +1,4 @@
+import { stageTree } from './tree-models'
 import * as THREE from 'three'
 import { WATER_SKY, type waterReflection } from './water-reflection'
 import livingModels from './living-models.json'
@@ -133,6 +134,14 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
+        // Match the painted worlds: a face away from the sun keeps its own colour
+        // instead of falling to the blue of the sky.
+        const vec3 LUMA = vec3(.2126,.7152,.0722);
+        float lit = dot(outgoingLight,LUMA)/max(dot(diffuseColor.rgb,LUMA),.012);
+        float lee = (1.-smoothstep(.34,.8,lit))*(1.-livingDark)*step(waterFrame.z,.5);
+        // Faces that look up catch more sky, so shaded forms keep their volume.
+        float skyward = .5+.5*dot(normal,normalize((viewMatrix*vec4(.35,.9,.25,0.)).xyz));
+        outgoingLight = mix(outgoingLight,diffuseColor.rgb*(max(lit,.2+.42*skyward)*vec3(.98,1.,1.07)),lee*.8);
         outgoingLight += diffuseColor.rgb * (radiance*(.3 + livingDark*1.65) + livingDark*.085);
         if(waterFrame.z>.5) {
           vec2 uv=waterFrame.xy;
@@ -167,12 +176,14 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
         #include <opaque_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => reflection ? 'living-worlds-water' : 'living-worlds-1'
+  material.customProgramCacheKey = () => reflection ? 'living-worlds-water-3' : 'living-worlds-3'
   return { material, clock, dark, plays, proximity, boat }
 }
 
 // Local X follows the road, Z points to the chosen verge. Try the more level
 // bank first. Sample the actual triangles, including raised lakes and stream beds.
+const ROOTED = new Set<string>(['fig', 'judas', 'cedar', 'spruce-snow'])
+
 export class Stage {
   readonly feet: GroundFoot[] = []
   readonly site: LivingSite
@@ -303,11 +314,17 @@ export class Stage {
     this.action.push(m[4], this.glow, m[6], m[7])
   }
 
+  /** How much of the ground is ice or moraine, where nothing grows. */
+  bare?: (x: number, z: number) => number
   // Bake each Blender part into the same local indexed draw. Keep the
   // material boundaries and emissive panes, reusing vertices of one colour.
   model(name: keyof typeof models, x: number, y: number, z: number, scale = 1, yaw = 0) {
+    if (this.bare && ROOTED.has(name)) {
+      const p = this.point(x, z)
+      if (this.bare(p.x, p.z) > 0.3) return
+    }
     const source = models[name]
-    const { p, f, c } = source
+    const { p, f, c } = stageTree(name) ?? source
     const cs = Math.cos(yaw) * scale,
       sn = Math.sin(yaw) * scale
     const mapped = new Map<number, number>()

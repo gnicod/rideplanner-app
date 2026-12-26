@@ -7,9 +7,14 @@ import { REVERMONT_MODELS, VINE_MODELS, harvestVines } from './revermont-models'
 import { paintHillsides } from './hillside-paint'
 import { hillsideClusters } from './hillside-clusters'
 import slopeModels from './slope-models.json'
+import { makePigmentToon } from './pigment-shade'
+import { farTree, isTreeModel, leafDabs, treeModel } from './tree-models'
+import { ICE_MODELS, thaw, weather } from './ice-models'
+import { icefield, type Icefield } from './icefield'
 import { highRoadScene } from './high-road-scene'
 import { waterReflection } from './water-reflection'
 import { SCAPE } from '@terrae/engine/simulation'
+import { livingPlan } from '../shared/open-world/living-worlds'
 import { livingScenes } from './living-scenes'
 import { ROADSIDE_SILHOUETTES } from './roadside-silhouettes'
 import { shadePassages } from './passage-light'
@@ -62,9 +67,8 @@ import { VERGE_MODELS } from './verge-models'
 import { groundContacts } from './ground-contacts'
 import { villageLife } from './village-life'
 import { expandRideModel, rideModel } from './world-model'
-import { vergeModels } from '@terrae/engine/scene-kit'
 import { fitTreeSilhouette, treeTransition } from '@terrae/engine/scene-kit'
-import { lodFade, makeToon, seeded, snowy, tintWhiteOnly, windy } from '@terrae/engine/scene-kit'
+import { lodFade, seeded, snowy, tintWhiteOnly, windy } from '@terrae/engine/scene-kit'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
 import { heroMaterial } from './hero-material'
 import { paintedBackdrop, ringNoise, type BackdropLayer } from './painted-backdrop'
@@ -84,13 +88,14 @@ const LOCAL_MODELS = {
   ...REVERMONT_MODELS,
   ...VINE_MODELS,
   'rock-shelf': () => expandRideModel('rock-shelf', slopeModels['rock-shelf']),
-  'wind-larch': () => expandRideModel('wind-larch', slopeModels['wind-larch']),
-  cypress: () => expandRideModel('cypress', slopeModels.cypress),
-  ...ROADSIDE_SILHOUETTES, ...VERGE_MODELS, ...FRONTIER_MODELS, ...HIGHLAND_MODELS, ...SIGHT_MODELS, ...DISTRICT_MODELS }
+  ...ROADSIDE_SILHOUETTES, ...VERGE_MODELS, ...FRONTIER_MODELS, ...HIGHLAND_MODELS, ...SIGHT_MODELS, ...DISTRICT_MODELS, ...ICE_MODELS }
 type Shape = Parameters<typeof rideModel>[0] | 'box' | 'roof' | 'culvert' | 'sandstone-arch' | keyof typeof LOCAL_MODELS | Landmark
 const HEROES = new Set<Shape>(['castello', 'stone-abbey', 'butte', 'basalt-column', 'teide', 'roque', 'izana', 'lava-beacon', 'lava-fan', 'lava-wall', 'sandstone-rim', 'red-dome', 'moulin', 'roman-bay', 'bastide', 'campanile', 'aiguilles', 'alpage-chapel', 'aiguilles-refuge', 'comtois', 'hayloft', 'sapins-cirque', 'comtois-fountain', 'jura-bluff', 'pontoon', 'cingles', 'falaise', 'towers', 'snowrange', 'etretat', 'rockcut', 'coast-parapet', 'seawall', 'crag',
   'polar-cabin', 'falu-house', 'ochre-house', 'croft', 'casa', 'casa-blue', 'casa-red', 'casa-tall', 'faro', 'monastery', 'tower', 'chalet', 'barn', 'cottage', 'escarpment', 'mesa', 'monolith', 'arch', 'dale-arch', 'beck-mill', 'dale-church', 'field-barn', 'fell-wall', 'dale-scar'])
 const TREES = new Set<Shape>(['canopy', 'shade-tree', 'acacia', 'date-palm', 'fan-palm', 'snow-spruce', 'arolla', 'orchard-elm', 'jura-spruce', 'forest-fir', 'canary-pine', 'ghost-gum', 'wind-larch', 'silver-fir', 'parasol', 'holm-oak', 'olive', 'cypress', 'fir', 'broadleaf', 'gum', 'beech', 'ash', 'larch', 'oak', 'palm', 'pine'])
+// Nothing green grows on ice or in fresh till.
+const GROWS = new Set<Shape>([...TREES, 'birch', 'snow-ghost', 'forest-fir', 'shrub', 'hedge', 'heath', 'bracken', 'gorse', 'meadow', 'wildflowers', 'flower-drift',
+  'flower-bush', 'wild-bank', 'dry-bank', 'thyme', 'garrigue', 'dwarf-pine', 'sheep', 'montbeliarde', 'roe', 'fawn'])
 const DISTANT = new Map<Shape, Shape>([
   ...LANDMARK_LOD,
   ['acacia', 'acacia-far'], ['date-palm', 'date-palm-far'], ['cypress', 'cypress-far'], ['palm', 'palm-far'],
@@ -101,7 +106,7 @@ const DISTANT = new Map<Shape, Shape>([
   ['holm-oak', 'oak-far'], ['beech', 'oak-far'], ['oak', 'oak-far'], ['gum', 'oak-far'],
 ])
 const REACH = new Map<Shape, number>([
-  ['savagnin', 575],
+  ['savagnin', 575], ['serac', 900], ['serac-block', 900], ['floe', 1500],
   ['culvert', 360], ['rock-shelf', 440], ['stone-bank', 169], ['wild-bank', 51], ['dry-bank', 55], ['split-rock', 162], ['snow-drift', 180], ['flower-bush', 110],
   ['snow-spruce', 455], ['shade-tree', 475], ['fan-palm', 460], ['wave-mosaic', 175],
   ['reindeer', 198], ['highland-cow', 245], ['camel', 230], ['birch', 390], ['snow-ghost', 455],
@@ -162,7 +167,7 @@ export function openWorldLandscape(
   const lake = districtLake(w.def)
   const cascade = w.def.id === 'jura' || sights.some(s => s.kind === 'falls' || s.kind === 'jungle' || s.feature === 'falls' || s.scene === 'falls' || s.scene === 'waterfall') ? cascadeWater() : null
   const village = villageLife(root)
-  const toon = makeToon()
+  const toon = makePigmentToon()
   // Thin sailcloth transmits sky light from the back as well.
   const canvas = new THREE.MeshLambertMaterial({ vertexColors: true })
   canvas.onBeforeCompile = shader => {
@@ -175,8 +180,14 @@ export function openWorldLandscape(
   const lit = withCloudShadow(toon({}, true))
   const painted = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
   const vineyard = w.def.id === 'jura' ? withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false }))) : null
-  const canopy = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true }, true)), .00042, 'stand')))
-  canopy.userData.isFoliage = true
+  const foliage = (flatShading: boolean) => {
+    const m = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading }, true)), .00042, 'stand')))
+    m.userData.isFoliage = true
+    return m
+  }
+  const canopy = foliage(true)
+  // The Blender trees carry their own soft crown normals.
+  const grove = leafDabs(foliage(false))
   const lavender = withCloudShadow(lavenderPaint(toon({ vertexColors: true, flatShading: false, side: THREE.DoubleSide })))
   const tussocks = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })), .12, 'plant'))
   const flowers = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true }, true)), 0.12, 'plant'))
@@ -194,6 +205,7 @@ export function openWorldLandscape(
     snowy(land, 0.55, undefined, true)
     snowy(painted, 0.32, caps, true)
     snowy(canopy, 0.32, caps, true)
+    snowy(grove, 0.32, caps, true)
     snowy(hero, 0.56, caps, true)
     if (frontage) snowy(frontage, 0.56, caps, true)
   } else rangeAir(land)
@@ -209,8 +221,9 @@ export function openWorldLandscape(
   const shape = (k: Shape) => {
     let g = shapes.get(k)
     if (!g) {
-      if (isLandmark(k)) g = landmarkModel(k)
+      if (isLandmark(k)) g = k.startsWith('ice-vault') ? thaw(landmarkModel(k)) : k === 'granite-spire' ? weather(landmarkModel(k)) : landmarkModel(k)
       else if (vineyardRide && k === 'savagnin') g = harvestVines()
+      else if (isTreeModel(k)) g = treeModel(k)
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -233,12 +246,11 @@ export function openWorldLandscape(
   function silhouette(k: Shape, far: Shape) {
     let g = silhouettes.get(k)
     if (!g) {
-      // The grove exports are simplified directly from the same Blender
-      // whorls. Use the actual species even beyond the detail radius.
-      const id = k === 'silver-fir' ? 'silver-fir-grove' : k === 'wind-larch' ? 'wind-larch-grove' : null
-      const low = id ? expandRideModel(id, vergeModels[id]) : shape(far)
-      g = fitTreeSilhouette(shape(k), low)
-      if (id) low.dispose()
+      // Each Blender species exports its own simplified crown. Use the
+      // actual species even beyond the detail radius.
+      const own = isTreeModel(k) ? farTree(k) : null
+      g = fitTreeSilhouette(shape(k), own ?? shape(far))
+      own?.dispose()
       silhouettes.set(k, g)
     }
     return g
@@ -258,12 +270,15 @@ export function openWorldLandscape(
   const shoreTint = new THREE.Color(w.def.id === 'iceland' ? '#302b3b' : w.def.id === 'utah' ? '#d48050' : '#c9b986')
   const groundColour = (x: number, z: number, y: number, slope: number, out: THREE.Color) => {
     kit.ground(x, z, y, slope, w, out)
+    glaciers?.paint(x, z, out)
     if (!lake || z >= -4000) return
     if (districtWaterAt(w.def,x,z) === lake.level && y < lake.level+5) {
       out.lerp(shoreTint, THREE.MathUtils.smoothstep(lake.level+5-y,0,6))
     }
   }
 
+  const encounterPlan = livingPlan(w, week)
+  const glaciers = icefield(w, sights, encounterPlan)
   const streamCell = alpine ? torrentCell : beckCell
   const banks = alpine ? torrentGround(root, land, coarseHeight, groundColour) : w.def.id === 'dales' ? beckGround(root, land, coarseHeight, groundColour) : null
   const H = banks?.height ?? coarseHeight
@@ -283,7 +298,7 @@ export function openWorldLandscape(
     }
   })
   const reflection = waterReflection(mats.water, rangesOnSky ?? [], (kit.backdropBase ?? 0) - (w.def.waterLevel ?? 0))
-  const living = livingScenes(root, w, H, week, contacts, reflection.uniforms)
+  const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare)
   const highRoad = highRoadScene(root,w,H,living.plan)
 
   function tileMesh(ix: number, iz: number, step: number): THREE.Mesh {
@@ -458,6 +473,9 @@ export function openWorldLandscape(
   const hollows = living.plan.filter(p => p.monument && ['wall','lake','ferry','cenote'].includes(p.monument))
   function prop(k: Shape, x: number, y: number, z: number, sx: number, sy: number, sz: number, ink: string, yaw = 0, lean = 0) {
     if (highRoad?.reserved(x,z)) return
+    if (glaciers && GROWS.has(k) && glaciers.bare(x, z) > .3) return
+    // The lenga woods stop below the permanent snow of the icefield.
+    if (w.def.id === 'patagonia' && y > waterLevel + 690 && GROWS.has(k)) return
     // Even props from adjacent tiles must respect the sculpted bank.
     for (const p of hollows) {
       const u = x - p.x, v = z - p.z
@@ -588,7 +606,7 @@ export function openWorldLandscape(
         } else mesh.geometry = shape(d > 48 ? 'savagnin-far' : season === 'spring' ? 'savagnin-leaf' : k)
       } })
     } else if (far && TREES.has(k)) {
-      mesh.material = canopy
+      mesh.material = isTreeModel(k) ? grove : canopy
       batches.set(mesh, { k, reach, transition: treeTransition(mesh, silhouette(k, far), 100, 150) })
     } else if (levels) {
       batches.set(mesh, { k, reach, transition: d => { mesh.geometry = levels.at(d) } })
@@ -632,6 +650,7 @@ export function openWorldLandscape(
     rand: () => rand(),
     H,
     w,
+    glaciers,
   }
 
   function dressTile(t: Tile): THREE.Group {
@@ -1141,6 +1160,7 @@ export function openWorldLandscape(
       lavender.dispose()
       painted.dispose()
       canopy.dispose()
+      grove.dispose()
       lit.dispose()
       canvas.dispose()
       brushwork?.dispose()
@@ -1157,5 +1177,6 @@ export type OpenWorldApi = {
   rand: () => number
   H: (x: number, z: number) => number
   w: CompiledWorld
+  glaciers?: Icefield | null
 }
 export type { Shape as OpenWorldShape }

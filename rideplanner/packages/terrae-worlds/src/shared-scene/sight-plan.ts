@@ -196,7 +196,7 @@ function planJourney(w: CompiledWorld, id: SouthernRegion): Sight[] {
       // mountain ravines on the suspension spans shared with Norway.
       const crossing = id === 'newzealand' && road === 'pass' && feature === 'bridge'
       sights.push({ road:road as Sight['road'], s, x, z, kind:crossing ? 'crossing' : 'journey',
-        feature:crossing ? undefined : inlandFeature(id,road,s,feature),
+        feature:crossing ? undefined : inlandFeature(id,road,s,feature,trackAt(t,s).y-(w.def.waterLevel ?? 0)),
         seed:Math.round(random()*1e8), side:random()<.5 ? -1 : 1 })
     }
     function fill(a:number, b:number) {

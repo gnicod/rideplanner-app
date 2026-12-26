@@ -21,8 +21,10 @@ export function buildEncounter(
   H: (x: number, z: number) => number,
   slot = 0,
   season: Season = 'summer',
+  bare?: (x: number, z: number) => number,
 ) {
   const g = new Stage(site, w, H)
+  g.bare = bare
   g.season = season
   const run = !site.monument && !site.detail && site.kind === 'horses' ? runningStrip(site, w, H) : undefined
   if (site.monument) monumentScene(g)
@@ -166,6 +168,7 @@ export function livingScenes(
   week: number,
   contacts?: ReturnType<typeof groundContacts>,
   reflection?: Parameters<typeof livingMaterial>[0],
+  bare?: (x: number, z: number) => number,
 ) {
   const plan = livingPlan(w, week)
   const bridge = w.roads.get('highroad')?.def.bridge
@@ -302,7 +305,7 @@ export function livingScenes(
         if (!p.monument && p.kind === 'eclipse') eclipse = 1 - THREE.MathUtils.smoothstep(Math.sqrt(d(p)), 35, 290)
         if (live.has(p)) continue
         const slot = slots.pop()!
-        const { geometry, angle, feet, run } = buildEncounter(p, w, H, slot, season)
+        const { geometry, angle, feet, run } = buildEncounter(p, w, H, slot, season, bare)
         const mesh = new THREE.Mesh(geometry, material)
         mesh.position.set(p.x, p.y, p.z)
         mesh.rotation.y = angle

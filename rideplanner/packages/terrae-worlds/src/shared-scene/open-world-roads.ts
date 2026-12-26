@@ -101,7 +101,7 @@ export function networkRoads(w: CompiledWorld, base: StripBuf, paint: StripBuf, 
   const shoulder = asphalt.clone().lerp(new THREE.Color(region === 'lapland' ? '#b1c7e9' : region === 'iceland' ? '#534c54' : '#c79f7b'), region === 'lapland' ? .55 : .26)
   const edges = !['rio', 'greece', 'cape', 'vietnam', 'jordan', 'egypt', 'asturias', 'sweden', 'scotland', 'lapland', 'mexico'].includes(region)
   const dash = ['rockies', 'utah', 'mexico'].includes(w.def.id) ? new THREE.Color(CENTRE_YELLOW) : undefined
-  const fill = new THREE.Color(w.def.id === 'tuscany' ? '#b49a63' : w.def.palette[1]).lerp(new THREE.Color('#a58360'), 0.32)
+  const fill = new THREE.Color(w.def.id === 'tuscany' ? '#b49a63' : w.def.palette[1]).lerp(new THREE.Color('#8d7a62'), 0.74)
   type RimPoint = { x: number; y: number; z: number; arm: number; nx: number; nz: number }
   const rims = graph.junctions.map(() => [] as RimPoint[])
   for (const [id, road] of w.roads) {

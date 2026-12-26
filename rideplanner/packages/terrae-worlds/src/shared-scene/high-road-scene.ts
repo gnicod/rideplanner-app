@@ -1,3 +1,4 @@
+import { makePigmentToon } from './pigment-shade'
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { highRoads, type HighRoad } from '../shared/open-world/worlds/high-roads'
@@ -5,7 +6,6 @@ import type { CompiledWorld } from '../shared/open-world/world-map'
 import type { LivingSite } from '../shared/open-world/living-worlds'
 import { both, Stage, type Vec } from './living-stage'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
-import { makeToon } from '@terrae/engine/scene-kit'
 
 const lime = '#f3dfb2',
   iron = '#243643',
@@ -316,7 +316,7 @@ export function highRoadScene(root: THREE.Group, w: CompiledWorld, H: Ground, pl
     spec = highRoads[w.def.id]
   const anchor = plan.find((p) => p.road === 'highroad')
   if (!t || !spec || !anchor) return
-  const material = withCloudShadow(makeToon()({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }))
+  const material = withCloudShadow(makePigmentToon()({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }))
   const parts: { mesh: THREE.Mesh; x: number; z: number; range: number; reserve: number }[] = []
   function part(s: number, range: number, reserve: number, name: string, build: (g: Stage) => void) {
     const g = new Stage(anchor!, w, H)

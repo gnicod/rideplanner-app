@@ -27,7 +27,7 @@ export function hillsideClusters(w: CompiledWorld, tileSize: number) {
   const key = (x: number, z: number) => Math.floor(x / tileSize) + ',' + Math.floor(z / tileSize)
   const volcanic = pattern === 'basalt' || pattern === 'lava'
   const desert = pattern === 'sandstone'
-  const rocky = volcanic || desert || pattern === 'steppe' || pattern === 'karst'
+  const rocky = volcanic || desert || pattern === 'steppe' || pattern === 'icefield' || pattern === 'karst'
   for (const road of w.roads.values()) {
     const { def, track: t } = road
     const skip = id === 'norway' && def.id === 'balcony' ? districtStation(road) : -500
