@@ -1,4 +1,4 @@
-import type { GroupLabel, Race } from './race'
+import { timeGapToFront, type GroupLabel, type Race } from './race'
 import { JERSEYS, type Jersey } from './jerseys'
 
 export interface BroadcastGroup {
@@ -90,7 +90,7 @@ export function raceBroadcast(race: Race, includeNames = true): RaceBroadcast | 
   if (data.tt || !user || !views.length) return null
   const lead = views[0]
   const userGroup = views.find((v) => v.riders.includes(user.id))
-  const userGapS = userGroup?.gapS ?? Math.max(0, (lead.headD - user.d) / Math.max(3, user.v))
+  const userGapS = userGroup?.gapS ?? timeGapToFront(race, user.d, user.v, lead.headD)
   const labels = groupLabels(views.map((v) => ({ size: v.riders.length })))
   const favoriteIds = data.field.teams.map((team) => team.leaderId).filter((id) => id >= 0 && !!data.riders[id])
   const favoriteCounts = views.map((v) => favoriteIds.filter((id) => v.riders.includes(id)).length)
