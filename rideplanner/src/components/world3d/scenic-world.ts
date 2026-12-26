@@ -21,7 +21,8 @@ import {
   DETAIL_LEVELS, type DetailLevel, routeSurface, type RouteSurface, type SkyKind, type WeatherMood,
 } from '@terrae/engine/environment'
 import {
-  signPoints, DEFAULT_POWER_W, DEFAULT_SPEED_RIDER, nextSpeed, steadySpeed, type SpeedRider,
+  signPoints, DEFAULT_POWER_W, DEFAULT_SPEED_RIDER, MAX_RIDE_SPEED_MS, stepSpeed,
+  buildCornerTable, cornerCapAt, type SpeedRider,
   PedalStroke,
 } from '../../../packages/terrae-cycling/riding'
 import { gradeAt, riderSurfaceY, tangentAt, trackAt, visualPitchAt } from '@terrae/engine/routes'
@@ -255,6 +256,7 @@ export function createScenicWorld(
     typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const curv = curvatureFromTrack(track, 0, track.total)
+  const corners = buildCornerTable(track.total, curv, MAX_RIDE_SPEED_MS)
 
   const placeRider = (dt: number) => {
     const p = trackAt(track, state.s)
@@ -455,9 +457,12 @@ export function createScenicWorld(
 
     if (simDt > 0) {
       const gr = gradeAt(track, state.s)
-      const riderNow: SpeedRider = { ...state.rider, crr: surface.crrAt(state.s) }
-      const targetV = steadySpeed(state.power, gr, riderNow)
-      state.v = nextSpeed(state.v, targetV, simDt)
+      const cornerCap = cornerCapAt(corners, state.s, false, 1, MAX_RIDE_SPEED_MS)
+      const vmax = state.rider.vmax !== undefined
+        ? Math.min(state.rider.vmax, cornerCap)
+        : cornerCap < MAX_RIDE_SPEED_MS - 0.05 ? cornerCap : undefined
+      const riderNow: SpeedRider = { ...state.rider, crr: surface.crrAt(state.s), vmax }
+      state.v = stepSpeed(state.v, state.power, gr, simDt, riderNow)
       state.s += state.v * simDt
       state.crank -= stroke.advance(simDt, state.v, gr, state.power)
       state.wheel -= (state.v * simDt) / 0.335

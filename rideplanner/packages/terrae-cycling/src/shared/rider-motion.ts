@@ -53,7 +53,11 @@ export class PedalStroke {
     const effort = active ? Math.min(1, Math.max(0, watts / Math.max(180, rate * 40))) : 0
     this.effort += (effort - this.effort) * (1 - Math.exp(-dt * 4))
     this.drive += ((active ? 1 : 0) - this.drive) * (1 - Math.exp(-dt * 7))
-    const lower = !active && grade < -.016 && !seatedOnly ? Math.min(1, Math.max(0, (speed - 6) / 7)) : 0
+    const coastTuck = !active && grade < -.016 && !seatedOnly ? Math.min(1, Math.max(0, (speed - 6) / 7)) : 0
+    const dropsTuck = active && !want && grade < -.025 && !seatedOnly
+      ? 0.55 * Math.min(1, Math.max(0, (-grade - .025) / .035)) * Math.min(1, Math.max(0, (speed - 11) / 6))
+      : 0
+    const lower = Math.max(coastTuck, dropsTuck)
     this.tuck += (lower - this.tuck) * (1 - Math.exp(-dt * 3))
     const attack = active && !seatedOnly && speed > 7 && grade < .065 && watts > (this.sprint > .5 ? 355 : 430)
     this.sprint = Math.max(0, Math.min(1, this.sprint + dt * (attack ? 1.36 : -1.6)))

@@ -1,5 +1,5 @@
 import { RIDER_LANE_M } from '@terrae/engine/environment'
-import { nextSpeed, steadySpeed, type SpeedRider } from '../../../packages/terrae-cycling/riding'
+import { stepSpeed, steadySpeed, type SpeedRider } from '../../../packages/terrae-cycling/riding'
 import { BIKE_LENGTH_M, draftFactor } from '../race/draft'
 import type { RacerPosition } from '../world3d/ghost-riders'
 
@@ -72,7 +72,8 @@ export class WorkoutPacer {
       const travel = s - this.previous
       // Limit rotation by travel as well as time on steep climbs and stops.
       this.rotation = (this.rotation + Math.min(dt, travel / 5) / TURN_S) % 4
-      this.speed = nextSpeed(this.speed, target, dt)
+      const shelter = draftFactor(WHEEL_GAP_M, OFFSET_M, this.riders.length)
+      this.speed = stepSpeed(this.speed, watts, grade, dt, { ...rider, cda: rider.cda * shelter })
       const error = this.gap - WHEEL_GAP_M
       const metres = Math.max(0, this.speed - error * 1.4) * dt
       this.gap = Math.max(0.35, Math.min(MAX_GAP_M, this.gap + metres - travel))
