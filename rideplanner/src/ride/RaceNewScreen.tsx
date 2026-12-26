@@ -8,8 +8,10 @@ import { apiClient } from '../services/api-client'
 import { scenicRoute } from './scenic-routes'
 import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
 import { WORLD_STAGE_RACES, worldStageRace } from './world-stage-races'
+import { calendarEventBySlug, calendarEventId, calendarEventMix, calendarEventStages } from './calendar-courses'
 import { savedRouteData } from '../lib/saved-route'
 import { createStageRace } from '../lib/race/stage'
+import { currentSeasonYear } from '../lib/race/season-roster'
 import { MAX_STAGES, profilePairs } from '../lib/race/stage-race'
 import { createRace } from '../lib/race/race-sync'
 import type { RaceStageRef } from '../lib/race/race-local'
@@ -80,9 +82,26 @@ function presetTitle(preset: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura
   return ''
 }
 
-export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: string; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string }) {
+export default function RaceNewScreen({
+  tourId,
+  preset,
+  scenic,
+  calendar,
+  calendarYear,
+}: {
+  tourId?: string
+  preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'
+  scenic?: string
+  calendar?: string
+  calendarYear?: number
+}) {
   const globalTour = worldStageRace(tourId)
-  const tour = [...TOURS, ...WORLD_TOURS, ...WORLD_STAGE_RACES].find(item => item.id === tourId)
+  const calEvent = calendarEventBySlug(calendar)
+  const calYear = calendarYear ?? currentSeasonYear()
+  const calTour = calEvent
+    ? { id: calendarEventId(calYear, calEvent.slug), name: `${calEvent.name} ${calYear}`, stages: calendarEventStages(calEvent) }
+    : undefined
+  const tour = [...TOURS, ...WORLD_TOURS, ...WORLD_STAGE_RACES].find(item => item.id === tourId) ?? calTour
   registerRaceStrings()
   const { t } = useTranslation()
   const { getToken, isAuthenticated } = useAuth()
@@ -94,14 +113,14 @@ export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: str
 
   const [routes, setRoutes] = useState<RouteSummary[] | null>(null)
   const [name, setName] = useState(() => tour?.name ?? (single ? single.title : presetTitle(preset)))
-  const [kind, setKind] = useState<'one-day' | 'stage'>(() => (single ? 'one-day' : 'stage'))
+  const [kind, setKind] = useState<'one-day' | 'stage'>(() => (calEvent ? calEvent.kind : single ? 'one-day' : 'stage'))
   const [picks, setPicks] = useState<RouteSummary[]>(() => tour?.stages.map(previewStage) ?? initialDefaults)
   // Each stage is a road stage or a time trial (stage 1 as a time trial: a prologue)
   const [formats, setFormats] = useState<Array<'road' | 'itt'>>(() => tour?.stages.map(s => s.format) ?? initialFormats)
   const flip = (i: number) => setFormats((f) => f.map((x, k) => (k === i ? (x === 'itt' ? 'road' : 'itt') : x)))
   const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(20)
   const [difficulty, setDifficulty] = useState<RaceDifficulty>(DEFAULT_DIFFICULTY)
-  const [mix, setMix] = useState<PersonalityMix>('balanced')
+  const [mix, setMix] = useState<PersonalityMix>(() => (calEvent ? calendarEventMix(calEvent.terrain) : 'balanced'))
   const [teammates, setTeammates] = useState<(typeof TEAMMATES)[number]>(0)
   const [ftpOverride, setFtpOverride] = useState('')
   const [busy, setBusy] = useState(false)
@@ -165,10 +184,21 @@ export default function RaceNewScreen({ tourId, preset, scenic }: { tourId?: str
         stages.push({ routeId: r.id, name: r.name, distanceM: profile.at(-1)?.[0] ?? r.totalDistance, gainM: r.elevationGain != null ? Math.round(r.elevationGain) : undefined, profile, ...(format ? { format } : {}) })
       }
       const seed = Date.now() & 0x7fffffff
-      const config = { size, difficulty, mix, teammates, seed }
+      const raceDateMs = Date.now()
+      const seasonYear = calEvent ? calYear : currentSeasonYear()
+      const config = {
+        size,
+        difficulty,
+        mix,
+        teammates,
+        seed,
+        seasonYear,
+        raceDateMs,
+        ...(calEvent ? { calendarEventId: calendarEventId(calYear, calEvent.slug) } : {}),
+      }
       const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
       const seedFtpW = adaptive ? seedPower.ftpW : ftpN
-      const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
+      const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
       const raceName = name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
       const { race } = await createRace({ clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)

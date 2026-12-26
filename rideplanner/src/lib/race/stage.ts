@@ -8,6 +8,7 @@
 
 import { results, type Race, type RaceConfig, type RaceResults, type StageStanding } from './race'
 import { buildField, type Field, type FieldConfig } from './riders'
+import { buildSeasonField } from './season-roster'
 import { gauss, makeRng } from './rng'
 
 export const YOUNG_MAX_AGE = 25
@@ -37,7 +38,7 @@ export interface StageRaceState {
 }
 
 export function createStageRace(config: FieldConfig, stages: number, seed: number): StageRaceState {
-  const field = buildField(config, seed)
+  const field = config.seasonYear ? buildSeasonField(config, seed, config.seasonYear) : buildField(config, seed)
   const zero = () => Object.fromEntries(field.riders.map((r) => [r.id, 0])) as Record<number, number>
   return {
     version: 1, seed, config, field, stages: Math.max(1, Math.min(21, Math.round(stages))), done: 0,
