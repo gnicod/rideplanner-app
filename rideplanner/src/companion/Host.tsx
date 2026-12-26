@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { QrCode } from '../components/roadbook/QrCode'
 import { CONTROLLER_ACTIONS, type ControllerAction } from '../lib/indoor/controller-map'
 import { allowed, workoutFrame, type Frame, type Link } from './protocol'
+import type { RaceErgSnapshot } from '../lib/race/race-erg'
 import { course } from './course'
 import { positionAt } from '../lib/indoor/recorder'
 import { climbsFor } from '../lib/climbs'
@@ -19,6 +20,13 @@ interface Props {
   scene: SceneControls
   notices: LiveNotices
   race: Frame['race']
+  raceErg?: {
+    snapshot: RaceErgSnapshot | null
+    step(delta: number): void
+    nudge(deltaW: number): void
+    selectPreset(index: number): void
+    toggle(): void
+  }
   ride: IndoorRide
   name: string
   paused: boolean
@@ -51,7 +59,7 @@ function frame(p: Props): Frame {
     Math.round(points[Math.round(i * (points.length - 1) / Math.max(1, count - 1))].elevation))
   return {
     notice: p.notices.current(), scene: p.scene.state,
-    race: p.race, localM: p.localM, rider: [position.lon, position.lat],
+    race: p.race, raceErg: p.raceErg?.snapshot ?? null, localM: p.localM, rider: [position.lon, position.lat],
     climb: climb && { start: climb.startDist, top: climb.endDist, grade: climb.avgGrad },
     stamp: Date.now(), name: name.slice(0, 120), paused, blocked, hidden, training: ride.mode === 'trainer',
     erg: session.ergWatts() !== null, power, speedKmh: p.speedKmh, rpm: snap.cadenceRpm, bpm: snap.hr.bpm,
@@ -130,7 +138,21 @@ export default function Host(props: Props) {
     client.on('press', (action: ControllerAction, stamp: number) => {
       if (!fresh(stamp) || !CONTROLLER_ACTIONS.includes(action)) return
       const p = current.current
-      if (allowed(frame(p), action)) p.ride.session.controllerAction(action, 'buttons')
+      const f = frame(p)
+      if (!allowed(f, action)) return
+      if (p.raceErg?.snapshot?.active && (action === 'harder' || action === 'softer')) {
+        p.raceErg.step(action === 'harder' ? 1 : -1)
+      } else {
+        p.ride.session.controllerAction(action, 'buttons')
+      }
+    })
+    client.on('raceErg', (cmd: unknown, stamp: number) => {
+      const p = current.current
+      if (!fresh(stamp) || p.blocked || !p.raceErg?.snapshot?.available) return
+      if (cmd === 'toggle') p.raceErg.toggle()
+      else if (cmd === 'up5') p.raceErg.nudge(5)
+      else if (cmd === 'down5') p.raceErg.nudge(-5)
+      else if (typeof cmd === 'number' && Number.isInteger(cmd) && cmd >= 0 && cmd <= 4) p.raceErg.selectPreset(cmd)
     })
     const timer = setInterval(send, 400)
     return () => {

@@ -18,7 +18,7 @@ import { useScreenWakeLock } from '../hooks/use-screen-wake-lock'
 import type { ControllerAction } from '../lib/indoor/controller-map'
 import { registerIndoorStrings } from '../components/indoor/strings'
 import { clearSession, connect } from './link'
-import { allowed, clock, type Frame, type Link } from './protocol'
+import { allowed, clock, type Frame, type Link, type RaceErgCommand } from './protocol'
 import { Editor, Remote } from './Remote'
 import { Workout } from './Workout'
 
@@ -106,6 +106,11 @@ export function Companion() {
     if (!frame || !allowed(frame, action) || !socket.current?.connected || Date.now() - received.current > 2000) return
     socket.current.emit('press', action, frame.stamp)
     setFeedback(action === 'lap' ? 'Lap requested' : action.startsWith('turn') ? 'Turn requested' : '')
+  }
+
+  function sendRaceErg(cmd: RaceErgCommand) {
+    if (!frame || frame.blocked || !frame.raceErg?.available || !socket.current?.connected || Date.now() - received.current > 2000) return
+    socket.current.emit('raceErg', cmd, frame.stamp)
   }
 
   const login = () => loginWithRedirect({ appState: { returnTo: '/companion/' } })
@@ -198,8 +203,8 @@ export function Companion() {
     {validCadence(cadence) && <CadenceGuide key={f.workout?.index} range={cadence} showReading={false}
       rpm={f.paused || f.blocked || f.workout?.paused || f.workout?.held ? undefined : f.rpm} />}
     {active === 'Scene' && f.scene ? <Scene scene={f.scene} blocked={f.blocked} change={changeScene} /> :
-      active === 'Map' ? <LiveMap route={route} frame={f} press={press} /> : active === 'Race' && f.race ? <Race race={f.race} /> : active === 'Remote' ? <Remote frame={f} press={press} /> : <Workout frame={f} pause={() => press('pause')} />}
-    <div role="status" className="text-center text-sm text-text-muted">{f.blocked ? 'Continue on PC' : f.paused ? 'Ride paused' : f.erg ? 'ERG active · Shifting disabled' : feedback || 'Connected to RidePlanner'}</div>
+      active === 'Map' ? <LiveMap route={route} frame={f} press={press} /> : active === 'Race' && f.race ? <Race race={f.race} /> : active === 'Remote' ? <Remote frame={f} press={press} onRaceErg={sendRaceErg} /> : <Workout frame={f} pause={() => press('pause')} />}
+    <div role="status" className="text-center text-sm text-text-muted">{f.blocked ? 'Continue on PC' : f.paused ? 'Ride paused' : f.raceErg?.active ? 'Race ERG · Step effort with − / +' : f.erg ? 'ERG active · Shifting disabled' : feedback || 'Connected to RidePlanner'}</div>
   </>
 }
 

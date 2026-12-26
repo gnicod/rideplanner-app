@@ -130,6 +130,7 @@ export function RaceSetup({ race }: { race: RaceMode }) {
         {race.stage.config.adaptive && (
           <p className="text-[14px] text-text-muted" data-testid="race-stage-adaptive">{t('raceMode.stageAdaptive')}</p>
         )}
+        <Choice label={t('raceMode.controlMode')} value={s.controlMode} options={['sim', 'erg'] as const} text={(v) => t(v === 'erg' ? 'raceMode.modeErg' : 'raceMode.modeSim')} onPick={(controlMode) => race.setSetup({ controlMode })} testId="race-control-mode" />
         <p className="text-[14px] text-text-muted">{t('raceMode.stageCarry')}</p>
       </div>
     )
@@ -159,7 +160,8 @@ export function RaceSetup({ race }: { race: RaceMode }) {
                 ? t('raceMode.builtAdaptive', { kg: u.kg })
                 : t('raceMode.builtAround', { ftp: race.resolvedFtpW, kg: u.kg })}
           </p>
-          <p className="text-[14px] text-text-muted">{t('raceMode.simNote')}</p>
+          <Choice label={t('raceMode.controlMode')} value={s.controlMode} options={['sim', 'erg'] as const} text={(v) => t(v === 'erg' ? 'raceMode.modeErg' : 'raceMode.modeSim')} onPick={(controlMode) => race.setSetup({ controlMode })} testId="race-control-mode" />
+          <p className="text-[14px] text-text-muted">{t(s.controlMode === 'erg' ? 'raceMode.ergNote' : 'raceMode.simNote')}</p>
         </>
       )}
     </div>

@@ -1,11 +1,14 @@
 import type { SceneState } from './scene'
 import type { LiveNotice } from '../lib/indoor/live-notices'
 import type { RaceHud } from '../lib/race/race-view'
+import type { RaceErgSnapshot } from '../lib/race/race-erg'
 import { stepTarget } from '../lib/indoor/erg-workout'
 import type { ErgWorkoutView } from '../components/indoor/use-erg-workout'
 import type { JunctionAhead } from '../lib/free-ride/turns'
 import type { ControllerAction } from '../lib/indoor/controller-map'
 import { GEAR_COUNT } from '../lib/indoor/gears'
+
+export type RaceErgCommand = 'toggle' | 'up5' | 'down5' | number
 
 export interface Link {
   rides?: { id: string; name: string }[]
@@ -18,6 +21,7 @@ export interface Frame {
   scene?: SceneState
   notice?: LiveNotice
   race: RaceHud | null
+  raceErg?: RaceErgSnapshot | null
   stamp: number
   name: string
   paused: boolean
@@ -62,8 +66,8 @@ export function workoutFrame(active: ErgWorkoutView | null) {
 
 export function allowed(f: Frame, action: ControllerAction) {
   if (f.blocked || action === 'none') return false
-  if (action === 'harder') return !f.erg && f.gear < GEAR_COUNT
-  if (action === 'softer') return !f.erg && f.gear > 1
+  if (action === 'harder') return f.raceErg?.active ? f.raceErg.index < f.raceErg.total - 1 : !f.erg && f.gear < GEAR_COUNT
+  if (action === 'softer') return f.raceErg?.active ? f.raceErg.index > 0 : !f.erg && f.gear > 1
   if (action === 'lap') return f.training && !f.paused
   if (action === 'turnLeft' || action === 'turnRight') {
     return f.turns && (!f.ahead || (action === 'turnLeft' ? f.ahead.left : f.ahead.right))

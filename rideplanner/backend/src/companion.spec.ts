@@ -38,3 +38,32 @@ describe('companion scene relay', () => {
     expect(host.emit).toHaveBeenNthCalledWith(2, 'scene', 'solar', 720, 12346)
   })
 })
+
+describe('companion raceErg relay', () => {
+  it('relays valid raceErg commands from phone to host', () => {
+    const { phone, host } = createPair()
+    phone.emit('raceErg', 'toggle', 100)
+    phone.emit('raceErg', 'up5', 101)
+    phone.emit('raceErg', 'down5', 102)
+    phone.emit('raceErg', 0, 103)
+    phone.emit('raceErg', 4, 104)
+    expect(host.emit).toHaveBeenCalledTimes(5)
+    expect(host.emit).toHaveBeenNthCalledWith(1, 'raceErg', 'toggle', 100)
+    expect(host.emit).toHaveBeenNthCalledWith(2, 'raceErg', 'up5', 101)
+    expect(host.emit).toHaveBeenNthCalledWith(3, 'raceErg', 'down5', 102)
+    expect(host.emit).toHaveBeenNthCalledWith(4, 'raceErg', 0, 103)
+    expect(host.emit).toHaveBeenNthCalledWith(5, 'raceErg', 4, 104)
+  })
+
+  it('drops invalid raceErg commands and non-integer stamps', () => {
+    const { phone, host } = createPair()
+    phone.emit('raceErg', 'invalid', 100)
+    phone.emit('raceErg', -1, 100)
+    phone.emit('raceErg', 5, 100)
+    phone.emit('raceErg', 1.5, 100)
+    phone.emit('raceErg', null, 100)
+    phone.emit('raceErg', 'toggle', '100')
+    phone.emit('raceErg', 'up5', 12.5)
+    expect(host.emit).not.toHaveBeenCalled()
+  })
+})

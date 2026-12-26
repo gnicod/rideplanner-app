@@ -63,6 +63,8 @@ export interface RaceSetupState {
   teammates: (typeof TEAMMATES)[number]
   /** A road race or an individual time trial */
   format: RaceFormat
+  /** Trainer control mode at race start: SIM road grades or tactical ERG effort modes */
+  controlMode: 'sim' | 'erg'
   /** Blank selects automatic racing. */
   ftpOverride: string
 }
@@ -169,7 +171,7 @@ export function useRace(
   const { t } = useTranslation()
   const enabled = !!stage || (flagOn('world3d') && flagOn('race'))
   // A stage of a stage race is always a race
-  const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', ftpOverride: '' })
+  const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
   const raceOwner = useRef(currentOwner())
   const stageRef = useRef(stage)

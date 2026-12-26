@@ -84,6 +84,8 @@ import { RACE_MAX_SPEED_MS, type Race } from '../../lib/race/race'
 import type { FieldConfig } from '../../lib/race/riders'
 import { RaceSetup } from '../race-mode/RaceSetup'
 import { RaceHud } from '../race-mode/RaceHud'
+import { RaceErgBar } from '../race-mode/RaceErgBar'
+import { useRaceErg } from '../race-mode/use-race-erg'
 import { RaceBroadcastOverlay } from '../race-mode/RaceBroadcast'
 import { RaceResults } from '../race-mode/RaceResults'
 import { racePanelPlace, roomyView, useViewSize } from '../race-mode/panel-place'
@@ -344,8 +346,12 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     if (dx !== undefined) worldRef.current?.look(dx, 0)
   }, [turn])
   const racing = useRef(!!raceStage)
+  const ergShiftRef = useRef<((delta: number) => boolean) | null>(null)
+  const ergTrimRef = useRef<((deltaW: number) => boolean) | null>(null)
   const ride = useIndoorRide(power, points, {
     routeName, initialWorkout, ready: status.kind === 'ready', isRace: () => racing.current, setPaused, restart, onControllerAction,
+    onErgShift: (d) => ergShiftRef.current?.(d) ?? false,
+    onErgTrim: (w) => ergTrimRef.current?.(w) ?? false,
     worldId: around ? undefined : openWorld?.id,
     journeyKey: around ? 'around-world-v1' : undefined,
     paused: paused || (!!around && status.kind!=='ready'),
@@ -1237,6 +1243,34 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   const [podiumHold, setPodiumHold] = useState(false)
   const [podiumView, setPodiumView] = useState(true)
   const raceDone = !!race.results
+  const raceErg = useRaceErg({
+    raceActive,
+    raceFinished: raceDone,
+    baseFtpW: race.resolvedFtpW ?? race.user.ftpW,
+    format: race.stage?.config.format ?? race.setup.format,
+    startInErg: race.setup.controlMode === 'erg',
+    mode: ride.mode,
+    trainerControlled: ride.snap.trainer.link.status === 'connected' && ride.snap.trainer.control === 'ok',
+    paused,
+    setupOpen: ride.setupOpen,
+    done: !!ride.done,
+    setErg: ride.setErg,
+    holdWattsKeepalive: (w) => ride.session.holdWatts(w),
+    setSimPower: setPower,
+  })
+  useEffect(() => {
+    if (raceErg.available && raceErg.active) {
+      ergShiftRef.current = (d) => { raceErg.step(d); return true }
+      ergTrimRef.current = (w) => { raceErg.nudge(w); return true }
+    } else {
+      ergShiftRef.current = null
+      ergTrimRef.current = null
+    }
+    return () => {
+      ergShiftRef.current = null
+      ergTrimRef.current = null
+    }
+  }, [raceErg.available, raceErg.active, raceErg.step, raceErg.nudge])
   if (raceDone && !podiumHold) {
     setPodiumHold(true)
     setPodiumView(true)
@@ -1471,7 +1505,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
             state: { weather: weatherPick, season: seasonPick, time: timePick, solar: solarMinutes, night: nightWorld, live: !scenicWorld, raceMode: raceActive && race.hud?.broadcast ? raceViewMode : null },
             weather: pickWeather, season: pickSeason, time: pickTime, solar: pickSolar, raceMode: pickRaceViewMode,
           }}
-          openEnded={openEnded} localM={hud?.distanceM ?? 0} race={race.results ? null : race.hud} ride={ride} name={routeName || raceStage?.raceName || 'RidePlanner Ride'}
+          openEnded={openEnded} localM={hud?.distanceM ?? 0} race={race.results ? null : race.hud} raceErg={raceErg} ride={ride} name={routeName || raceStage?.raceName || 'RidePlanner Ride'}
           paused={paused} blocked={!ready || ride.endAsk || ride.setupOpen || counting || !!hud?.finished}
           hidden={hudHidden} speedKmh={hud?.speedKmh} power={trainerRide ? trainerData?.power3s ?? null : power}
           distance={(around?.offset ?? 0) + (hud?.distanceM ?? 0)} grade={hud?.grade ?? 0}
@@ -1700,9 +1734,9 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           {trayOpen && (
             <RideTray id={trayId} layout={layout}>
               {riding && notes.length > 0 && <WorldNotes notes={notes} folded />}
-              {trainerRide && ride.moreOpen && trainerData && <MorePanel ride={ride} d={trainerData} />}
+              {trainerRide && ride.moreOpen && trainerData && <MorePanel ride={ride} d={trainerData} raceErg={raceErg} />}
                 <TraySection title={t('world3d.trayRide')}>
-                  <IndoorBarControls ride={ride} />
+                  <IndoorBarControls ride={ride} raceErg={raceErg} />
                   {!trainerRide && <label className="flex w-full items-center gap-3 text-[14px] font-semibold">
                     <span className="shrink-0">{ride.mode === 'sim' ? t('indoor.simulated') : t('world3d.power')}</span>
                     <input
@@ -1711,7 +1745,10 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
                       max={MAX_POWER_W}
                       step={5}
                       value={power}
-                      onChange={(e) => setPower(Number(e.target.value))}
+                      onChange={(e) => {
+                        if (raceErg.active) raceErg.setActive(false)
+                        setPower(Number(e.target.value))
+                      }}
                       className="flex-1 min-w-0 accent-accent h-11"
                       data-testid="world3d-power"
                     />
@@ -1740,6 +1777,11 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
                 )}
               </TraySection>
             </RideTray>
+          )}
+          {raceErg.available && (
+            <div className="mb-1.5 w-full">
+              <RaceErgBar erg={raceErg} layout={layout} />
+            </div>
           )}
           <RideStrip
             layout={layout}

@@ -98,7 +98,11 @@ function TTPanel({ hud, tt, roomy }: { hud: Hud; tt: NonNullable<Hud['tt']>; roo
       <div className="mt-1.5 flex items-center gap-2">
         <span className="sr-only">{t('raceMode.battery')}</span>
         <div className="flex-1"><Battery share={hud.battery} testId="race-battery" /></div>
-        {hud.blown && <b className="font-sans text-[13px] text-[#ff9b9b]">{t('raceMode.empty')}</b>}
+        {hud.blown ? (
+          <b className="font-sans text-[13px] text-[#ff9b9b]">{t('raceMode.empty')}</b>
+        ) : hud.batteryTimeS !== null && (
+          <span className="font-sans text-[12px] font-semibold text-[#f3c623] tabular-nums" data-testid="race-battery-drain">−{clockText(hud.batteryTimeS)}</span>
+        )}
       </div>
     </section>
   )
@@ -148,7 +152,11 @@ function RoadPanel({ hud, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; 
         <div className="flex items-center gap-2">
           <span className="sr-only">{t('raceMode.battery')}</span>
           <div className="flex-1"><Battery share={hud.battery} testId="race-battery" thin /></div>
-          {hud.blown && <b className="font-sans text-[13px] text-[#ff9b9b]">{t('raceMode.empty')}</b>}
+          {hud.blown ? (
+            <b className="font-sans text-[13px] text-[#ff9b9b]">{t('raceMode.empty')}</b>
+          ) : hud.batteryTimeS !== null && (
+            <span className="font-sans text-[12px] font-semibold text-[#f3c623] tabular-nums" data-testid="race-battery-drain">−{clockText(hud.batteryTimeS)}</span>
+          )}
         </div>
 
         {/* The moto's slate is the open panel's: the place and gap already say where the front is */}
