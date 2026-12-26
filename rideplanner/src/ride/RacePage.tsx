@@ -1,5 +1,5 @@
 import { TeamLabel } from '../components/race-mode/PlayerTeam'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, Bike } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
@@ -7,11 +7,13 @@ import { coreSummary, linesFromWire, type StandingKind } from '../lib/race/stage
 import { clockText } from '../lib/race/race-view'
 import type { Jersey } from '../lib/race/jerseys'
 import { raceDifficulty } from '../lib/race/difficulty'
+import { loadUcrStandings, readUcrWindow, type UcrSeasonSummary } from '../lib/race/ucr'
 import { DifficultyChip } from '../components/race-mode/DifficultyChip'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { StandingsTable } from '../components/race-mode/StandingsTable'
 import { StageList } from '../components/race-mode/StageList'
 import { ResultsTable } from '../components/race-mode/ResultsTable'
+import { RaceStartlist } from '../components/race-mode/RaceStartlist'
 import { registerRaceStrings } from '../components/race-mode/strings'
 import { hrefFor } from './use-hash-route'
 import { useStoredRace } from './ride-races'
@@ -19,7 +21,7 @@ import { StageProgress } from './RacesSection'
 import { getScenicRide, scenicIdFromRouteId } from './scenic-rides'
 import { BACK, BUTTON_PRIMARY, BUTTON_SECONDARY, CARD, FOOTER, LABEL, PAGE, TAB_TITLE } from './ride-ui'
 
-type Tab = 'stages' | 'standings' | 'results'
+type Tab = 'stages' | 'standings' | 'results' | 'peloton'
 const STANDINGS: StandingKind[] = ['gc', 'points', 'kom', 'young']
 const STANDING_KEY: Record<StandingKind, string> = { gc: 'raceMode.gc', points: 'raceMode.pointsTab', kom: 'raceMode.komTab', young: 'raceMode.youngTab' }
 const STANDING_JERSEY: Record<StandingKind, Jersey> = { gc: 'yellow', points: 'green', kom: 'polka', young: 'white' }
@@ -53,6 +55,19 @@ export default function RacePage({ clientId }: { clientId: string }) {
   const [tab, setTab] = useState<Tab>('stages')
   const [standing, setStanding] = useState<StandingKind>('gc')
   const [resultStage, setResultStage] = useState<number | null>(null)
+  const [ucr, setUcr] = useState<UcrSeasonSummary | null>(null)
+  const loadedRace = loaded.kind === 'ready' ? loaded.value : null
+
+  useEffect(() => {
+    if (!loadedRace) return
+    let live = true
+    void loadUcrStandings({ window: readUcrWindow(), userName: t('raceMode.you') }).then((s) => {
+      if (live) setUcr(s)
+    }).catch(() => {})
+    return () => { live = false }
+  }, [loadedRace, t])
+
+  const riderHref = (id: string) => hrefFor({ name: 'ucrRider', id })
 
   if (loaded.kind === 'loading') return <div className="fixed inset-0 bg-bg-main" aria-busy="true" />
   if (loaded.kind === 'missing') {
@@ -80,8 +95,8 @@ export default function RacePage({ clientId }: { clientId: string }) {
       scenicWorldId: scenicId ? getScenicRide(scenicId)?.worldId : undefined,
     }
   })
-  const tabs: Tab[] = oneDay ? ['stages', 'results'] : ['stages', 'standings', 'results']
-  const tabKey: Record<Tab, string> = { stages: oneDay ? 'raceMode.routeTab' : 'raceMode.stagesTab', standings: 'raceMode.standingsTab', results: oneDay ? 'raceMode.resultTab' : 'raceMode.resultsTab' }
+  const tabs: Tab[] = oneDay ? ['stages', 'results', 'peloton'] : ['stages', 'standings', 'results', 'peloton']
+  const tabKey: Record<Tab, string> = { stages: oneDay ? 'raceMode.routeTab' : 'raceMode.stagesTab', standings: 'raceMode.standingsTab', results: oneDay ? 'raceMode.resultTab' : 'raceMode.resultsTab', peloton: 'raceMode.pelotonTab' }
   const field = race.state.field.riders.length
   const progress = t('raceMode.stagesDone', { done: sum.stagesDone, total: sum.stagesTotal })
 
@@ -115,7 +130,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
         </div>
       </header>
 
-      <div role="tablist" aria-label={race.name} className={`mt-5 grid ${tabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 rounded-xl bg-bg-sunken p-1`}>
+      <div role="tablist" aria-label={race.name} className={`mt-5 grid ${tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-xl bg-bg-sunken p-1`}>
         {tabs.map((k) => (
           <button key={k} type="button" role="tab" id={`race-tab-btn-${k}`} aria-label={k === 'results' && !oneDay ? t('raceMode.stageResultsTab') : undefined} aria-selected={tab === k} aria-controls="race-tabpanel" onClick={() => setTab(k)} className={TAB}>
             {t(tabKey[k])}
@@ -124,7 +139,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
       </div>
 
       <div role="tabpanel" id="race-tabpanel" aria-labelledby={`race-tab-btn-${tab}`} className="mt-4" data-testid={`race-tab-${tab === 'standings' ? standing : tab}`}>
-        {tab === 'stages' && <StageList stages={cards} state={race.state} results={wires} />}
+        {tab === 'stages' && <StageList stages={cards} state={race.state} results={wires} riderHref={riderHref} />}
         {tab === 'standings' && (
           <>
             <div role="tablist" aria-label={t('raceMode.standingsTab')} className="mb-3 grid grid-cols-4 gap-1.5">
@@ -135,7 +150,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
                 </button>
               ))}
             </div>
-            {race.state.done > 0 ? <StandingsTable state={race.state} kind={standing} /> : <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-[15px] text-text-muted">{t('raceMode.notRidden')}</p>}
+            {race.state.done > 0 ? <StandingsTable state={race.state} kind={standing} riderHref={riderHref} /> : <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-[15px] text-text-muted">{t('raceMode.notRidden')}</p>}
           </>
         )}
         {tab === 'results' && (wires.length === 0 ? <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-[15px] text-text-muted">{t('raceMode.notRidden')}</p> : (
@@ -147,9 +162,10 @@ export default function RacePage({ clientId }: { clientId: string }) {
                 ))}
               </div>
             )}
-            <ResultsTable lines={linesFromWire(race.state, wires[shownStage - 1])} />
+            <ResultsTable lines={linesFromWire(race.state, wires[shownStage - 1])} riderHref={riderHref} />
           </>
         ))}
+        {tab === 'peloton' && <RaceStartlist state={race.state} ucr={ucr} riderHref={riderHref} />}
       </div>
 
       {sum.next && (

@@ -9,6 +9,7 @@ import { adaptiveStartOrder, isHillyProfile, reverseGcOrder, strengthOrder, type
 import { results, type Race, type RaceConfig } from './race'
 import { clockText, resultLines, type ResultLine } from './race-view'
 import type { PersonalityMix, UserSetup } from './riders'
+import { USER_ROSTER_ID } from './season-roster'
 import { applyStage, createStageRace, nextStageConfig, nextStageSeed, standings, type StageRaceState, type Standings } from './stage'
 
 export const MIN_STAGES = 1
@@ -201,6 +202,8 @@ export interface StandingRow {
   isUser: boolean
   /** The jersey this classification gives, on its leader's row */
   jersey: Jersey | null
+  rosterId?: string
+  nationality?: string
 }
 
 const JERSEY_OF: Record<StandingKind, Jersey> = { gc: 'yellow', points: 'green', kom: 'polka', young: 'white' }
@@ -216,7 +219,18 @@ export function standingRows(state: StageRaceState, kind: StandingKind): Standin
     // Level on time (a gap under half a second): same time, as a GC sheet writes it
     const value = timed ? (i === 0 ? clockText(s.value) : s.gap < 0.5 ? 's.t.' : `+${clockText(s.gap)}`) : String(s.value)
     const leads = i === 0 && (timed || s.value > 0)
-    return { position: i + 1, id: s.id, name: p.name, colour, value, isUser: p.isUser, jersey: leads ? JERSEY_OF[kind] : null }
+    const rosterId = p.isUser ? USER_ROSTER_ID : p.rosterId
+    return {
+      position: i + 1,
+      id: s.id,
+      name: p.name,
+      colour,
+      value,
+      isUser: p.isUser,
+      jersey: leads ? JERSEY_OF[kind] : null,
+      ...(rosterId ? { rosterId } : {}),
+      ...(p.nationality ? { nationality: p.nationality } : {}),
+    }
   })
 }
 
@@ -308,6 +322,7 @@ export function linesFromWire(state: StageRaceState, wire: StageWire): ResultLin
     const p = state.field.riders[row.id]
     const colour = state.field.teams.find((t) => t.id === p?.team)?.kit.primary ?? '#888888'
     const gapS = winner && row.finished ? row.time - winner.time : 0
+    const rosterId = p?.isUser ? USER_ROSTER_ID : p?.rosterId
     return {
       position: row.position,
       id: row.id,
@@ -319,6 +334,8 @@ export function linesFromWire(state: StageRaceState, wire: StageWire): ResultLin
       kom: wire.kom[row.id] ?? 0,
       isUser: !!p?.isUser,
       finished: row.finished,
+      ...(rosterId ? { rosterId } : {}),
+      ...(p?.nationality ? { nationality: p.nationality } : {}),
     }
   })
 }

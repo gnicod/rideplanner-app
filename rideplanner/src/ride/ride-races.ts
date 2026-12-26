@@ -112,7 +112,15 @@ export async function saveOneDayRace(
     clientId,
     name: route.name,
     kind: 'one-day',
-    config: { size: finalConfig.size, difficulty: raceDifficulty({ state: { config: finalConfig } }), mix: finalConfig.mix ?? 'balanced', teammates: finalConfig.teammates ?? 0, seed },
+    config: {
+      size: finalConfig.size,
+      difficulty: raceDifficulty({ state: { config: finalConfig } }),
+      mix: finalConfig.mix ?? 'balanced',
+      teammates: finalConfig.teammates ?? 0,
+      seed,
+      ...(finalConfig.seasonYear ? { seasonYear: finalConfig.seasonYear } : {}),
+      ...(finalConfig.raceDateMs ? { raceDateMs: finalConfig.raceDateMs } : {}),
+    },
     stages: [{ routeId: route.id, name: route.name, distanceM: profile.at(-1)?.[0] ?? 0, profile, ...((finalConfig as { format?: string }).format === 'itt' ? { format: 'itt' as const } : {}) }],
     state,
   }, getToken)

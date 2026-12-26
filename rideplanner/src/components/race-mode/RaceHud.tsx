@@ -201,7 +201,14 @@ function RoadPanel({ hud, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; 
                   {hud.near.map((n) => (
                     <li key={n.id} className="flex items-center gap-2 text-[13px]">
                       <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/50" style={{ background: n.colour }} aria-hidden="true" />
-                      <span className="flex-1 truncate">{n.name}</span>
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <span className="truncate">{n.name}</span>
+                        {n.ucrRank !== undefined && (
+                          <span className="shrink-0 rounded bg-white/15 px-1 text-[10px] font-semibold leading-tight text-white/90 tabular-nums" aria-label={`UCR #${n.ucrRank}`}>
+                            #{n.ucrRank}
+                          </span>
+                        )}
+                      </span>
                       <Battery share={n.battery} small />
                     </li>
                   ))}

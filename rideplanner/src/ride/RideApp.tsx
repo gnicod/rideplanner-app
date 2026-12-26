@@ -28,6 +28,7 @@ const ScenicRideScreen = lazy(() => import('./ScenicRideScreen'))
 const RaceNewScreen = lazy(() => import('./RaceNewScreen'))
 const RacePage = lazy(() => import('./RacePage'))
 const RaceStageScreen = lazy(() => import('./RaceStageScreen'))
+const RiderFichePage = lazy(() => import('./RiderFichePage'))
 // Explore real roads in World v2; brings three.js when the ride starts
 const FreeRideScreen = lazy(() => import('./FreeRideScreen'))
 const StravaLanding = lazy(() => import('../components/indoor/StravaLanding'))
@@ -40,6 +41,7 @@ const PRESENCE_SCREENS: Record<RideRoute['name'], string> = {
   raceNew: 'new-race',
   race: 'race-page',
   stage: 'stage',
+  ucrRider: 'ucr-rider',
   garage: 'garage',
   whatsNew: 'whats-new',
   free: 'free-ride',
@@ -109,9 +111,10 @@ export function RideApp() {
           {route.name === 'strava' && <StravaLanding key={route.id} rideId={route.id} />}
           {route.name === 'route' && <RideRouteScreen key={hrefFor(route)} start={route.start} routeId={route.id} fromRace={route.fromRace} />}
           {route.name === 'scenic' && <ScenicRideScreen key={route.id} scenicId={route.id} />}
-          {route.name === 'raceNew' && <RaceNewScreen tourId={route.tour} key={route.tour ?? `${route.preset ?? ''}-${route.scenic ?? ''}`} preset={route.preset} scenic={route.scenic} />}
+          {route.name === 'raceNew' && <RaceNewScreen tourId={route.tour} key={route.tour ?? route.calendar ?? `${route.preset ?? ''}-${route.scenic ?? ''}`} preset={route.preset} scenic={route.scenic} calendar={route.calendar} calendarYear={route.calendarYear} />}
           {route.name === 'race' && <RacePage key={route.id} clientId={route.id} />}
           {route.name === 'stage' && <RaceStageScreen key={`${route.id}-${route.n}`} clientId={route.id} n={route.n} />}
+          {route.name === 'ucrRider' && <RiderFichePage key={route.id} rosterId={route.id} />}
           {route.name === 'around' && <AroundScreen start={route.start} />}
           {route.name === 'free' && <FreeRideScreen />}
         </Suspense>

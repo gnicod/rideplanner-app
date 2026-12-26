@@ -18,7 +18,17 @@ export function KitDot({ colour }: { colour: string }) {
  * Ride app, A3): every rider in order, the leader's jersey, the user's row highlighted. Above
  * the table, your place and gap to the jersey, so a rider 17th of 40 doesn't scroll to find it
  */
-export function StandingsTable({ state, kind }: { state: StageRaceState; kind: StandingKind }) {
+export function StandingsTable({
+  state,
+  kind,
+  onSelectRider,
+  riderHref,
+}: {
+  state: StageRaceState
+  kind: StandingKind
+  onSelectRider?: (rosterId: string) => void
+  riderHref?: (rosterId: string) => string
+}) {
   const { t } = useTranslation()
   const rows = standingRows(state, kind)
   const timed = kind === 'gc' || kind === 'young'
@@ -53,7 +63,17 @@ export function StandingsTable({ state, kind }: { state: StageRaceState; kind: S
               <td className="px-2 py-2.5">
                 <span className="flex min-w-0 items-center gap-2">
                   {r.jersey ? <JerseyBadge jersey={r.jersey} /> : <span className="grid w-[18px] shrink-0 place-items-center"><KitDot colour={r.colour} /></span>}
-                  <span className="min-w-0 truncate">{r.isUser ? t('raceMode.you') : r.name}</span>
+                  {r.rosterId && riderHref ? (
+                    <a href={riderHref(r.rosterId)} className="min-w-0 truncate rounded hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+                      {r.isUser ? t('raceMode.you') : r.name}
+                    </a>
+                  ) : r.rosterId && onSelectRider ? (
+                    <button type="button" onClick={() => onSelectRider(r.rosterId!)} className="min-w-0 truncate rounded text-left hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+                      {r.isUser ? t('raceMode.you') : r.name}
+                    </button>
+                  ) : (
+                    <span className="min-w-0 truncate">{r.isUser ? t('raceMode.you') : r.name}</span>
+                  )}
                 </span>
               </td>
               <td className={`px-2 py-2.5 text-right ${r.position === 1 ? 'font-semibold' : ''}`}>{r.value}</td>

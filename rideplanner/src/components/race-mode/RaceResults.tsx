@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { RaceDifficulty } from '../../lib/race/difficulty'
 import type { ResultLine } from '../../lib/race/race-view'
+import { localRaces } from '../../lib/race/race-local'
+import { buildRiderFiche, readUcrWindow, type RiderFiche } from '../../lib/race/ucr'
 import type { FtpOutcome } from './use-race'
 import { BroadcastCard } from './RaceBroadcast'
 import { RaceGoals } from './RaceGoals'
 import { ResultsTable } from './ResultsTable'
+import { RiderFicheView } from './RiderFicheView'
 
 /** The results sheet (race mode): finish order, gaps (same time for a group), points and KOM points */
 export function RaceResults({
@@ -31,6 +34,22 @@ export function RaceResults({
   const { t } = useTranslation()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const [recap, setRecap] = useState(broadcast && lines[0]?.finished ? 2 : 0)
+  const [selectedRider, setSelectedRider] = useState<string | null>(null)
+  const [fiche, setFiche] = useState<RiderFiche | null>(null)
+  useEffect(() => {
+    if (!selectedRider) {
+      setFiche(null)
+      return
+    }
+    let live = true
+    void localRaces().then((races) => {
+      if (!live) return
+      setFiche(buildRiderFiche(selectedRider, races, { window: readUcrWindow(), userName: t('raceMode.you') }))
+    }).catch(() => {
+      if (live) setFiche(null)
+    })
+    return () => { live = false }
+  }, [selectedRider, t])
   useEffect(() => {
     if (!recap) { titleRef.current?.focus(); return }
     const timer = window.setTimeout(() => setRecap(recap - 1), 4500)
@@ -40,12 +59,13 @@ export function RaceResults({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      if (recap) setRecap(0)
+      if (selectedRider) setSelectedRider(null)
+      else if (recap) setRecap(0)
       else onClose()
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [onClose, recap])
+  }, [onClose, recap, selectedRider])
   if (recap) return (
     <div className="tv-air z-20">
       <BroadcastCard key={recap} card={recap === 2
@@ -102,11 +122,33 @@ export function RaceResults({
           </div>
         )}
         <div className="flex-1 min-h-32 overflow-y-auto px-2 pb-4">
-          <ResultsTable lines={lines} />
+          <ResultsTable lines={lines} onSelectRider={setSelectedRider} />
         </div>
         <footer className="sticky bottom-0 flex justify-end border-t border-border bg-bg-card px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]">
           <button type="button" onClick={onClose} className="min-h-12 px-5 rounded-xl bg-accent text-accent-foreground text-[16px] font-semibold hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{closeLabel ?? t('raceMode.close')}</button>
         </footer>
+        {selectedRider && (
+          <div className="absolute inset-0 z-10 flex flex-col bg-bg-main text-text-main sm:rounded-2xl" data-testid="race-results-fiche-overlay">
+            <header className="flex items-center justify-between gap-2 border-b border-border px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-2">
+              <button type="button" onClick={() => setSelectedRider(null)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[14px] font-semibold text-text-muted hover:bg-bg-sunken hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent">
+                <ArrowLeft size={18} aria-hidden="true" />
+                {t('raceMode.results')}
+              </button>
+              <button type="button" onClick={() => setSelectedRider(null)} aria-label={t('raceMode.close')} className="grid h-11 w-11 place-items-center rounded-lg hover:bg-bg-sunken focus-visible:outline-2 focus-visible:outline-accent">
+                <X size={20} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="flex-1 overflow-y-auto p-4">
+              {fiche ? (
+                <RiderFicheView fiche={fiche} onSelectRider={setSelectedRider} />
+              ) : (
+                <p className="rounded-xl border border-dashed border-border-strong p-4 text-[14px] text-text-muted">
+                  {t('raceMode.ucr.riderNotFound')}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   )
