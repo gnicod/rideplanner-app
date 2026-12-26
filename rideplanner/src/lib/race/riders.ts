@@ -46,7 +46,7 @@ export const TRAITS: Record<Personality, Traits> = {
 }
 
 /** Physique by personality: W/kg multiplier, weight range, CdA, W′, sprint (W/kg peak), refill, descending skill */
-interface Physique {
+export interface Physique {
   wkg: number
   kg: [number, number]
   cda: number
@@ -60,7 +60,7 @@ interface Physique {
   descent: number
 }
 
-const PHYSIQUE: Record<Personality, Physique> = {
+export const PHYSIQUE: Record<Personality, Physique> = {
   climber: { wkg: 1.09, kg: [55, 64], cda: 0.3, wPrime: 15_000, sprintWkg: 15, refill: 1.05, cpShare: 1.02, fatigue: 0.05, descent: 0.98 },
   sprinter: { wkg: 0.92, kg: [72, 82], cda: 0.33, wPrime: 25_000, sprintWkg: 20, refill: 1, cpShare: 1, fatigue: 0.06, descent: 0.96 },
   rouleur: { wkg: 0.97, kg: [72, 82], cda: 0.31, wPrime: 20_000, sprintWkg: 14.8, refill: 1.05, cpShare: 1.02, fatigue: 0.035, descent: 1.02 },
@@ -89,7 +89,7 @@ export const DIFFICULTY: Record<Exclude<Difficulty, 'custom'>, DifficultySpec> =
 
 export type PersonalityMix = 'balanced' | 'climbers' | 'sprinters' | 'chaos'
 
-const MIX: Record<PersonalityMix, Record<Personality, number>> = {
+export const MIX: Record<PersonalityMix, Record<Personality, number>> = {
   balanced: { climber: 2, sprinter: 1.5, rouleur: 2, puncheur: 1.5, baroudeur: 1.2, diesel: 1, domestique: 3, opportunist: 1.2 },
   climbers: { climber: 4, sprinter: 0.7, rouleur: 1.5, puncheur: 2, baroudeur: 1, diesel: 1, domestique: 3, opportunist: 1 },
   sprinters: { climber: 1, sprinter: 3.5, rouleur: 2.5, puncheur: 1, baroudeur: 1, diesel: 1, domestique: 3, opportunist: 1 },
@@ -130,6 +130,10 @@ export interface FieldConfig {
   /** Started without an FTP: opponents adapt to the user's pace and FTP is calculated at finish */
   adaptive?: boolean
   learned?: boolean
+  /** When set, draw the field from the deterministic UCR seasonal roster for this year */
+  seasonYear?: number
+  /** Timestamp (ms) used to evaluate deterministic seasonal form in buildSeasonField */
+  raceDateMs?: number
 }
 
 export type Role = 'leader' | 'domestique' | 'free'
@@ -160,6 +164,12 @@ export interface RiderProfile {
   isUser: boolean
   /** Marks the user and answers the user's attacks */
   rival: boolean
+  /** Persistent UCR seasonal roster identifier (e.g. 'ucr-01', 'user') */
+  rosterId?: string
+  /** ISO 2-letter nationality code (e.g. 'FR', 'IT', 'ES') */
+  nationality?: string
+  /** 3-letter UCI-style team code (e.g. 'JUR', 'DOL') */
+  teamCode?: string
 }
 
 export interface TeamKit {
@@ -186,7 +196,7 @@ export interface Field {
 
 const FIRST = ['Lucas', 'Hugo', 'Mathis', 'Enzo', 'Bastien', 'Rémi', 'Julien', 'Thibaut', 'Loïc', 'Maxime', 'Antoine', 'Quentin', 'Pablo', 'Iker', 'Mikel', 'Unai', 'Javier', 'Diego', 'Matteo', 'Lorenzo', 'Davide', 'Pietro', 'Jens', 'Wout', 'Arne', 'Stijn', 'Ruben', 'Jonas', 'Mads', 'Emil', 'Felix', 'Tobias', 'Oskar', 'Tom', 'Owen', 'Callum', 'Nairo', 'Andrés', 'Mateo', 'Joaquín', 'Kasper', 'Lars', 'Yannick', 'Florian', 'Kévin', 'Valentin', 'Gaëtan', 'Nils']
 const LAST = ['Marchand', 'Lefèvre', 'Garnier', 'Rousseau', 'Faure', 'Chevalier', 'Perrin', 'Boyer', 'Gauthier', 'Morel', 'Leclerc', 'Roche', 'Aubert', 'Vidal', 'Etxeberria', 'Arregi', 'Olano', 'Iriarte', 'Zubiri', 'Castaño', 'Ferraro', 'Colombo', 'Rinaldi', 'Galli', 'Bellini', 'Moretti', 'Van Daele', 'De Smet', 'Peeters', 'Claes', 'Willems', 'Maes', 'Jansen', 'Visser', 'Holm', 'Lund', 'Brandt', 'Keller', 'Hughes', 'Price', 'Quintero', 'Ospina', 'Cárdenas', 'Duarte', 'Lemaire', 'Barbier', 'Picard', 'Renaud', 'Arnaud', 'Collet', 'Mercier', 'Tissot']
-const NICK: Record<Personality, string[]> = {
+export const NICK: Record<Personality, string[]> = {
   climber: ['the Goat', 'Featherweight', 'Eagle', 'the Chamois'],
   sprinter: ['the Rocket', 'Bullet', 'the Locomotive', 'Turbo'],
   rouleur: ['the Engine', 'Big Diesel', 'the Tractor', 'Metronome'],
@@ -245,9 +255,9 @@ function balancedMean(of: (ph: Physique) => number): number {
 
 // No perks for the AI: personalities spread the refill and the CdA, but a balanced field
 // averages the user's own (refill 1, the user's CdA)
-const MEAN_REFILL = balancedMean((ph) => ph.refill)
-const MEAN_CDA = balancedMean((ph) => ph.cda)
-const MEAN_DESCENT = balancedMean((ph) => ph.descent)
+export const MEAN_REFILL = balancedMean((ph) => ph.refill)
+export const MEAN_CDA = balancedMean((ph) => ph.cda)
+export const MEAN_DESCENT = balancedMean((ph) => ph.descent)
 
 export function userProfile(u: UserSetup, id: number, team: number): RiderProfile {
   return {

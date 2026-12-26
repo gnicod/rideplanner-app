@@ -25,6 +25,7 @@ import { adaptiveStartOrder, HILLY_GAIN_SHARE, pacingOf, splitAt, startTimes, st
 import { estimateFtpFromPower, makeAdaptiveState, nextAdaptiveFtp, recordAdaptiveStep, type AdaptiveState } from './adaptive-ftp'
 import { trackEffort, type RaceEffort } from './objectives'
 import { buildField, TRAITS, type Field, type FieldConfig, type Personality, type RiderProfile } from './riders'
+import { buildSeasonField } from './season-roster'
 import type { ElevationSample } from '../climbs'
 import type { Jersey } from './jerseys'
 
@@ -188,6 +189,8 @@ export interface RaceConfig extends FieldConfig {
   standing?: StageStanding
   /** The weather (wind, wet road); with course.headingDeg the wind acts along and across the road */
   weather?: RaceWeather
+  /** Live UCR season ranks by rosterId, for in-race HUD badges only (not persisted) */
+  ucrRanks?: Record<string, number>
 }
 
 /** The standings a stage starts from (stage.ts nextStageConfig) */
@@ -443,7 +446,7 @@ export function createRace(config: RaceConfig, profile: ElevationSample[], seed:
   // Live calibration must never mutate the stage roster or a retry's seed.
   const field = config.field && config.adaptive
     ? { ...config.field, riders: config.field.riders.map(p => ({ ...p })) }
-    : config.field ?? buildField(config, seed)
+    : config.field ?? (config.seasonYear ? buildSeasonField(config, seed, config.seasonYear) : buildField(config, seed))
   const rng = makeRng(seed)
   const day = dayKindOf(course)
   const k = phaseK(course.length)

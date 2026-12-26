@@ -3,6 +3,10 @@ import { SEGMENT, SEGMENT_TRACK, PAGE_TITLE } from '../components/ui/styles'
 import { accountsEnabled } from '../lib/access'
 import { hrefFor } from './use-hash-route'
 
+const race = [
+  ['races', 'raceNav.myRaces'], ['raceCalendar', 'raceNav.calendar'],
+  ['ucr', 'ucrTab'], ['rivals', 'raceNav.rivals'],
+] as const
 const train = [
   ['coach', 'hub.calendar'], ['workouts', 'navWorkouts'],
   ['goals', 'goals'], ['readiness', 'readiness'],
@@ -17,18 +21,20 @@ const rider = [
   ['connections', 'connections'], ['scenery', 'scenery'], ['settings', 'settingsTitle'],
 ] as const
 
-type Page = (typeof train | typeof progress | typeof rider)[number][0]
+type Page = (typeof race | typeof train | typeof progress | typeof rider)[number][0]
 
 export function SectionNav({ page }: { page: Page }) {
   const { t } = useTranslation()
+  const racing = race.some(([id]) => id === page)
   const training = train.some(([id]) => id === page)
   const personal = rider.some(([id]) => id === page)
-  const title = t(training ? 'rideApp.navTrain' : personal ? 'rideApp.navRider' : 'rideApp.navProgress')
-  const links = training ? train : personal
+  const title = t(racing ? 'rideApp.navRace' : training ? 'rideApp.navTrain' : personal ? 'rideApp.navRider' : 'rideApp.navProgress')
+  const links = racing ? race : training ? train : personal
     ? rider.filter(([id]) => id !== 'connections' || accountsEnabled || page === id)
     : progress
+  const headingId = page === 'races' ? 'ride-races-title' : !racing && !training && !personal ? 'history-title' : undefined
   return <>
-    <h1 id={!training && !personal ? 'history-title' : undefined} className={PAGE_TITLE}>{title}</h1>
+    <h1 id={headingId} className={PAGE_TITLE}>{title}</h1>
     <nav aria-label={title} className={SEGMENT_TRACK + ' my-4 grid grid-cols-6 md:flex'}>
       {links.map(([id, label], index) => (
         <a key={id} href={hrefFor({ name: 'home', page: id })} aria-current={page === id ? 'page' : undefined}

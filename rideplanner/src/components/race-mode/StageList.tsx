@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import type { ScenicWorldId } from '../../ride/scenic-rides'
 import { ScenicThumb } from '../../ride/ScenicThumb'
 import type { StageRaceState } from '../../lib/race/stage'
+import { USER_ROSTER_ID } from '../../lib/race/season-roster'
 import type { StageWire } from '../../lib/race/stage-race'
 
 export interface StageCard {
@@ -48,10 +49,21 @@ function Profile({ profile, muted }: { profile: StageCard['profile']; muted: boo
  * The Stages tab of the race page (Ride app, A3): each stage's route with its distance, climbing
  * and profile; the next one outlined with a "Next" tag, and once ridden its winner and your place
  */
-export function StageList({ stages, state, results }: { stages: readonly StageCard[]; state: StageRaceState; results: readonly StageWire[] }) {
+export function StageList({
+  stages,
+  state,
+  results,
+  riderHref,
+}: {
+  stages: readonly StageCard[]
+  state: StageRaceState
+  results: readonly StageWire[]
+  riderHref?: (rosterId: string) => string
+}) {
   const { t } = useTranslation()
   const userId = state.field.riders.findIndex((r) => r.isUser)
   const name = (id: number) => (id === userId ? t('raceMode.you') : state.field.riders[id]?.name ?? '')
+  const rosterIdOf = (id: number) => (id === userId ? USER_ROSTER_ID : state.field.riders[id]?.rosterId)
   return (
     <ol className="flex flex-col gap-2" data-testid="stage-list">
       {stages.map((s, i) => {
@@ -70,9 +82,28 @@ export function StageList({ stages, state, results }: { stages: readonly StageCa
               <p className="truncate text-[16px] font-semibold">{s.name}</p>
               <p className="text-[14px] text-text-muted tabular-nums">{(s.distanceM / 1000).toFixed(1)} km{s.gainM != null ? ` · ${s.gainM} m` : ''}</p>
               <p className="mt-0.5 text-[14px]" data-testid="stage-outcome">
-                {res && winner
-                  ? <>{t('raceMode.stageWinner', { name: name(winner.id) })}{me && me.id !== winner.id ? <span className="block text-text-muted">{t('raceMode.stageYou', { position: me.position })}</span> : ''}</>
-                  : <span className="text-text-muted">{t('raceMode.notRidden')}</span>}
+                {res && winner ? (
+                  <>
+                    {(() => {
+                      const rid = rosterIdOf(winner.id)
+                      const label = name(winner.id)
+                      if (rid && riderHref) {
+                        return (
+                          <>
+                            {t('raceMode.stageWinner', { name: '' }).trimEnd()}{' '}
+                            <a href={riderHref(rid)} className="rounded font-medium text-text-main hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+                              {label}
+                            </a>
+                          </>
+                        )
+                      }
+                      return t('raceMode.stageWinner', { name: label })
+                    })()}
+                    {me && me.id !== winner.id ? <span className="block text-text-muted">{t('raceMode.stageYou', { position: me.position })}</span> : ''}
+                  </>
+                ) : (
+                  <span className="text-text-muted">{t('raceMode.notRidden')}</span>
+                )}
               </p>
             </div>
             <div className="flex flex-col items-end">

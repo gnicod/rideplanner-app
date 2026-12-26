@@ -6,7 +6,15 @@ import { KitDot, TH, YOU_ROW } from './StandingsTable'
  * A race's or a stage's results: order, gaps (same time for a group), points and KOM points, the
  * user's row highlighted. A time trial shows each rider's time at the checks instead of KOM points
  */
-export function ResultsTable({ lines }: { lines: ResultLine[] }) {
+export function ResultsTable({
+  lines,
+  onSelectRider,
+  riderHref,
+}: {
+  lines: ResultLine[]
+  onSelectRider?: (rosterId: string) => void
+  riderHref?: (rosterId: string) => string
+}) {
   const { t } = useTranslation()
   const checks = lines.find((l) => l.splits)?.splits?.length ?? 0
   return (
@@ -28,7 +36,17 @@ export function ResultsTable({ lines }: { lines: ResultLine[] }) {
             <td className="px-2 py-2.5">
               <span className="flex min-w-0 items-center gap-2">
                 <KitDot colour={l.colour} />
-                <span className="min-w-0 truncate">{l.isUser ? t('raceMode.you') : l.name}</span>
+                {l.rosterId && riderHref ? (
+                  <a href={riderHref(l.rosterId)} className="min-w-0 truncate rounded hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+                    {l.isUser ? t('raceMode.you') : l.name}
+                  </a>
+                ) : l.rosterId && onSelectRider ? (
+                  <button type="button" onClick={() => onSelectRider(l.rosterId!)} className="min-w-0 truncate rounded text-left hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+                    {l.isUser ? t('raceMode.you') : l.name}
+                  </button>
+                ) : (
+                  <span className="min-w-0 truncate">{l.isUser ? t('raceMode.you') : l.name}</span>
+                )}
               </span>
             </td>
             <td className={`px-2 py-2.5 text-right ${l.finished && l.time ? 'font-semibold' : ''} ${l.finished && !l.time && l.gap === 's.t.' ? 'text-text-muted' : ''}`}>{l.finished ? (l.time || l.gap) : t('raceMode.dnf')}</td>

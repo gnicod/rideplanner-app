@@ -83,6 +83,9 @@ function FromPlanner() {
 
 const TrainingHistory = lazy(() => import('./TrainingHistory'))
 const RideGarage = lazy(() => import('./RideGarage'))
+const UcrSection = lazy(() => import('./UcrSection'))
+const RaceCalendarSection = lazy(() => import('./RaceCalendarSection'))
+const RaceRivalsSection = lazy(() => import('./RaceRivalsSection'))
 
 /** All tabs share a frame, including while Garage loads. */
 type HomePage = Extract<RideRoute, { name: 'home' }>['page'] | 'garage'
@@ -95,11 +98,12 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
     document.querySelector('[data-testid="ride-scroll"]')?.scrollTo(0, 0)
   }, [page])
   const progress = page === 'passport' || page === 'progress' || page === 'activities' || page === 'training' || page === 'recovery' || page === 'performance'
+  const racing = page === 'races' || page === 'raceCalendar' || page === 'ucr' || page === 'rivals'
   const training = page === 'train' || page === 'coach' || page === 'workouts' || page === 'goals' || page === 'readiness'
   const personal = page === 'rider' || page === 'profile' || page === 'bike' || page === 'devices' ||
     page === 'settings' || page === 'connections' || page === 'preferences' || page === 'scenery' || page === 'garage'
-  const activeTab = training ? 'train' : personal ? 'rider' : progress ? 'progress'
-    : page === 'routes' || page === 'worlds' || page === 'races' ? 'ride' : page
+  const activeTab = racing ? 'races' : training ? 'train' : personal ? undefined : progress ? 'progress'
+    : page === 'routes' || page === 'worlds' ? 'ride' : page
   const [list, setList] = useState<ListState>({ kind: 'loading' })
 
   const fetchList = useCallback(
@@ -129,10 +133,10 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
     <main className={TAB_PAGE} data-testid={page === 'garage' ? 'ride-garage' : undefined}>
       <header className="mb-4 flex min-h-16 items-center justify-between gap-2 border-b border-border lg:sticky lg:top-0 lg:z-30 lg:mb-6 lg:min-h-20 lg:bg-bg-main">
         <a href={hrefFor({ name: 'home' })} aria-label={t('rideApp.appName')}
-          className="flex min-h-11 min-w-0 items-center gap-3 rounded-xl lg:shrink-0 focus-visible:outline-2 focus-visible:outline-accent">
+          className="flex min-h-11 min-w-0 items-center gap-3 rounded-xl lg:shrink-0 lg:gap-2 xl:gap-3 focus-visible:outline-2 focus-visible:outline-accent">
           <img src="/ride/icon.svg" alt="" className="hidden size-9 shrink-0 min-[420px]:block" />
-          <span className="font-display text-lg font-bold leading-tight tracking-tight sm:text-xl">
-            RidePlanner <span className="text-accent">Ride</span>
+          <span className="font-display text-[15px] font-bold leading-tight tracking-tight min-[361px]:text-lg sm:text-xl">
+            RidePlanner<span className="text-accent max-[360px]:hidden"> Ride</span>
           </span>
           <span className="sr-only">{t('rideApp.tagline')}</span>
         </a>
@@ -141,9 +145,9 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
             [
               [undefined, CalendarDays, 'navToday'],
               ['ride', Compass, 'navRide'],
+              ['races', Flag, 'navRace'],
               ['train', Dumbbell, 'navTrain'],
               ['progress', TrendingUp, 'navProgress'],
-              ['rider', UserRound, 'navRider'],
             ] as const
           ).map(([id, Icon, key]) => (
             <a
@@ -151,7 +155,7 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
               href={hrefFor({ name: 'home', page: id })}
               aria-label={t('rideApp.' + key)}
               aria-current={activeTab === id ? 'page' : undefined}
-              className={`flex min-h-12 min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 text-center text-[11px] min-[380px]:text-xs font-semibold leading-tight text-balance ${NAV_STATE} lg:flex-row lg:gap-2 lg:px-2 lg:aria-[current=page]:bg-accent-soft sm:text-sm`}
+              className={`flex min-h-12 min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 text-center text-[11px] min-[380px]:text-xs font-semibold leading-tight text-balance ${NAV_STATE} lg:flex-row lg:gap-1.5 lg:px-1.5 lg:text-[13px] lg:aria-[current=page]:bg-accent-soft sm:text-sm xl:gap-2 xl:px-2 xl:text-sm`}
             >
               <Icon size={18} className="shrink-0" aria-hidden="true" />
               <span className="sm:hidden">{t('rideApp.shortTabs.' + key)}</span>
@@ -163,10 +167,17 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
           <TrainerLink />
           <InstallApp placement="ride" />
           <WhatsNewLink />
+          <a href="#/rider"
+            aria-label={t('rideApp.navRider')} title={t('rideApp.navRider')}
+            aria-current={personal && page !== 'settings' && page !== 'preferences' ? 'page' : undefined}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-sm font-medium text-text-muted hover:bg-bg-card hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent xl:px-3">
+            <UserRound size={21} aria-hidden="true" />
+            <span className="hidden xl:inline">{t('rideApp.navRider')}</span>
+          </a>
           <a href="#/settings" data-testid="ride-garage-link"
             aria-label={t('rideApp.settingsTitle')} title={t('rideApp.settingsTitle')}
             aria-current={page === 'settings' || page === 'preferences' ? 'page' : undefined}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-sm font-medium text-text-muted hover:bg-bg-card hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent sm:px-3">
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-sm font-medium text-text-muted hover:bg-bg-card hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent xl:px-3">
             <Settings size={21} aria-hidden="true" />
             <span className="hidden xl:inline">{t('rideApp.settingsTitle')}</span>
           </a>
@@ -229,7 +240,17 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
         </div>
       </>}
       {page === 'worlds' && <WorldLibrary />}
+      {racing && <SectionNav page={page} />}
       {page === 'races' && <RacesSection />}
+      {page === 'raceCalendar' && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
+        <RaceCalendarSection />
+      </Suspense>}
+      {page === 'ucr' && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
+        <UcrSection />
+      </Suspense>}
+      {page === 'rivals' && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
+        <RaceRivalsSection />
+      </Suspense>}
       {personal && page !== 'garage' && <SectionNav page={page === 'bike' ? 'rider' : page === 'preferences' ? 'settings' : page} />}
       {personal && (
         <Suspense fallback={<div aria-busy="true" className="h-40 rounded-xl bg-bg-card" />}>

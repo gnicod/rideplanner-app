@@ -17,6 +17,8 @@ import { DEFAULT_DIFFICULTY, difficultyOf, type RaceDifficulty } from '../../lib
 import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp, writeGuestFtpW } from '../../lib/race/adaptive-ftp'
 import { currentOwner } from '../../lib/access'
 import { ftpSuggestion, raceSeed, rememberRace } from '../../lib/race/rating'
+import { currentSeasonYear } from '../../lib/race/season-roster'
+import { loadUcrStandings, readUcrWindow } from '../../lib/race/ucr'
 import { useRaceHistory } from './use-race-seed'
 import { apiClient } from '../../services/api-client'
 import type { FieldConfig, PersonalityMix } from '../../lib/race/riders'
@@ -173,6 +175,15 @@ export function useRace(
   // A stage of a stage race is always a race
   const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
+  const ucrRanksRef = useRef<Record<string, number>>({})
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    void loadUcrStandings({ window: readUcrWindow(), userName: t('raceMode.you') }).then((s) => {
+      if (live) ucrRanksRef.current = s.rankByRosterId
+    }).catch(() => {})
+    return () => { live = false }
+  }, [enabled, t])
   const raceOwner = useRef(currentOwner())
   const stageRef = useRef(stage)
   useEffect(() => { stageRef.current = stage })
@@ -349,6 +360,8 @@ export function useRace(
       playerTeam: readPlayerTeam(),
       adaptive,
       learned: adaptive && seedPower.learned,
+      seasonYear: currentSeasonYear(),
+      raceDateMs: Date.now(),
       user: { ftpW: seedFtpW, weightKg: u.kg, cda: u.cda, name: t('raceMode.you') },
       ...(s.format === 'itt' ? { format: 'itt' as const } : {}),
     }
@@ -362,16 +375,19 @@ export function useRace(
       }
     }
     builtRef.current = st ? null : { config, seed }
-    // The road's headings, curvature and the weather ride with this race only (the saved config stays small)
-    const withWorld = (c: RaceConfig): RaceConfig => world
-      ? {
-          ...c,
-          ...(world.headingDeg || world.curvature
-            ? { course: { ...c.course, ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
-            : {}),
-          ...(world.weather ? { weather: world.weather } : {}),
-        }
-      : c
+    // The road's headings, curvature, weather and live UCR ranks ride with this race only (the saved config stays small)
+    const withWorld = (c: RaceConfig): RaceConfig => {
+      const ranks = ucrRanksRef.current
+      const hasRanks = Object.keys(ranks).length > 0
+      return {
+        ...c,
+        ...(world?.headingDeg || world?.curvature
+          ? { course: { ...c.course, ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
+          : {}),
+        ...(world?.weather ? { weather: world.weather } : {}),
+        ...(hasRanks ? { ucrRanks: ranks } : {}),
+      }
+    }
     const r = stageConfig ? createRace(withWorld(stageConfig), profile, st!.seed) : createRace(withWorld(config), profile, seed)
     director.current = null
     cameraCue.current = undefined

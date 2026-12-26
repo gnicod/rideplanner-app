@@ -121,8 +121,8 @@ export default function RideRouteScreen({ routeId, fromRace, start }: { routeId:
             if (tour && !tour.id.startsWith('world-')) return navigate({ name: 'raceNew', tour: tour.id })
             closeRide()
           }}
-          // A one-day race ridden here goes to the Races list too (a route with an account id)
-          onOneDayRace={screen.savedId ? (race, config, seed) => { void saveOneDayRace(race, config, seed, { id: screen.savedId as string, name: screen.name, points: screen.points }, getToken) } : undefined}
+          // A one-day race ridden here goes to the Races list and UCR standings too (saved routes, scenic worlds, tour courses)
+          onOneDayRace={(race, config, seed) => { void saveOneDayRace(race, config, seed, { id: screen.savedId ?? routeId, name: screen.name, points: screen.points }, getToken) }}
         />
       </Suspense>
     )
