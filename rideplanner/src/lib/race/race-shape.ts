@@ -13,7 +13,7 @@
 
 import { climbNear, gradeAt } from './course'
 import { syntheticProfile, type ProfileKind } from './profiles'
-import { createRace, results, step, type Race } from './race'
+import { createRace, results, step, timeGapBetween, type Race } from './race'
 import { PERSONALITIES, type Personality } from './riders'
 import type { RaceDifficulty } from './difficulty'
 import type { RaceWeather } from './wind'
@@ -247,7 +247,7 @@ export function shapeRace(scenario: Scenario, seed: number, km?: number, weather
     if (pi > 0 && ((!breakIds && pelHead.d < L / 2) || (atHalf && catchKm >= 0))) {
       const ahead: number[] = []
       for (let k = 0; k < pi; k++) ahead.push(...groups[k].members)
-      const gapS = (rs[groups[0].members[0]].d - pelHead.d) / Math.max(3, pelHead.v)
+      const gapS = timeGapBetween(race, rs[groups[0].members[0]].d, pelHead.d, pelHead.v)
       if (ahead.length <= 8 && gapS > 60) {
         breakIds = ahead
         breakKm = pelHead.d / 1000
@@ -269,7 +269,7 @@ export function shapeRace(scenario: Scenario, seed: number, km?: number, weather
       if (passed || (fg && fg.members.length > breakIds.length + 3)) catchKm = (L - rs[front].d) / 1000
       else {
         // The break's lead over the first rider behind it, until the last 10 km
-        if (L - rs[front].d > 10_000) maxGapS = Math.max(maxGapS, (rs[front].d - chaser) / Math.max(8, rs[front].v))
+        if (L - rs[front].d > 10_000) maxGapS = Math.max(maxGapS, timeGapBetween(race, rs[front].d, chaser, Math.max(8, rs[front].v)))
         // Who rides on the front of the bunch: a team with its leader in the bunch?
         if (pel.pullerId >= 0) {
           awaySteps++
