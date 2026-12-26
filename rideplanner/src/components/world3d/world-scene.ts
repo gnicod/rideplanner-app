@@ -5,8 +5,9 @@ import type { CompiledWorld } from '../../../packages/terrae-worlds'
 import type { ScenicStyle } from '../../../packages/terrae-worlds/scenery'
 import type { GhostProvider, RacerProvider, WorldHandle, SwapSources, SwapResult } from '../../../packages/terrae-cycling'
 import {
-  PedalStroke, previewDistance, surfaceMotion, DEFAULT_POWER_W, DEFAULT_SPEED_RIDER, nextSpeed,
-  steadySpeed, climbCategory, signPoints, type ClimbMark, type SignPoint, waterTimeScale,
+  PedalStroke, previewDistance, surfaceMotion, DEFAULT_POWER_W, DEFAULT_SPEED_RIDER,
+  MAX_RIDE_SPEED_MS, stepSpeed, buildCornerTable, cornerCapAt, curvatureFromTrack,
+  climbCategory, signPoints, type ClimbMark, type SignPoint, waterTimeScale,
 } from '../../../packages/terrae-cycling/riding'
 import {
   aimChase, CHASE_BACK_M, CHASE_UP_M, chaseFov, rangeAir, mountainLight, createMeadow, drawTimer,
@@ -61,8 +62,6 @@ import {
   richBase, type DetailGeometry, type DetailLevel, scapeAtS, GROUND_CODE, ASPHALT_CRR, reviewSurface,
   routeSurface, type RouteSurface,
 } from '@terrae/engine/environment'
-import { BRAKE_LAG_S } from '../../lib/race/corners'
-import { RACE_MAX_SPEED_MS } from '../../lib/race/race'
 import type { RacerPosition } from '../../lib/world3d/ghost-riders'
 import { relativeCall } from '../../lib/audio/supporter-call'
 import { buildGhosts, buildRacers } from './ghost-scene'
@@ -158,6 +157,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   stage.appendChild(canvas)
   const low = isLowTier()
   const { track } = route
+  let corners = buildCornerTable(track.total, curvatureFromTrack(track, 0, track.total), MAX_RIDE_SPEED_MS)
   let season: Season = opts.season ?? seasonOf(new Date())
   // ---------- the look per 2 km cell: the season table crossed with the climate zone where
   // Europe's house zones are tuned (the Alps, Brittany, Provence), the biome everywhere else
@@ -1505,10 +1505,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const gr = gradeAt(track, state.s)
     // The rider's Crr is for asphalt: gravel, cobbles and dirt roll harder by their ratio
     const crrK = surface.crrAt(state.s) / ASPHALT_CRR
-    const rider = crrK === 1 ? state.rider : { ...state.rider, crr: state.rider.crr * crrK }
-    const targetV = steadySpeed(state.power, gr, rider)
-    const braking = rider.vmax !== undefined && rider.vmax < RACE_MAX_SPEED_MS - 0.1 && targetV < state.v
-    state.v = nextSpeed(state.v, targetV, sdt, braking ? BRAKE_LAG_S : undefined)
+    const baseRider = crrK === 1 ? state.rider : { ...state.rider, crr: state.rider.crr * crrK }
+    const cornerCap = cornerCapAt(corners, state.s, false, 1, MAX_RIDE_SPEED_MS)
+    const vmax = baseRider.vmax !== undefined
+      ? Math.min(baseRider.vmax, cornerCap)
+      : cornerCap < MAX_RIDE_SPEED_MS - 0.05 ? cornerCap : undefined
+    const rider = vmax !== baseRider.vmax ? { ...baseRider, vmax } : baseRider
+    state.v = stepSpeed(state.v, state.power, gr, sdt, rider)
     const before = state.s
     state.s += state.v * sdt
     // Passing a town's entry sign shows its name for 4 s
@@ -2003,6 +2006,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     // The live handles change in place: every holder of the track or the route reads the new road
     applySplicedRoute(route, env, sp)
+    corners = buildCornerTable(track.total, curvatureFromTrack(track, 0, track.total), MAX_RIDE_SPEED_MS)
     lap('handles')
     if (!job) tiles.paintWorld(track, route.legs, route.field.toData())
     // Bridges and tunnels found past the kept road are the old road's

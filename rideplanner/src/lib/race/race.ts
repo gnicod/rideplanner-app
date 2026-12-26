@@ -10,8 +10,8 @@
 // All race state is plain data (RaceData): JSON.stringify it to save, restoreRace to resume.
 
 import type { SlateGroup } from '../../../packages/terrae-cycling'
-import { CRR } from '../ride-time'
-import { nextSpeed, steadyPower, steadySpeed, type SpeedRider } from '../../../packages/terrae-cycling/riding'
+import { BIKE_MASS, CRR } from '../ride-time'
+import { MAX_RIDE_SPEED_MS, WHEEL_INERTIA_FACTOR, steadyPower, steadySpeed, stepSpeed, type SpeedRider } from '../../../packages/terrae-cycling/riding'
 import { batteryShare, drainBattery, makeBattery, powerCap, type Battery } from './battery'
 import { buildCourse, climbNear, dayKindOf, gradeAhead, gradeAt, lastClimb, type Course, type CourseOptions, type DayKind, type LineKind } from './course'
 import { BIKE_LENGTH_M, DRAFT_FADE_GAP_M, DRAFT_LATERAL_M, draftFactor } from './draft'
@@ -20,7 +20,7 @@ import { presetOf, type DifficultyPreset } from './difficulty'
 import { chance, gauss, makeRng, range, weighted, type Rng } from './rng'
 import { stepMoto, type MotoBike } from './moto'
 import { buildWindTable, leeShift, windCdaK, windCell, type RaceWeather, type WindTable } from './wind'
-import { BRAKE_LAG_S, buildCornerTable, cornerCapAt, cornerSeverityAt, descentTuckCdaK, type CornerTable } from './corners'
+import { buildCornerTable, cornerCapAt, cornerSeverityAt, descentTuckCdaK, type CornerTable } from './corners'
 import { adaptiveStartOrder, HILLY_GAIN_SHARE, pacingOf, splitAt, startTimes, strengthOrder, ttPower, ttTargetPower, type RaceFormat, type Split, type TTPacing } from './itt'
 import { estimateFtpFromPower, makeAdaptiveState, nextAdaptiveFtp, recordAdaptiveStep, type AdaptiveState } from './adaptive-ftp'
 import { trackEffort, type RaceEffort } from './objectives'
@@ -166,7 +166,7 @@ const MOTO_MIN_GAP_S = 15
  * A race's speed cap, m/s (68 km/h): above the planner's 54 km/h descent cap, so a sprint off a
  * fast lead-out can still be won from the wheel. The world rides the user with the same cap in a race
  */
-export const RACE_MAX_SPEED_MS = 19
+export const RACE_MAX_SPEED_MS = MAX_RIDE_SPEED_MS
 /** Same finish time while the gap to the rider ahead is under this, or in the same group at the line */
 const SAME_TIME_S = 1
 const MIN_POWER_W = 5
@@ -1071,27 +1071,27 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
       // Moving up costs, but nobody burns his matches for a place in the bunch
       else if (r.intent === 'moveUp') cap = Math.min(cap, r.bat.cp * MOVE_MAX_CP)
     }
-    let steady: number
     if (holdV >= 0) {
-      // (priced at the speed held, up to the race's cap: a fast wheel costs what it costs the user)
-      const need = steadyPower(Math.min(holdV, sr.vmax ?? RACE_MAX_SPEED_MS), grade, sr)
-      if (need <= MIN_POWER_W) {
+      const wantV = Math.min(holdV, sr.vmax ?? RACE_MAX_SPEED_MS)
+      const mEff = (sr.weightKg + BIKE_MASS) * WHEEL_INERTIA_FACTOR
+      const acc = Math.max(-0.5, Math.min(0.3, (wantV - r.v) / 5))
+      const need = steadyPower(Math.max(0.5, r.v), grade, sr) + mEff * acc * Math.max(r.v, 1)
+      if (need <= 0) {
         want = 0
-        steady = Math.min(holdV, steadySpeed(MIN_POWER_W, grade, sr))
-      } else if (need <= cap) {
-        want = need
-        steady = holdV
+        const prevVmax = sr.vmax
+        sr.vmax = Math.min(prevVmax ?? RACE_MAX_SPEED_MS, Math.max(0, wantV))
+        r.v = stepSpeed(r.v, 0, grade, dt, sr)
+        sr.vmax = prevVmax
       } else {
-        want = cap
-        steady = steadySpeed(cap, grade, sr)
+        want = Math.min(need, cap)
+        r.v = stepSpeed(r.v, want, grade, dt, sr)
       }
     } else {
       if (r.id !== data.userId) want = Math.min(want, cap)
-      steady = steadySpeed(Math.max(MIN_POWER_W, want), grade, sr)
+      want = Math.max(0, want)
+      r.v = stepSpeed(r.v, want, grade, dt, sr)
     }
     r.power = Math.max(0, want)
-    const braking = sr.vmax !== undefined && sr.vmax < RACE_MAX_SPEED_MS - 0.1 && steady < r.v
-    r.v = nextSpeed(r.v, steady, dt, braking ? BRAKE_LAG_S : undefined)
     r.latTarget = lat
     const ev = drainBattery(r.bat, r.power, dt)
     if (ev === 'blown') {
@@ -1203,9 +1203,7 @@ function physicsTT(race: Race, tt: TTState, dt: number, userPowerW: number, even
       want = Math.min(want, powerCap(r.bat, Math.min(p.sprintW, r.bat.cp * 1.6)))
     }
     r.power = Math.max(0, want)
-    const ttTargetV = steadySpeed(Math.max(MIN_POWER_W, r.power), grade, sr)
-    const ttBraking = sr.vmax !== undefined && sr.vmax < RACE_MAX_SPEED_MS - 0.1 && ttTargetV < r.v
-    r.v = nextSpeed(r.v, ttTargetV, dt, ttBraking ? BRAKE_LAG_S : undefined)
+    r.v = stepSpeed(r.v, r.power, grade, dt, sr)
     // Pass a slower rider just ahead on the left, else ride the middle of the road
     let lat = 0
     for (let j = i - 1; j >= 0; j--) {

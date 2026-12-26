@@ -1,12 +1,10 @@
-// The bike (E1): a rider on a route. It owns the rider's physics inputs (weight, CdA, Crr), power -> steady speed -> the
-// next speed (lib/world3d/ride-speed, the planner's one model, shared with v1 unchanged), the surface's rolling
-// resistance, braking, and the along-track integration up to the route end. Where that puts the rider in the world is
-// the track follower's job (track-follower.ts). Moved out of create-world-v2's frame loop with no behaviour change:
-// the order of every floating-point operation is the loop's, so the harness output stays byte-identical.
-import { ASPHALT_CRR } from '@terrae/engine/simulation'
-import { DEFAULT_POWER_W, DEFAULT_SPEED_RIDER, nextSpeed, steadySpeed, type SpeedRider } from '../shared/ride-speed'
-import { TrackFollower } from '@terrae/engine/simulation'
-import { idleInput, restPose, type Pose, type TrackGround, type Vehicle, type VehicleInput } from '@terrae/engine/simulation'
+// The bike (E1): a rider on a route. It owns the rider's physics inputs (weight, CdA, Crr), power -> Newtonian
+// integration (shared/ride-speed.ts), surface rolling resistance, automatic corner braking, manual braking, and the
+// along-track integration up to the route end. Where that puts the rider in the world is the track follower's job
+// (track-follower.ts).
+import { ASPHALT_CRR, TrackFollower, idleInput, restPose, type Pose, type Track, type TrackGround, type Vehicle, type VehicleInput } from '@terrae/engine/simulation'
+import { buildCornerTable, cornerCapAt, curvatureFromTrack, type CornerTable } from '../shared/corners'
+import { DEFAULT_POWER_W, DEFAULT_SPEED_RIDER, MAX_RIDE_SPEED_MS, stepSpeed, type SpeedRider } from '../shared/ride-speed'
 
 /** A full brake takes this much speed off per second (about 0.4 g, a road bike's hard stop) */
 export const BRAKE_DECEL_MS2 = 4
@@ -30,8 +28,13 @@ export class BikeVehicle implements Vehicle {
    * Readers between frames (a seek, a swap, the dev hooks) hold it instead of calling pose() again.
    */
   readonly live: Pose
-  /** The rider with a surface's Crr (gravel, cobbles), refilled per step instead of a new object */
+  /** Reusable rider scratch object per step (avoids per-frame allocations) */
   private readonly onSurface: SpeedRider = { ...DEFAULT_SPEED_RIDER }
+  /** Cached corner speed envelope for the current track */
+  private corners: CornerTable | null = null
+  private cornersTrack: Track | null = null
+  private cornersN = -1
+  private cornersTotal = -1
 
   readonly follower: TrackFollower
 
@@ -46,14 +49,17 @@ export class BikeVehicle implements Vehicle {
     const gr = ground.gradeAt(p.s)
     // The rider's Crr is for asphalt: gravel, cobbles and dirt roll harder by their ratio
     const crrK = ground.crrAt(p.s) / ASPHALT_CRR
-    const r = crrK === 1 ? this.rider : this.surfaceRider(crrK)
+    const r = this.rider
     let v: number
     if (input.cruise !== null) {
       v = input.cruise
     } else {
-      const target = steadySpeed(input.power, gr, r)
-      const braking = r.vmax !== undefined && r.vmax < 18.9 && target < p.speed
-      v = braking ? nextSpeed(p.speed, target, dt, 0.65) : nextSpeed(p.speed, target, dt)
+      const cornerCap = this.cornerCap(p.s)
+      const vmax = r.vmax !== undefined
+        ? Math.min(r.vmax, cornerCap)
+        : cornerCap < MAX_RIDE_SPEED_MS - 0.05 ? cornerCap : undefined
+      const sr = this.stepRider(crrK, vmax)
+      v = stepSpeed(p.speed, input.power, gr, dt, sr)
     }
     if (input.brake > 0) v = Math.max(0, v - input.brake * BRAKE_DECEL_MS2 * dt)
     const total = this.follower.total
@@ -79,13 +85,25 @@ export class BikeVehicle implements Vehicle {
     this.live.speed = v
   }
 
-  private surfaceRider(crrK: number): SpeedRider {
+  private cornerCap(s: number): number {
+    const track = this.follower.track
+    if (track !== this.cornersTrack || track.n !== this.cornersN || track.total !== this.cornersTotal) {
+      this.cornersTrack = track
+      this.cornersN = track.n
+      this.cornersTotal = track.total
+      this.corners = buildCornerTable(track.total, curvatureFromTrack(track, 0, track.total), MAX_RIDE_SPEED_MS)
+    }
+    return cornerCapAt(this.corners, s, false, 1, MAX_RIDE_SPEED_MS)
+  }
+
+  private stepRider(crrK: number, vmax: number | undefined): SpeedRider {
     const r = this.rider
+    if (crrK === 1 && vmax === r.vmax) return r
     const o = this.onSurface
     o.weightKg = r.weightKg
     o.cda = r.cda
     o.crr = r.crr * crrK
-    o.vmax = r.vmax
+    o.vmax = vmax
     return o
   }
 }

@@ -49,13 +49,13 @@ export function powerAt(v: number, headwind: number, b: number, cda: number): nu
  * at very low speed, but it crosses `power` once above it
  */
 export function speedAtPower(power: number, b: number, headwind = 0, cda = DEFAULT_RIDER.cda): number {
-  if (power <= 0) return MIN_SPEED_MS
+  const p = Math.max(0, power)
   let lo = MIN_SPEED_MS
   let hi = 40
-  if (powerAt(lo, headwind, b, cda) >= power) return MIN_SPEED_MS
+  if (powerAt(lo, headwind, b, cda) >= p) return MIN_SPEED_MS
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2
-    if (powerAt(mid, headwind, b, cda) < power) lo = mid
+    if (powerAt(mid, headwind, b, cda) < p) lo = mid
     else hi = mid
   }
   return (lo + hi) / 2
