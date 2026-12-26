@@ -6,7 +6,7 @@ import { steadyPower } from '../../../packages/terrae-cycling/riding'
 import { batteryShare } from './battery'
 import { climbNear, gradeAhead, gradeAt, lastClimb } from './course'
 import { syntheticProfile, type ProfileKind } from './profiles'
-import { createRace, results, step, type Race } from './race'
+import { createRace, results, step, timeGapBetween, type Race } from './race'
 import { PERSONALITIES, type Difficulty, type Personality } from './riders'
 
 export interface TerrainStats {
@@ -153,13 +153,13 @@ export function smartUserPower(race: Race): number {
   }
   if (g && g.members.length === 1) {
     const behind = data.groups[gi + 1]
-    const gapBehind = behind ? (u.d - data.riders[behind.members[0]].d) / v : Infinity
+    const gapBehind = behind ? timeGapBetween(race, u.d, data.riders[behind.members[0]].d, v) : Infinity
     return gapBehind < 20 && !climbing ? Math.min(cap, u.bat.cp * 0.6) : threshold
   }
   // Dropped behind the bunch (a gruppetto) within 5 min of the group ahead: chase back rather
   // than sit in. Never from the bunch itself or a chasing group: there the wheels do the work
   if (g && gi > 0 && g.mode === 'gruppetto' && toGo > 3000 && share > 0.3) {
-    const gapAhead = (data.riders[data.groups[gi - 1].members.at(-1) ?? 0].d - u.d) / v
+    const gapAhead = timeGapBetween(race, data.riders[data.groups[gi - 1].members.at(-1) ?? 0].d, u.d, v)
     if (gapAhead > 3 && gapAhead < 300) return Math.min(cap, u.bat.cp * 1.02)
   }
   const ahead = g && k > 0 ? data.riders[g.members[k - 1]] : null

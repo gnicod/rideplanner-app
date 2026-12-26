@@ -338,6 +338,8 @@ export interface RaceData {
   /** Adaptive calibration when started without a known FTP */
   adaptive?: AdaptiveState
   effort?: RaceEffort
+  /** Leader passing-time trail for terrain-aware time gaps: interleaved [d0, t0, d1, t1, ...] (strictly increasing d, m; race time, s). Absent in old saves. */
+  leadTrail?: number[]
 }
 
 /** The moto ardoisier's slate: the leading groups and their gaps */
@@ -471,6 +473,7 @@ export function createRace(config: RaceConfig, profile: ElevationSample[], seed:
     userId: field.riders.findIndex((r) => r.isUser), userTurn: -1, decideAcc: 0, lastMotoT: 0, lastMotoD: 0,
     flammeRouge: false, over: false, blownIds: [], attacks: 0,
     nextMotoD: range(rng, MOTO_EVERY_M[0], MOTO_EVERY_M[1]), slate: null, goodwill: 1,
+    leadTrail: [0, 0],
   }
   if (config.adaptive && data.userId >= 0) data.adaptive = makeAdaptiveState(field.riders[data.userId].cp, config.learned)
   if (itt) data.tt = setUpTimeTrial(data, course, config)
@@ -851,6 +854,7 @@ export function step(race: Race, dt: number, userPowerW = 0, userDistanceM?: num
     moto(race, dt, events)
   }
   data.t += dt
+  recordLeadTrail(race)
 
   if (!data.over && data.riders.every((r) => r.finished)) {
     data.over = true
@@ -1364,6 +1368,104 @@ function regroup(race: Race, events: RaceEvent[]): void {
   race.views = buildViews(race)
 }
 
+const LEAD_TRAIL_STEP_M = 25
+const LEAD_TRAIL_PRUNE_MARGIN_M = 100
+
+function winnerFinishT(race: Race): number | null {
+  const line = race.data.lines[race.data.lines.length - 1]
+  if (!line || line.kind !== 'finish' || line.crossed.length === 0) return null
+  let minT = line.crossed[0].t
+  for (let i = 1; i < line.crossed.length; i++) if (line.crossed[i].t < minT) minT = line.crossed[i].t
+  return minT
+}
+
+function recordLeadTrail(race: Race): void {
+  const data = race.data
+  const trail = (data.leadTrail ??= [])
+  const L = race.course.length
+  const winT = winnerFinishT(race)
+  if (winT !== null) {
+    if (trail.length === 0) trail.push(L, winT)
+    else if (trail[trail.length - 2] < L) trail.push(L, Math.max(trail[trail.length - 1], winT))
+  } else {
+    let leadD = -Infinity
+    for (const r of data.riders) if (r.d > leadD) leadD = r.d
+    if (leadD >= 0) {
+      if (trail.length === 0) trail.push(leadD, data.t)
+      else if (leadD >= trail[trail.length - 2] + LEAD_TRAIL_STEP_M) trail.push(leadD, data.t)
+    }
+  }
+  if (trail.length >= 6) {
+    let tailD = Infinity
+    for (const r of data.riders) if (!r.finished && r.d < tailD) tailD = r.d
+    if (Number.isFinite(tailD)) {
+      const cutoff = tailD - LEAD_TRAIL_PRUNE_MARGIN_M
+      let drop = 0
+      while (drop + 2 < trail.length && trail[drop + 2] <= cutoff) drop += 2
+      if (drop > 0) data.leadTrail = trail.slice(drop)
+    }
+  }
+}
+
+/** Race time when the leader passed distance `d` (m), interpolated from `leadTrail`, or null if unavailable */
+export function leaderTimeAt(race: Race, d: number): number | null {
+  const data = race.data
+  const trail = data.leadTrail
+  if (!trail || trail.length < 2 || d < trail[0]) return null
+  const lastIdx = trail.length - 2
+  const lastD = trail[lastIdx]
+  const lastT = trail[lastIdx + 1]
+  const winT = winnerFinishT(race)
+  if (winT !== null) {
+    const L = race.course.length
+    if (d >= L) return winT
+    if (d >= lastD) {
+      if (L <= lastD) return winT
+      const endT = Math.max(lastT, winT)
+      return lastT + ((d - lastD) / (L - lastD)) * (endT - lastT)
+    }
+  } else {
+    let frontD = lastD
+    for (const r of data.riders) if (r.d > frontD) frontD = r.d
+    if (frontD > lastD && data.t <= lastT) return null
+    if (d >= frontD) return data.t
+    if (d >= lastD) {
+      if (frontD <= lastD) return data.t
+      return lastT + ((d - lastD) / (frontD - lastD)) * (data.t - lastT)
+    }
+  }
+  let lo = 0
+  let hi = lastIdx >> 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (trail[mid * 2] <= d) lo = mid
+    else hi = mid
+  }
+  const d0 = trail[lo * 2]
+  const t0 = trail[lo * 2 + 1]
+  const d1 = trail[hi * 2]
+  const t1 = trail[hi * 2 + 1]
+  if (d1 <= d0) return t0
+  return t0 + ((d - d0) / (d1 - d0)) * (t1 - t0)
+}
+
+/** Seconds behind the race leader at distance `d`, using passing-time interpolation with speed fallback */
+export function timeGapToFront(race: Race, d: number, fallbackV: number, fallbackFrontD?: number): number {
+  const tPass = leaderTimeAt(race, d)
+  if (tPass !== null) return Math.max(0, race.data.t - tPass)
+  const frontD = fallbackFrontD ?? race.data.riders[race.order[0]]?.d ?? 0
+  return Math.max(0, (frontD - d) / Math.max(3, fallbackV))
+}
+
+/** Seconds between `aheadD` and `behindD` along the leader's passing-time trail, with speed fallback */
+export function timeGapBetween(race: Race, aheadD: number, behindD: number, fallbackV: number): number {
+  if (aheadD <= behindD) return 0
+  const tAhead = leaderTimeAt(race, aheadD)
+  const tBehind = leaderTimeAt(race, behindD)
+  if (tAhead !== null && tBehind !== null) return Math.max(0, tAhead - tBehind)
+  return Math.max(0, (aheadD - behindD) / Math.max(3, fallbackV))
+}
+
 function buildViews(race: Race): GroupView[] {
   const rs = race.data.riders
   const groups = race.data.groups
@@ -1373,7 +1475,7 @@ function buildViews(race: Race): GroupView[] {
     const head = rs[g.members[0]]
     return {
       id: g.id, mode: g.mode, riders: g.members, headD: head.d,
-      gapS: Math.max(0, (front.d - head.d) / Math.max(3, head.v)), pullerId: g.pullerId,
+      gapS: timeGapToFront(race, head.d, head.v, front.d), pullerId: g.pullerId,
     }
   })
 }
@@ -1404,7 +1506,7 @@ function rotate(race: Race): void {
   if (pelIdx > 0 && !race.short) {
     const ph = rs[pel.members[0]]
     const km = kmToGo(race, ph.d)
-    const gapFront = (rs[front.members[0]].d - ph.d) / Math.max(3, ph.v)
+    const gapFront = timeGapToFront(race, ph.d, ph.v, rs[front.members[0]].d)
     if (gapFront > 60 && km < 30) {
       pelBeaten = true
       for (const id of pel.members) {
@@ -1424,9 +1526,9 @@ function rotate(race: Race): void {
     // Mode and pace
     if (gi < pelIdx) {
       const behind = groups[gi + 1]
-      const gapBehind = (head.d - rs[behind.members[0]].d) / Math.max(3, rs[behind.members[0]].v)
+      const gapBehind = timeGapBetween(race, head.d, rs[behind.members[0]].d, rs[behind.members[0]].v)
       const ahead = gi > 0 ? groups[gi - 1] : null
-      const gapAhead = ahead ? (rs[ahead.members[0]].d - head.d) / Math.max(3, head.v) : Infinity
+      const gapAhead = ahead ? timeGapBetween(race, rs[ahead.members[0]].d, head.d, head.v) : Infinity
       const chasing = ahead && gapAhead < 40 && ahead.members.length <= 8
       if (chasing && g.chaseSince < 0) g.chaseSince = t
       if (!chasing) g.chaseSince = -1
@@ -1453,7 +1555,7 @@ function rotate(race: Race): void {
       let pace = PACE_CALM
       let leaving = false
       if (pelIdx > 0) {
-        const gap = (rs[front.members[0]].d - head.d) / Math.max(3, head.v)
+        const gap = timeGapToFront(race, head.d, head.v, rs[front.members[0]].d)
         let upRoad = 0
         let danger = 1
         for (let k = 0; k < pelIdx; k++) {
@@ -1510,7 +1612,7 @@ function rotate(race: Race): void {
       const behind = groups[gi + 1]
       if (behind && g.members.length <= 3 && km > 2) {
         const bh = rs[behind.members[0]]
-        if ((head.d - bh.d) / Math.max(3, bh.v) < GRUPPETTO_WAIT_S && behind.members.length > g.members.length) g.pace = 0.6
+        if (timeGapBetween(race, head.d, bh.d, bh.v) < GRUPPETTO_WAIT_S && behind.members.length > g.members.length) g.pace = 0.6
       }
     }
 
@@ -1760,7 +1862,7 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
       // tired legs for the rest of the day and a long wait before he tries again
       const gi = data.groups.indexOf(g)
       const behind = gi >= 0 ? data.groups[gi + 1] : undefined
-      const lead = behind ? (data.riders[g.members[0]].d - data.riders[behind.members[0]].d) / Math.max(3, r.v) : Infinity
+      const lead = behind ? timeGapBetween(race, data.riders[g.members[0]].d, data.riders[behind.members[0]].d, r.v) : Infinity
       if (g.members.length > 3 || lead < ATTACK_STUCK_S) {
         r.work += r.cp0 * FAILED_ATTACK_COST_S
         r.cooldownUntil = Math.max(r.cooldownUntil, t + range(rng, 300, 600))
@@ -1917,7 +2019,7 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
       for (let k = 0; k < groupIdx; k++) if (teamInGroup(race, p.team, data.groups[k])) situation *= 0.1
       // Once a break is away (20 s and more), the bunch calms down until the finale
       if (groupIdx > 0) {
-        const gapS = (data.riders[data.groups[0].members[0]].d - r.d) / Math.max(3, r.v)
+        const gapS = timeGapBetween(race, data.riders[data.groups[0].members[0]].d, r.d, r.v)
         if (gapS > 20) situation *= km > 25 * race.k ? 0.06 : 0.5
       }
       if (p.role === 'leader' && progress < 0.5 && grade < 0.04) situation *= 0.2
@@ -1953,7 +2055,7 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
   if (g.mode === 'peloton' && groupIdx > 0 && km > 3 * race.k && share > 0.6) {
     const ahead = data.groups[groupIdx - 1]
     const head = data.riders[ahead.members[0]]
-    const gapS = (head.d - r.d) / Math.max(3, r.v)
+    const gapS = timeGapBetween(race, head.d, r.d, r.v)
     if (gapS > 4 && gapS < 45 && ahead.members.length <= 8 && !teamInGroup(race, p.team, ahead) && !(p.team === 0 && data.userId === 0)) {
       const quiet = !!data.config.standing && race.day === 'flat' && gcGapOf(race, r.id) <= GC_MAN_S ? 0.05 : 1
       if (t - g.lastAttackT > 10 && t >= r.cooldownUntil && r.bat.cp > r.cp0 * TIRED_CP && chance(rng, 0.0006 * race.tune.aggression * tr.bridge * quiet)) {
