@@ -8,7 +8,7 @@ import { RACER_DRAW_M, type RaceRacerPosition } from '../world3d/ghost-riders'
 import type { Track } from '@terrae/engine/routes'
 import { gradeAt as courseGradeAt } from './course'
 import { raceGoals, type Goal } from './objectives'
-import { batteryShare } from './battery'
+import { batteryShare, timeToEmpty } from './battery'
 import { racerAppearance, slateNow } from './props'
 import { raceBroadcast, type RaceBroadcast } from './broadcast'
 import { hopTarget, results, ttSplitTimes, ttUserStart, type Race, type RaceEvent, type SlateGroup } from './race'
@@ -63,6 +63,8 @@ export interface RaceHud {
   kmToGo: number
   /** 0..1 */
   battery: number
+  /** Whole seconds until empty at current power when <= 60 s and not blown, else null */
+  batteryTimeS: number | null
   blown: boolean
   draft: number
   near: NearRider[]
@@ -143,6 +145,8 @@ export function raceHud(race: Race): RaceHud | null {
     near.push({ id: r.id, name: data.field.riders[r.id].name, colour: teamColour(race, r.id), battery: batteryShare(r.bat), deltaM: delta })
   }
   near.sort((a, b) => Math.abs(a.deltaM) - Math.abs(b.deltaM))
+  const drainS = !u.bat.blown ? timeToEmpty(u.bat, u.power) : Infinity
+  const batteryTimeS = Number.isFinite(drainS) && drainS > 0 && drainS <= 60 ? Math.ceil(drainS) : null
   return {
     goals: raceGoals(race),
     position,
@@ -152,6 +156,7 @@ export function raceHud(race: Race): RaceHud | null {
     groupSize: g ? g.riders.length : 1,
     kmToGo: Math.max(0, race.course.length - u.d) / 1000,
     battery: batteryShare(u.bat),
+    batteryTimeS,
     blown: u.bat.blown,
     draft: u.draft,
     near: near.slice(0, NEAR_MAX),

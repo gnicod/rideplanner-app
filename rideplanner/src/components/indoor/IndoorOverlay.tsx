@@ -132,11 +132,11 @@ export function IndoorOverlay({ ride, announce, fig, points, racing, simulatedPo
 }
 
 /** ⋯ (UX §2, §3), in the controls tray: altitude and distance, Add sensors, Hold watts, the cap fallback, End ride */
-export function MorePanel({ ride, d }: { ride: IndoorRide; d: HudData }) {
+export function MorePanel({ ride, d, raceErg }: { ride: IndoorRide; d: HudData; raceErg?: { available: boolean; active: boolean; toggle(): void } }) {
   const { t } = useTranslation()
   const tr = ride.snap.trainer
-  // The workout owns the target while it runs (Hold watts comes back with End workout)
-  const canErg = tr.link.status === 'connected' && tr.control === 'ok' && !ride.workout.active
+  // The workout (or tactical Race ERG) owns the target while it runs
+  const canErg = tr.link.status === 'connected' && tr.control === 'ok' && !ride.workout.active && !raceErg?.available
   const ergOn = ride.erg !== null
   return (
     <div className="pointer-events-auto w-full sm:w-96 rounded-lg bg-white/[0.07] px-3 py-2 flex flex-col gap-2 font-sans" data-testid="indoor-more">
@@ -182,7 +182,7 @@ export function MorePanel({ ride, d }: { ride: IndoorRide; d: HudData }) {
  * (the Zwift Click, [ and ], or these two buttons) and ⋯. End ride confirms inline here,
  * never in a second modal
  */
-export function IndoorBarControls({ ride }: { ride: IndoorRide }) {
+export function IndoorBarControls({ ride, raceErg }: { ride: IndoorRide; raceErg?: { available: boolean; active: boolean; toggle(): void } }) {
   const { t } = useTranslation()
   if (ride.mode !== 'trainer') return null
   if (ride.endAsk) {
@@ -213,6 +213,21 @@ export function IndoorBarControls({ ride }: { ride: IndoorRide }) {
         </div>
       )}
       {ctl && <GearStepper ride={ride} />}
+      {raceErg?.available && (
+        <button
+          type="button"
+          aria-pressed={raceErg.active}
+          onClick={raceErg.toggle}
+          data-testid="indoor-race-erg-toggle"
+          className={`min-h-12 px-3 rounded-lg text-[14px] font-semibold focus-visible:outline-2 focus-visible:outline-white ${
+            raceErg.active
+              ? 'bg-accent text-accent-foreground hover:bg-accent-hover'
+              : 'border border-white/30 hover:bg-white/10'
+          }`}
+        >
+          {t('raceMode.ergSwitchTo')}
+        </button>
+      )}
       <button type="button" className={BAR_BTN} aria-label={t('indoor.rideOptions')} title={t('indoor.rideOptions')} aria-expanded={ride.moreOpen} onClick={ride.toggleMore} data-testid="indoor-more-button"><MoreHorizontal size={22} aria-hidden="true" /></button>
     </div>
   )

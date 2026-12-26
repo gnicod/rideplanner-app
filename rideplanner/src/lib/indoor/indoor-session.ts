@@ -100,6 +100,8 @@ export interface SessionEvents {
   onShifterStopped?(name: string): void
   /** A controller button mapped to something other than a shift (look behind, pause…) */
   onControllerAction?(action: ControllerAction): void
+  /** In ERG mode, a shifter press (+1 / -1) can be handled by tactical Race ERG; return true if handled */
+  onErgShift?(delta: number, source: ShiftSource): boolean
 }
 
 export class IndoorSession {
@@ -332,6 +334,10 @@ export class IndoorSession {
    */
   shift(delta: number, source: ShiftSource): void {
     if (this.ergTarget !== null) {
+      if (this.events.onErgShift?.(delta, source)) {
+        bleLog('erg-shift', { source, delta })
+        return
+      }
       bleLog('shift-ignored', { source, delta, why: 'erg' })
       this.events.onShiftIgnored?.('erg')
       return

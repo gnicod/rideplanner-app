@@ -2,7 +2,16 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, CornerUpLeft, CornerUpRight, Flag, Minus, Monitor, Pause, Play, Plus, Redo2, X } from 'lucide-react'
 import { CONTROLLER_ACTIONS, type ControllerAction } from '../lib/indoor/controller-map'
 import { GEAR_COUNT } from '../lib/indoor/gears'
-import { allowed, type Frame } from './protocol'
+import { allowed, type Frame, type RaceErgCommand } from './protocol'
+import type { RaceErgPresetId } from '../lib/race/race-erg'
+
+const RACE_ERG_LABELS: Record<RaceErgPresetId, string> = {
+  recover: 'Recover',
+  endurance: 'Endurance',
+  tempo: 'Tempo',
+  threshold: 'Threshold',
+  attack: 'Attack',
+}
 
 const actions = {
   harder: ['Harder', Plus], softer: ['Easier', Minus], turnLeft: ['Turn left', CornerUpLeft],
@@ -47,7 +56,7 @@ export function Editor({ close }: { close(): void }) {
   </div>
 }
 
-export function Remote({ frame: f, press }: { frame: Frame; press(a: ControllerAction): void }) {
+export function Remote({ frame: f, press, onRaceErg }: { frame: Frame; press(a: ControllerAction): void; onRaceErg?: (cmd: RaceErgCommand) => void }) {
   const [layout] = useState(readLayout)
   const button = (i: number) => {
     const action = layout[i]
@@ -82,9 +91,26 @@ export function Remote({ frame: f, press }: { frame: Frame; press(a: ControllerA
     </div>
     <div className="grid grid-cols-[1fr_23%_1fr] items-center gap-2 text-center">
       {button(2)}
-      {f.erg ? <b>ERG</b> : <div><small>Gear</small><b className="block text-5xl">{f.gear}</b><small>of {GEAR_COUNT}</small></div>}
+      {f.raceErg?.active ? (
+        <div className="leading-tight">
+          <small className="block truncate text-text-muted">{RACE_ERG_LABELS[f.raceErg.preset]}</small>
+          <b className="block text-2xl sm:text-3xl">{f.raceErg.watts} W</b>
+          <small className="text-text-muted">{f.raceErg.index + 1} / {f.raceErg.total}</small>
+        </div>
+      ) : f.erg ? <b>ERG</b> : <div><small>Gear</small><b className="block text-5xl">{f.gear}</b><small>of {GEAR_COUNT}</small></div>}
       {button(3)}
     </div>
+    {f.raceErg?.available && onRaceErg && (
+      f.raceErg.active ? (
+        <div className="grid grid-cols-3 gap-2 text-sm font-semibold">
+          <button type="button" disabled={f.blocked} onClick={() => onRaceErg('down5')} className="min-h-12 touch-manipulation rounded-xl bg-bg-card active:scale-95 disabled:opacity-40">−5 W</button>
+          <button type="button" disabled={f.blocked} onClick={() => onRaceErg('toggle')} className="min-h-12 touch-manipulation rounded-xl border border-white/20 bg-bg-card active:scale-95 disabled:opacity-40">SIM</button>
+          <button type="button" disabled={f.blocked} onClick={() => onRaceErg('up5')} className="min-h-12 touch-manipulation rounded-xl bg-bg-card active:scale-95 disabled:opacity-40">+5 W</button>
+        </div>
+      ) : (
+        <button type="button" disabled={f.blocked} onClick={() => onRaceErg('toggle')} className="min-h-12 touch-manipulation rounded-xl bg-accent font-semibold text-accent-foreground active:scale-95 disabled:opacity-40">ERG effort mode</button>
+      )
+    )}
     <div className="grid grid-cols-3 gap-2">{[4,5,6,7,8,9].map(button)}</div>
   </div>
 }

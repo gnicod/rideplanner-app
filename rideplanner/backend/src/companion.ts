@@ -173,5 +173,14 @@ export function relay(socket: Socket, host: boolean, peer: () => Socket | undefi
       if (typeof action === 'string' && actions.has(action) && Number.isSafeInteger(stamp))
         peer()?.emit('press', action, stamp)
     })
+    socket.on('raceErg', (cmd: unknown, stamp: unknown) => {
+      if (!Number.isSafeInteger(stamp)) return
+      const ok =
+        cmd === 'toggle' ||
+        cmd === 'up5' ||
+        cmd === 'down5' ||
+        (typeof cmd === 'number' && Number.isInteger(cmd) && cmd >= 0 && cmd <= 4)
+      if (ok) peer()?.emit('raceErg', cmd, stamp)
+    })
   }
 }

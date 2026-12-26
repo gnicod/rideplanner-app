@@ -79,7 +79,7 @@ export interface IndoorRide {
   /** +1 harder, -1 easier */
   shift(delta: number, source: ShiftSource): void
   stepDifficulty(delta: number): void
-  setErg(w: number | null): void
+  setErg(w: number | null, opts?: { silent?: boolean }): void
   askEnd(): void
   cancelEnd(): void
   endRide(): void
@@ -94,7 +94,7 @@ export interface IndoorRide {
  * The indoor ride state for the 3D view: the Bluetooth session, the ride mode, Get ready,
  * the controls bar, recording and the done screen. `world` gives the view's pause and restart
  */
-export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], world: { routeName?: string; ready?: boolean; worldId?: string; journeyKey?: string; isRace(): boolean; initialWorkout?: WorkoutPick | null; setPaused(p: boolean): void; restart(): void; paused: boolean; figures: WorldFigures | null; onControllerAction?: (a: ControllerAction) => void }): IndoorRide {
+export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], world: { routeName?: string; ready?: boolean; worldId?: string; journeyKey?: string; isRace(): boolean; initialWorkout?: WorkoutPick | null; setPaused(p: boolean): void; restart(): void; paused: boolean; figures: WorldFigures | null; onControllerAction?: (a: ControllerAction) => void; onErgShift?: (delta: number) => boolean; onErgTrim?: (deltaW: number) => boolean }): IndoorRide {
   registerIndoorStrings()
   const { t } = useTranslation()
   // The Ride app's one session: devices paired in the Garage or an earlier ride stay connected
@@ -167,6 +167,7 @@ export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], wor
         ignoredAt.current[why] = now
         toast(t(why === 'erg' ? 'indoor.gearsErg' : 'indoor.gearsNoControl'), 'info')
       },
+      onErgShift: (delta) => !!worldRef.current.onErgShift?.(delta),
       onShifterBack: (name) => toast(t('indoor.shifterBack', { name: name || t('indoor.shifter') }), 'success'),
       onShifterGone: (name) => toast(t('indoor.shifterGone', { name: name || t('indoor.shifter') }), 'info'),
       onShifterSilent: (name) => toast(t('indoor.shifterSilent', { name: name || t('indoor.shifter') }), 'error'),
@@ -278,6 +279,10 @@ export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], wor
         e.stopPropagation()
         setEndAsk(true)
       } else if (e.key === '-' || e.key === '+' || e.key === '=') {
+        if (worldRef.current.onErgTrim?.(e.key === '-' ? -5 : 5)) {
+          e.stopPropagation()
+          return
+        }
         e.stopPropagation()
         stepDifficulty(e.key === '-' ? -0.1 : 0.1)
       } else if (e.key === '[' || e.key === ']') {
@@ -386,10 +391,10 @@ export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], wor
     rememberedShifter: session.rememberedShifter(),
     shift: (delta, source) => session.shift(delta, source),
     stepDifficulty,
-    setErg: (w) => {
+    setErg: (w, opts) => {
       session.holdWatts(w)
       setErgState(w)
-      if (w === null) useRouteStore.getState().addToast(t('indoor.backToGrade'), 'info')
+      if (w === null && !opts?.silent) useRouteStore.getState().addToast(t('indoor.backToGrade'), 'info')
     },
     askEnd: () => {
       setMoreOpen(false)
