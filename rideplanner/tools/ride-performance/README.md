@@ -6,7 +6,7 @@ Run on a computer with hardware WebGL support. Install the application and e2e d
 
 These two worlds use bundled scenery. For real roads, supply your own GPX fixtures under `tools/shots` and configure the world data services. Keep personal tracks and reports out of Git.
 
-The runner requests 1280 × 720, medium detail and a 90-second sample. Use `--seconds 30` for a shorter check. Compare the same device, browser and route after loading. The default targets are at least 30 fps, a 95th percentile frame time of 33.3 ms or less and no frame over 100 ms. Browser timing includes main thread delays. Check the reported resolution and streaming holds before comparing results.
+The runner requests 1280 × 720, medium detail and a 90-second sample. Use `--seconds 30` for a shorter check. Add `--detail ultra --size 1920x1080 --adaptive` to measure a tier the way a rider sees it; the report then flags the size as not comparable with the 720p baseline. Compare the same device, browser and route after loading. The default targets are at least 30 fps, a 95th percentile frame time of 33.3 ms or less and no frame over 100 ms. Browser timing includes main thread delays. Check the reported resolution and streaming holds before comparing results.
 
 ## Real-road review
 

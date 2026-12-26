@@ -1,3 +1,4 @@
+import { plantModel, treeModel } from './tree-models'
 import { model, type Point } from './frontier-models'
 import { seeded } from '@terrae/engine/scene-kit'
 
@@ -36,59 +37,6 @@ function study(seed: number) {
     mesh.shell(ring(x, y, z, r), ring(x + dx, y + h, z + dz, r * 0.52), '#744731')
   }
   return { ...mesh, crown, trunk, rand }
-}
-
-// Fold each leaf around a lighter vein. Dry banks have upright spears
-// and seed spikes, wetter ground has arching foliage and open flowers.
-function flowers(dry: boolean) {
-  const { tri, rand, finish, crown } = study(dry ? 31 : 120)
-  for (let j = 0; j < 5; j++) {
-    const x = (j - 2) * 0.61,
-      z = 0.31 * Math.sin(j * 2.4)
-    const h = 0.26 + rand() * 0.32
-    crown(x, 0.035, z, 0.53, h * 0.57, 0.4, dry ? '#818843' : '#507638', dry ? '#926338' : '#224632')
-    for (let k = 0; k < 6; k++) {
-      const a = k * 2.4 + j,
-        u = Math.cos(a),
-        v = Math.sin(a)
-      const l = (dry ? 0.17 : 0.29) + rand() * 0.28
-      const root: Point = [x, -0.12, z]
-      const tip: Point = [x + l * u, h * ((dry ? 0.84 : 0.37) + rand() * 0.63), z + l * v]
-      const mid: Point = [x + l * u * 0.51, h * (dry ? 0.59 : 0.85), z + l * v * 0.51]
-      const w = dry ? 0.061 : 0.097
-      for (const side of [-1, 1]) {
-        const edge: Point = [mid[0] - side * v * w, mid[1] - 0.061, mid[2] + side * u * w]
-        const ink = dry ? (side > 0 ? '#d3b34d' : '#89996a') : side > 0 ? '#a1be3b' : '#4a8a38'
-        if (side > 0) {
-          tri(root, edge, mid, ink)
-          tri(mid, edge, tip, ink)
-        } else {
-          tri(root, mid, edge, ink)
-          tri(mid, tip, edge, ink)
-        }
-      }
-      if (k % 3 !== 0) continue
-      const [tx, ty, tz] = tip
-      const y = ty + 0.045
-      if (dry) {
-        crown(tx, y, tz, 0.074, 0.138, 0.074, '#ffffff', '#b46124', 4)
-      } else {
-        for (let i = 0; i < 4; i++) {
-          const b = a + i * Math.PI * 0.5,
-            c = 0.108 * Math.cos(b),
-            s = 0.108 * Math.sin(b)
-          tri(
-            [tx, ty, tz],
-            [tx + c - s * 0.71, y, tz + s + c * 0.71],
-            [tx + c + s * 0.71, y, tz + s - c * 0.71],
-            '#ffffff',
-          )
-        }
-        crown(tx, ty + 0.018, tz, 0.046, 0.054, 0.046, '#ffd15e', '#965334', 3)
-      }
-    }
-  }
-  return finish()
 }
 
 function outcrop(snow: boolean) {
@@ -133,50 +81,6 @@ function spruce() {
     }
   }
   crown(0, 9.12, 0, 0.92, 3.19, 1.05, '#fffaff', '#98b4d7', 7)
-  return finish()
-}
-
-function spreading(shrub: boolean) {
-  const { trunk, rand, finish, crown } = study(shrub ? 138 : 34)
-  const h = shrub ? 0.64 : 4.12
-  const k = shrub ? 0.4 : 1
-  trunk(0, -0.98, 0, h + 1.2, k * 0.42)
-  for (let i = 0; i < 8; i++) {
-    const a = 2.4 * i
-    const d = (i < 6 ? 2 + rand() * 1.24 : rand()) * k
-    const x = Math.cos(a) * d,
-      z = Math.sin(a) * d
-    const y = h + k * (i < 6 ? rand() * 1.65 : 2.65)
-    trunk(0, h * 0.6, 0, y - h * 0.6, k * 0.18, x, z)
-    crown(x, y, z, k * 2.19, k * 1.51, k * 1.94, shrub ? '#548239' : '#ffffff', '#274b39', 7)
-    for (let j = 0; j < 4; j++) {
-      const r = (1.13 + rand() * 0.64) * k
-      crown(
-        x + r * Math.cos(j * 1.57 + a),
-        y + k * (0.33 + rand()),
-        z + r * Math.sin(j * 1.57 + a),
-        k * 1.17,
-        k * (shrub ? 0.86 : 1.22),
-        k,
-        shrub && j === 0 ? '#72992b' : '#ffffff',
-        shrub ? '#365829' : '#3a632c',
-      )
-      if (shrub) {
-        const a2 = j * 1.57 + a
-        crown(
-          x + r * 1.6 * Math.cos(a2),
-          y + k * (rand() - 0.27),
-          z + r * 1.6 * Math.sin(a2),
-          k * 0.73,
-          k * 0.71,
-          k * 0.77,
-          '#ffffff',
-          j % 3 ? '#ffffff' : '#87913b',
-          4,
-        )
-      }
-    }
-  }
   return finish()
 }
 
@@ -243,12 +147,12 @@ function stoneBank() {
 
 export const VERGE_MODELS = {
   'stone-bank': stoneBank,
-  'wild-bank': () => flowers(false),
-  'dry-bank': () => flowers(true),
+  'wild-bank': () => plantModel('wild-bank'),
+  'dry-bank': () => plantModel('dry-bank'),
   'split-rock': () => outcrop(false),
   'snow-drift': () => outcrop(true),
   'snow-spruce': spruce,
-  'shade-tree': () => spreading(false),
-  'flower-bush': () => spreading(true),
+  'shade-tree': () => treeModel('shade-tree'),
+  'flower-bush': () => plantModel('flower-bush'),
   'fan-palm': palm,
 }

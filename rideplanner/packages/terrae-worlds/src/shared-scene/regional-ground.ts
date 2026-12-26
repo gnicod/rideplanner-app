@@ -19,6 +19,7 @@ type Pattern =
   | 'glacier'
   | 'karst'
   | 'steppe'
+  | 'icefield'
   | 'snow'
   | 'agave'
 type Profile = {
@@ -57,7 +58,7 @@ export const REGIONAL_GROUND: Record<LivingRegion, Profile> = {
   mexico: ground('agave', 1.27, 0.29, '#8a4929', '#c18d3e', '#743747', '#bc7c55', '#48816a'),
   peru: ground('steppe', 1.04, 0.36, '#794530', '#cd9639', '#5c3240', '#c9774b', '#938037'),
   bali: ground('terrace', 1.31, 0.3, '#1e5938', '#9abf3a', '#393740', '#95805b', '#d3c843'),
-  patagonia: ground('steppe', 0.77, 0.39, '#795626', '#d6ae50', '#504052', '#b49986', '#ad6844'),
+  patagonia: ground('icefield', 0.77, 0.39, '#795626', '#d6ae50', '#504052', '#b49986', '#ad6844'),
   newzealand: ground('glacier', 1.11, 0.33, '#255730', '#92bc47', '#454759', '#aeaea2', '#9caf55'),
   lapland: ground('snow', 0.76, 0.35, '#96b4e3', '#eaf7ff', '#556788', '#b9ceec', '#bddcef'),
   jordan: ground('sandstone', 0.83, 0.4, '#ae4a36', '#e9a363', '#763043', '#da7954', '#a17d40'),

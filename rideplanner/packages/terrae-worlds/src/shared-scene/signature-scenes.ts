@@ -1,3 +1,4 @@
+import { iceBlock } from './ice-models'
 import { tangentAt, trackAt } from '@terrae/engine/simulation'
 import { both, cream, gold, ink, wood, type Stage, type Vec } from './living-stage'
 import { crossing } from './living-passages'
@@ -475,11 +476,7 @@ function outcrops(g: Stage) {
   const ice = monument === 'glacier',
     terraces = monument === 'terraces'
   const mineral = region === 'dolomites' || region === 'alps'
-  const palette = ice
-    ? ['#719eda', '#9de7ef', '#e4ffff']
-    : mineral
-      ? ['#736270', '#bd9889', '#f6e1d3']
-      : ['#8d3f32', '#c36539', '#f2a764']
+  const palette = mineral ? ['#736270', '#bd9889', '#f6e1d3'] : ['#8d3f32', '#c36539', '#f2a764']
   const { at, margin } = corridor(g)
   for (const side of both) {
     for (let i = -9; i <= 9; i++) {
@@ -530,6 +527,15 @@ function outcrops(g: Stage) {
       const foot = Math.min(floor, y) - 6
       const base = Math.max(y, floor)
       const r = 4.8 + n * 0.56
+      if (ice) {
+        const seed = 700 + i * 2 + (side > 0 ? 1 : 0)
+        iceBlock(g, seed, x, base, z, r * 1.28, h * 1.08, base - foot)
+        const [u, , v] = p(d - side * 6.4, 0)
+        const wq = g.point(u, v)
+        const low = g.ground(u, v)
+        if (i % 2 && g.w.roadNear(wq.x, wq.z).d > 9) iceBlock(g, seed + 90, u, low, v, 2.6, 5 + 2 * n, 3)
+        continue
+      }
       g.rings(
         x,
         base,
@@ -544,30 +550,23 @@ function outcrops(g: Stage) {
         palette[0],
         6,
       )
-      if (ice) {
-        const a = p(d, h * 0.54),
-          b = p(d - side * 2, h + 6 + 7 * n)
-        g.bar(a, b, 3.8, palette[1], 3.54)
-        g.oval(...b, 3.47, 2.61, 3.17, palette[2])
-      } else {
-        for (let k = 0; k < 4; k++) {
-          const y0 = h * (0.41 + 0.155 * k)
-          g.rings(
-            x,
-            base + y0,
-            z,
-            [
-              [0, r * 0.86],
-              [0.8, r * 1.03],
-              [1.44, 0.88 * r],
-              [1.49, 0],
-            ],
-            palette[(k % 2) + 1],
-            6,
-          )
-        }
-        g.oval(x, base + h, z, r, 2.26, r * 0.96, palette[1], 6)
+      for (let k = 0; k < 4; k++) {
+        const y0 = h * (0.41 + 0.155 * k)
+        g.rings(
+          x,
+          base + y0,
+          z,
+          [
+            [0, r * 0.86],
+            [0.8, r * 1.03],
+            [1.44, 0.88 * r],
+            [1.49, 0],
+          ],
+          palette[(k % 2) + 1],
+          6,
+        )
       }
+      g.oval(x, base + h, z, r, 2.26, r * 0.96, palette[1], 6)
     }
   }
   if (terraces) g.model(region === 'vietnam' ? 'tea-room' : 'trattoria', 0, 10.4, 34, 1.04)

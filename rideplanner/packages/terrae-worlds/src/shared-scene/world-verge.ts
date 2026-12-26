@@ -40,7 +40,7 @@ const regions: Record<string, Flora> = {
   japan: ['#7a7585', '#f592bf', '#9070d8', 'shade-tree', '#fb95ba'],
   outback: ['#ab4b29', '#e7b548', '#ffd177', 'ghost-gum', '#879250'],
   peru: ['#995a49', '#ff8839', '#facb34'],
-  patagonia: ['#766368', '#fb8d28', '#aa56d9'],
+  patagonia: ['#998a80', '#fb8d28', '#aa56d9'],
   canaries: ['#694340', '#ddb131', '#e94437', 'canary-pine', '#557435'],
   cappadocia: ['#d59672', '#ffbb42', '#fe7647'],
   provence: ['#c09773', '#9778ee', '#f8bf3e', 'parasol', '#617c29'],

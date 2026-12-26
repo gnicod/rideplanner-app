@@ -71,6 +71,15 @@ const patterns: Record<Pattern, string> = {
   steppe: `
     m = max(m,.35+.55*grade);
     turf = mix(turf,accent,.41*smoothstep(.52,.67,tuft.r));`,
+  icefield: `
+    // Grey till carries no turf. Fine blue seams cross the bare ice.
+    float till = smoothstep(-.012,.012,base.b-base.r)*(1.-pale);
+    m = max(m,.35+.55*grade);
+    turf = mix(turf,accent,.41*smoothstep(.52,.67,tuft.r));
+    cover *= 1.-till;
+    stone = mix(stone,vec3(dot(stone,vec3(.33)))*vec3(.9,.96,1.1),till);
+    float seam = abs(fract(dot(p.xz,vec2(.019,.043))+1.3*mass.r+.34*rock.r)-.5);
+    base *= mix(vec3(1.),vec3(.36,.68,.9),pale*(1.-smoothstep(.015,.075,seam))*(1.-smoothstep(.05,.3,fwidth(seam))));`,
   snow: `
     m *= grade;
     turf = mix(turf,accent,.61*tuft.b);
