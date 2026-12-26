@@ -12,6 +12,7 @@ import { batteryShare, timeToEmpty } from './battery'
 import { racerAppearance, slateNow } from './props'
 import { raceBroadcast, type RaceBroadcast } from './broadcast'
 import { hopTarget, results, ttSplitTimes, ttUserStart, type Race, type RaceEvent, type SlateGroup } from './race'
+import { normalizeRosterId, USER_ROSTER_ID } from './season-roster'
 import { splitAt } from './itt'
 
 /** Riders this close (metres, either way) show their battery on the HUD */
@@ -47,6 +48,9 @@ export interface NearRider {
   battery: number
   /** Metres ahead of the user (negative = behind) */
   deltaM: number
+  rosterId?: string
+  nationality?: string
+  ucrRank?: number
 }
 
 export interface RaceHud {
@@ -142,7 +146,19 @@ export function raceHud(race: Race): RaceHud | null {
     if (r.id === u.id || r.finished) continue
     const delta = r.d - u.d
     if (Math.abs(delta) > NEAR_M) continue
-    near.push({ id: r.id, name: data.field.riders[r.id].name, colour: teamColour(race, r.id), battery: batteryShare(r.bat), deltaM: delta })
+    const p = data.field.riders[r.id]
+    const normRid = p.rosterId ? normalizeRosterId(p.rosterId) : undefined
+    const ucrRank = normRid ? data.config.ucrRanks?.[normRid] : undefined
+    near.push({
+      id: r.id,
+      name: p.name,
+      colour: teamColour(race, r.id),
+      battery: batteryShare(r.bat),
+      deltaM: delta,
+      ...(p.rosterId ? { rosterId: p.rosterId } : {}),
+      ...(p.nationality ? { nationality: p.nationality } : {}),
+      ...(ucrRank !== undefined ? { ucrRank } : {}),
+    })
   }
   near.sort((a, b) => Math.abs(a.deltaM) - Math.abs(b.deltaM))
   const drainS = !u.bat.blown ? timeToEmpty(u.bat, u.power) : Infinity
@@ -362,6 +378,9 @@ export interface ResultLine {
   finished: boolean
   /** A time trial: the rider's time at each check ('' when not through) */
   splits?: string[]
+  rosterId?: string
+  nationality?: string
+  ucrRank?: number
 }
 
 export function clockText(s: number): string {
@@ -378,10 +397,14 @@ export function resultLines(race: Race): ResultLine[] {
   const data = race.data
   return res.rows.map((row, i) => {
     const gap = row.finished && i > 0 ? (row.gap > 0 ? `+${clockText(row.gap)}` : 's.t.') : ''
+    const p = data.field.riders[row.id]
+    const rosterId = row.id === data.userId ? USER_ROSTER_ID : p.rosterId
+    const normRid = rosterId ? normalizeRosterId(rosterId) : undefined
+    const ucrRank = normRid ? data.config.ucrRanks?.[normRid] : undefined
     return {
       position: row.position,
       id: row.id,
-      name: data.field.riders[row.id].name,
+      name: p.name,
       colour: teamColour(race, row.id),
       gap,
       time: row.finished && i === 0 ? clockText(row.time) : '',
@@ -391,6 +414,9 @@ export function resultLines(race: Race): ResultLine[] {
       ...(row.id === data.userId ? { goals: raceGoals(race, res) } : {}),
       finished: row.finished,
       ...(data.tt ? { splits: ttSplitTimes(race, row.id).map((t) => (t === null ? '' : clockText(t))) } : {}),
+      ...(rosterId ? { rosterId } : {}),
+      ...(p.nationality ? { nationality: p.nationality } : {}),
+      ...(ucrRank !== undefined ? { ucrRank } : {}),
     }
   })
 }

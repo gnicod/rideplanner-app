@@ -9,12 +9,13 @@ export const menuPages = ['ride', 'train', 'rider', 'profile', 'devices', 'bike'
 export type MenuPage = typeof menuPages[number]
 
 export type RideRoute =
-  | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
+  | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'raceCalendar' | 'ucr' | 'rivals' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
   | { name: 'route'; id: string; fromRace?: string; start?: Heading }
   | { name: 'scenic'; id: string }
-  | { name: 'raceNew'; tour?: string; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string }
+  | { name: 'raceNew'; tour?: string; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string; calendar?: string; calendarYear?: number }
   | { name: 'race'; id: string }
   | { name: 'stage'; id: string; n: number }
+  | { name: 'ucrRider'; id: string }
   | { name: 'garage' }
   | { name: 'whatsNew' }
   | { name: 'around'; start?: string }
@@ -35,9 +36,15 @@ export function parseHash(hash: string): RideRoute {
   if (h === '/workouts' || h === '/workouts/') return { name: 'home', page: 'workouts' }
   if (h === '/worlds' || h === '/worlds/') return { name: 'home', page: 'worlds' }
   if (h === '/setup') return { name: 'garage' }
-  if (h === '/routes' || h === '/races') {
+  if (h === '/routes' || h === '/races' || h === '/races/') {
     return { name: 'home', page: h === '/routes' ? 'routes' : 'races' }
   }
+  if (h === '/races/calendar' || h === '/races/calendar/') return { name: 'home', page: 'raceCalendar' }
+  if (h === '/races/rivals' || h === '/races/rivals/') return { name: 'home', page: 'rivals' }
+  if (h === '/races/ucr' || h === '/races/ucr/') return { name: 'home', page: 'ucr' }
+  const ucrRider = h.match(/^\/ucr\/rider\/([^/?#]+)\/?$/)
+  if (ucrRider) return { name: 'ucrRider', id: decodeURIComponent(ucrRider[1]) }
+  if (h === '/ucr' || h === '/ucr/') return { name: 'home', page: 'ucr' }
   const strava = h.match(/^\/strava(?:\/(ride-\d{10,16}-[a-z0-9]{1,10}))?$/)
   if (strava) return { name: 'strava', id: strava[1] ?? '' }
   const around = h.match(/^\/around(?:\/([a-z]+))?\/?$/)
@@ -66,10 +73,15 @@ export function parseHash(hash: string): RideRoute {
     const q = m[1] ? new URLSearchParams(m[1]) : null
     const preset = q?.get('preset')
     const scenic = q?.get('scenic')
+    const calendar = q?.get('calendar')
+    const yearRaw = Number(q?.get('year'))
+    const calendarYear = Number.isInteger(yearRaw) && yearRaw >= 2000 && yearRaw <= 2100 ? yearRaw : undefined
     return {
       name: 'raceNew',
       ...(preset === 'world-icons' || preset === 'dreamscapes' || preset === 'catalunya' || preset === 'jura' || preset === 'tdf' ? { preset } : {}),
       ...(scenic ? { scenic } : {}),
+      ...(calendar ? { calendar } : {}),
+      ...(calendarYear !== undefined ? { calendarYear } : {}),
     }
   }
   if (/^\/garage\/?$/.test(h)) return { name: 'garage' }
@@ -94,6 +106,10 @@ export function hrefFor(route: RideRoute): string {
     case 'scenic': return `#/scenic/${encodeURIComponent(route.id)}`
     case 'raceNew':
       if (route.tour) return `#/tour/${route.tour}`
+      if (route.calendar) {
+        const y = route.calendarYear ? `&year=${route.calendarYear}` : ''
+        return `#/race/new?calendar=${encodeURIComponent(route.calendar)}${y}`
+      }
       if (route.preset) return `#/race/new?preset=${route.preset}`
       if (route.scenic) return `#/race/new?scenic=${encodeURIComponent(route.scenic)}`
       return '#/race/new'
@@ -104,8 +120,12 @@ export function hrefFor(route: RideRoute): string {
     case 'free': return '#/free'
     case 'race': return `#/race/${encodeURIComponent(route.id)}`
     case 'stage': return `#/race/${encodeURIComponent(route.id)}/stage/${route.n}`
-    case 'home': return route.page && ['activities', 'training', 'recovery', 'performance'].includes(route.page)
-      ? '#/progress/' + route.page : route.page ? `#/${route.page}` : '#/'
+    case 'ucrRider': return `#/ucr/rider/${encodeURIComponent(route.id)}`
+    case 'home':
+      if (route.page === 'raceCalendar') return '#/races/calendar'
+      if (route.page === 'rivals') return '#/races/rivals'
+      return route.page && ['activities', 'training', 'recovery', 'performance'].includes(route.page)
+        ? '#/progress/' + route.page : route.page ? `#/${route.page}` : '#/'
   }
 }
 
