@@ -13,6 +13,9 @@ import { racerAppearance, slateNow } from './props'
 import { raceBroadcast, type RaceBroadcast } from './broadcast'
 import { hopTarget, results, ttSplitTimes, ttUserStart, type Race, type RaceEvent, type SlateGroup } from './race'
 import { normalizeRosterId, USER_ROSTER_ID } from './season-roster'
+import { ttLive, type TTLiveRider } from './tt-live'
+import { JERSEY_COLOURS, type Jersey } from './jerseys'
+import type { GroupLabel } from './race'
 import { splitAt } from './itt'
 
 /** Riders this close (metres, either way) show their battery on the HUD */
@@ -87,12 +90,20 @@ export interface RaceHud {
 }
 
 export interface TTHud {
+  live: TTLiveRider[]
   /** Seconds since the user's start */
   elapsedS: number
   /** The next time check ahead (1-based), null after the last */
   nextCheck: { n: number; km: number } | null
   /** At the user's last time check: place and gaps (null before the first) */
-  lastCheck: { n: number; place: number; gapBestS: number; gapPrevS: number | null } | null
+  lastCheck: {
+    n: number
+    place: number
+    timeS: number
+    gapBestS: number
+    gapPrevS: number | null
+    rivals: { id: number; name: string; timeS: number; place: number }[]
+  } | null
   checks: number
 }
 
@@ -113,14 +124,27 @@ export function ttHud(race: Race): TTHud | null {
       if (!nextCheck) nextCheck = { n: i + 1, km: Math.max(0, l.at - u.d) / 1000 }
       return
     }
+    if (i + 1 < mine.length && mine[i + 1] !== null) return
     // Against everyone through this check now
     const others = l.crossed.filter((c) => c.id !== u.id).map((c) => ({ id: c.id, timeS: c.t - (tt.startT[c.id] ?? 0) }))
     const at = tt.order.indexOf(u.id)
     const sp = splitAt(t, others, at > 0 ? tt.order[at - 1] : null)
-    lastCheck = { n: i + 1, place: sp.place, gapBestS: sp.gapBestS, gapPrevS: sp.gapPrevS }
+    others.sort((a, b) => a.timeS - b.timeS)
+    let place = 1
+    const rivals = others.map((row, j) => {
+      if (!j || row.timeS !== others[j - 1].timeS) place = j + 1 + Number(t < row.timeS)
+      return { ...row, name: data.field.riders[row.id].name, place }
+    })
+    lastCheck = { n: i + 1, place: sp.place, timeS: t, gapBestS: sp.gapBestS, gapPrevS: sp.gapPrevS, rivals }
   })
   const end = u.finished ? u.finishT : data.t
-  return { elapsedS: Math.max(0, end - start), nextCheck, lastCheck, checks: checks.length }
+  return { live: ttLive(race, tt, id => kitColour(race, id)), elapsedS: Math.max(0, end - start), nextCheck, lastCheck, checks: checks.length }
+}
+
+/** The colour a rider wears: a leader's jersey, else the team kit */
+function kitColour(race: Race, id: number): string {
+  const j = race.data.config.jerseys?.[id]
+  return j ? JERSEY_COLOURS[j] : teamColour(race, id)
 }
 
 function teamColour(race: Race, id: number): string {
@@ -442,4 +466,30 @@ export function resultLines(race: Race): ResultLine[] {
       ...(ucrRank !== undefined ? { ucrRank } : {}),
     }
   })
+}
+
+export interface ProfileRacer {
+  id: number
+  /** Distance along the world's track, metres */
+  atM: number
+  /** Leader jersey or team kit hex colour */
+  colour: string
+  /** Stage-race leader jersey, if worn */
+  jersey?: Jersey
+}
+
+export interface ProfileGroup {
+  id: number
+  label: GroupLabel
+  /** Distance along the world's track, metres */
+  atM: number
+  size: number
+  /** Seconds behind the front of the race (0 for the head) */
+  gapS: number
+  hasUser: boolean
+  /** Short name for a solo non-user rider (e.g. "T. Tissot") */
+  soloName?: string
+  colour: string
+  /** Stage-race leader jerseys present in this group (priority: yellow, green, polka, white) */
+  jerseys: Jersey[]
 }

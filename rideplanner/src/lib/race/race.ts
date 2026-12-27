@@ -21,7 +21,7 @@ import { chance, gauss, makeRng, range, weighted, type Rng } from './rng'
 import { stepMoto, type MotoBike } from './moto'
 import { buildWindTable, leeShift, windCdaK, windCell, type RaceWeather, type WindTable } from './wind'
 import { buildCornerTable, cornerCapAt, cornerSeverityAt, descentTuckCdaK, type CornerTable } from './corners'
-import { adaptiveStartOrder, HILLY_GAIN_SHARE, pacingOf, splitAt, startTimes, strengthOrder, ttPower, ttTargetPower, type RaceFormat, type Split, type TTPacing } from './itt'
+import { HILLY_GAIN_SHARE, pacingOf, splitAt, startTimes, ttStartOrder, ttPower, ttTargetPower, type RaceFormat, type Split, type TTPacing } from './itt'
 import { estimateFtpFromPower, makeAdaptiveState, nextAdaptiveFtp, recordAdaptiveStep, type AdaptiveState } from './adaptive-ftp'
 import { trackEffort, type RaceEffort } from './objectives'
 import { buildField, TRAITS, type Field, type FieldConfig, type Personality, type RiderProfile } from './riders'
@@ -195,6 +195,8 @@ export interface RaceConfig extends FieldConfig {
 
 /** The standings a stage starts from (stage.ts nextStageConfig) */
 export interface StageStanding {
+  /** Sum of prior stage placings for virtual GC tie-breaks in time trials. */
+  placeSum?: Record<number, number>
   /** Seconds behind the GC leader, by rider id */
   gcGapS: Record<number, number>
   /** The yellow jersey */
@@ -481,9 +483,7 @@ function setUpTimeTrial(data: RaceData, course: Course, config: RaceConfig): TTS
   let gain = 0
   for (let i = 1; i < course.elev.length; i++) gain += Math.max(0, course.elev[i] - course.elev[i - 1])
   const hilly = gain / Math.max(1, L) > HILLY_GAIN_SHARE
-  const known = new Set(riders.map((r) => r.id))
-  const given = (config.startOrder ?? []).filter((id) => known.has(id))
-  const order = given.length === riders.length ? given : config.adaptive ? adaptiveStartOrder(riders, hilly) : strengthOrder(riders, hilly)
+  const order = ttStartOrder(riders, config, hilly)
   const target: Record<number, number> = {}
   const pacing: Record<number, TTPacing> = {}
   const sr: SpeedRider = { weightKg: 70, cda: 0.32, crr: CRR }

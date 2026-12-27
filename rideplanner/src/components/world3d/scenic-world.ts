@@ -278,7 +278,7 @@ export function createScenicWorld(
     rider.pose(state.crank, state.wheel, state.standK, undefined, state.v, reducedMotion ? undefined : stroke, reducedMotion ? undefined : raceProps.coast)
   }
 
-  const updateCamera = (dt: number) => {
+  const updateCamera = (dt: number, timeTrial: boolean) => {
     const R = rider.group.position
     let shadowTarget = R
     if (state.cam === 'chase') {
@@ -371,6 +371,7 @@ export function createScenicWorld(
       low: det.tier === 'low',
       still: reducedMotion,
       aspect: camera.aspect,
+      timeTrial,
       racers: racerProvider ? racerProvider(state.s, 0) : null,
       powerW: state.power,
       riderPos: outPos,
@@ -487,12 +488,13 @@ export function createScenicWorld(
     }
 
     placeRider(dt)
-    updateCamera(dt)
+    const props = racePropsProvider?.() ?? null
+    updateCamera(dt, !!props?.tt)
 
     ghosts.update(ghostProvider ? ghostProvider(state.s) : null, state.s, simDt, reducedMotion)
     const racersNow = racerProvider ? racerProvider(state.s, simDt) : null
     racers.update(racersNow, state.s, simDt, reducedMotion)
-    raceProps.update(racePropsProvider ? racePropsProvider() : null, simDt, camera.position, reducedMotion)
+    raceProps.update(props, simDt, camera.position, reducedMotion)
 
     const t0 = performance.now()
     if (!tv.duelActive() || !drawDuel(racersNow, state.s)) atelier.render(camera)

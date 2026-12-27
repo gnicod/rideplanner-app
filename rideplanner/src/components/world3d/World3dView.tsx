@@ -83,6 +83,9 @@ import { useRace, type RaceStageContext } from '../race-mode/use-race'
 import { RACE_MAX_SPEED_MS, type Race } from '../../lib/race/race'
 import type { FieldConfig } from '../../lib/race/riders'
 import { RaceSetup } from '../race-mode/RaceSetup'
+import { allowTvProfile } from './tv-race-profile'
+import { TvRaceProfile } from './TvRaceProfile'
+import { TTBoard } from '../race-mode/CheckTimes'
 import { RaceHud } from '../race-mode/RaceHud'
 import { RaceErgBar } from '../race-mode/RaceErgBar'
 import { useRaceErg } from '../race-mode/use-race-erg'
@@ -1170,7 +1173,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   // No TV shot while the race needs the rider: the ramp countdown, the last 5 km, a turn to pull,
   // an intermediate sprint or KOM line within 400 m (the scene adds the rider's own attacks)
   const rh = race.active ? race.hud : null
-  const tvBusy = counting || !!race.results || (!!rh && !rh.finished && (rh.kmToGo < 5 || (!!rh.nextLine && rh.nextLine.km < 0.4)))
+  const tvBusy = counting || !!race.results || (!!rh && !rh.finished && (rh.kmToGo < (rh.tt ? 0.4 : 5) || (!!rh.nextLine && rh.nextLine.km < 0.4)))
   useEffect(() => { worldRef.current?.setTvBusy(tvBusy) }, [tvBusy, status.kind])
   // Match the HUD's selected sensor. A real zero is different from a
   // missing cadence reading. Neither changes resistance or race physics.
@@ -1504,6 +1507,12 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     setPaused(false)
   }
   const broadcastRoomy = roomyView(viewSize.width, viewSize.height)
+  const ttBoard = !trayOpen && !race.results && !hudHidden ? race.hud?.tt : null
+  const tvProfileShown = ttBoard && tvShot && route && hud && !openEnded && allowTvProfile(ttBoard, viewSize.width, viewSize.height)
+  const ttPins = tvProfileShown ? ttBoard.live.filter(r => !r.finished).sort((a, b) => a.kmToGo - b.kmToGo).map(r => ({
+    id: r.id, atM: route.track.total - r.kmToGo * 1000, colour: r.colour, size: 1, hasUser: r.user,
+    label: 'break' as const, soloName: r.name, jerseys: [], gapS: r.stage?.gapS ?? 0,
+  })) : []
   const broadcastShown = ready && !!race.hud?.broadcast && raceViewMode === 'tv' && !race.results && !hudHidden
   // Camera shots continue in TV mode; their transient captions yield to the broadcast stack.
   const tvStatusHidden = broadcastShown
@@ -1534,7 +1543,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       {riding && !ride.done && companion !== 'disabled' && ((ride.coachOwner && ride.coachOwner !== DEVICE) || companion !== 'off') && <Suspense fallback={null}>
         <CompanionHost notices={notices} key={ride.coachOwner ?? 'guest'} world={openWorld?.id} scenic={!!scenic || !!scenicWorld}
           scene={{
-            state: { weather: weatherPick, season: seasonPick, time: timePick, solar: solarMinutes, night: nightWorld, live: !scenicWorld, raceMode: raceActive && race.hud?.broadcast ? raceViewMode : null },
+            state: { weather: weatherPick, season: seasonPick, time: timePick, solar: solarMinutes, night: nightWorld, live: !scenicWorld, raceMode: raceActive && (race.hud?.broadcast || race.hud?.tt) ? raceViewMode : null },
             weather: pickWeather, season: pickSeason, time: pickTime, solar: pickSolar, raceMode: pickRaceViewMode,
           }}
           openEnded={openEnded} localM={hud?.distanceM ?? 0} race={race.results ? null : race.hud} raceErg={raceErg} ride={ride} name={routeName || raceStage?.raceName || 'RidePlanner Ride'}
@@ -1640,7 +1649,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         </div>
       )}
 
-      {status.kind === 'ready' && race.hud && !race.results && !hudHidden && !broadcastShown && (
+      {status.kind === 'ready' && race.hud && !race.hud.tt && !race.results && !hudHidden && !broadcastShown && (
         <div className={`absolute ${racePanelPlace()} pointer-events-none`} data-testid="race-hud-place">
           <RaceHud hud={race.hud} onHop={race.hopWheel} roomy={broadcastRoomy}
             finishCamera={race.hud.kmToGo <= 1 && tvPick !== 'off' ? race.finishCamera : undefined} />
@@ -1754,6 +1763,16 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
               <WorldNotes notes={notes} folded={false} />
             </div>
           )}
+          {ttBoard && race.hud && (
+            <div className="flex w-[min(100%-1.5rem,76rem)] items-end gap-2">
+              <TTBoard tt={ttBoard} tv={raceViewMode === 'tv' || !!tvShot} field={race.hud.field} />
+              {tvProfileShown && (
+                <TvRaceProfile alongsideBoard track={route.track} atM={route.track.total - hud.toGoM}
+                  toGoM={hud.toGoM} groups={ttPins} racers={ttPins.filter(r => !r.hasUser)}
+                  title={routeName || raceStage?.raceName} isTimeTrial layout={layout} />
+              )}
+            </div>
+          )}
           {/* The drawer and the bar share one column: on a TV the drawer's right edge is the bar's */}
           <div className={layout === 'tv' ? 'w-[min(100%-1.5rem,76rem)] mb-3 flex flex-col items-end' : 'w-full flex flex-col items-end'}>
           {trayOpen && (
@@ -1840,7 +1859,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
               </div>
             ) : null}
             right={<ControlsToggle open={trayOpen} onToggle={() => setTrayPick({ riding, open: !trayOpen })} controlsId={trayId} />}
-            profile={route && hud && !openEnded ? <RideProfile track={route.track} atM={route.track.total - hud.toGoM} className={layout === 'portrait' ? 'h-7' : layout === 'tv' ? 'h-11' : 'h-8'} /> : null}
+            profile={!tvProfileShown && route && hud && !openEnded ? <RideProfile track={route.track} atM={route.track.total - hud.toGoM} className={layout === 'portrait' ? 'h-7' : layout === 'tv' ? 'h-11' : 'h-8'} /> : null}
             keys={trainerRide ? (trainerData && <TrainerKeys draftCue={draftCue} d={trainerData} size={KEY_SIZE[layout]} />) : hud && (
               <>
                 <KeyFig label={t('world3d.speedFig')} extra={draftCue}>
@@ -1916,7 +1935,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           tvPick={tvPick}
           onTv={pickTv}
           raceViewMode={raceViewMode}
-          onRaceViewMode={raceActive && race.hud?.broadcast ? pickRaceViewMode : undefined}
+          onRaceViewMode={raceActive && (race.hud?.broadcast || race.hud?.tt) ? pickRaceViewMode : undefined}
           invert={lookInvert}
           onInvert={pickInvert}
         />
