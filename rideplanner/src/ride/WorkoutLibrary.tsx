@@ -1,5 +1,5 @@
 import { FIELD } from '../components/ui/styles'
-import { AROUND_ROUTE_ID } from '../lib/free-ride/around-session'
+import { AROUND_ROUTE_ID, AROUND_MINUTES, timeGoal } from '../lib/free-ride/around-session'
 import { WorkoutDestination } from '../components/indoor/workout-destination'
 import { WorkoutDestinationPicker } from './WorkoutDestinationPicker'
 import { DEVICE } from '../lib/access'
@@ -89,6 +89,8 @@ export function WorkoutLibrary() {
     return { reason, id: pick.id, daily: reason === 'plan' ? pick.reason : null } as const
   }, [current, ftp, date, minutes])
 
+  const timed = minutes === 90 && (intensity === 'endurance' || intensity === 'all')
+    ? timeGoal(minutes, t('rideApp.timedRide'), ftp, date) : null
   const name = selected ? t('indoor.sessions.' + selected) : ''
   const plan = useMemo(() => selected && rideWorkout(selected, name, ftp, date), [selected, name, ftp, date])
   const advice = useMemo(() => recommend(plan, current?.context ?? null, current?.rides ?? []), [plan, current])
@@ -135,7 +137,7 @@ export function WorkoutLibrary() {
             setSelected(null)
           }}>
             <option value="0">{t('rideApp.library.all')}</option>
-            {[30, 45, 60].map(m => <option key={m} value={m}>{m} min</option>)}
+            {AROUND_MINUTES.map(m => <option key={m} value={m}>{m} min</option>)}
           </select>
         </label>
         <label className="min-w-0">{t('rideApp.library.effort')}
@@ -159,6 +161,13 @@ export function WorkoutLibrary() {
         </label>
       </div>
       <ul className="grid items-start gap-3 md:grid-cols-2" data-testid="workout-library">
+        {timed && <li className="rounded-2xl border border-border bg-bg-card p-4">
+          <h3 className="font-semibold">{timed.workout.name} · 90 min</h3>
+          <p className={HINT}>{t('rideApp.library.endurance')} · {timed.workout.steps[0].wattsStart} W</p>
+          <button type="button" className={BUTTON_SECONDARY + ' mt-3 w-full'} disabled={isLoading || !owner || !ride}
+            onClick={() => pick(timed)}>{t('rideApp.hub.rideNow')}</button>
+        </li>}
+        {!timed && matches.length === 0 && <li className={HINT} role="status">{t('rideApp.libraryEmpty')}</li>}
         {matches.map(id => {
           const session = SESSIONS[id]
           const open = selected === id

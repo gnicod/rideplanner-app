@@ -16,6 +16,7 @@ const shows: Record<LivingRegion, Labels> = {
   catalunya: ['Human towers', 'Tours humaines', 'Castells'],
   jura: ['Pasture parade', 'Fête des alpages', 'Fiesta de los pastos'],
   alps: ['Hang gliders', 'Deltaplanes', 'Alas delta'],
+  ardennes: ['Vintage classic', 'Classique rétro', 'Clásica retro'],
   dales: ['Sheepdog trials', 'Chiens de berger', 'Perros pastores'],
   outback: ['Wild horses', 'Chevaux sauvages', 'Caballos salvajes'],
   canaries: ['Volcanic vents', 'Cheminées volcaniques', 'Chimeneas volcánicas'],

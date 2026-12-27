@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { setOwner } from '../access'
+import { describe, expect, it } from 'vitest'
 import { scaleFieldToFtp } from './adaptive-ftp'
 import type { RaceResults } from './race'
 import type { LocalRace, StageResultsWire } from './race-local'
@@ -15,16 +14,12 @@ import {
 import {
   buildRiderFiche,
   computeUcrStandings,
-  readUcrWindow,
-  ROLLING_52W_MS,
   stageGcMultiplier,
   UCR_DIFFICULTY_MULT,
   UCR_JERSEY_POINTS,
   UCR_ONEDAY_POINTS,
   UCR_STAGE_POINTS,
-  writeUcrWindow,
 } from './ucr'
-import { simulateCalendarForWindow } from './world-calendar'
 
 const YEAR = 2026
 const NOW_MS = Date.UTC(YEAR, 9, 20, 12, 0, 0) // Oct 20, 2026 (full calendar season elapsed)
@@ -106,11 +101,6 @@ function makeOneDayRace(opts: {
   }
 }
 
-afterEach(() => {
-  setOwner()
-  vi.unstubAllGlobals()
-})
-
 describe('seasonRoster & seasonal form', () => {
   it('is deterministic with stable year-independent IDs, unique names, and valid form curves', () => {
     const a = seasonRoster(YEAR)
@@ -161,31 +151,44 @@ describe('seasonRoster & seasonal form', () => {
   })
 })
 
-describe('UCR world calendar', () => {
-  it('simulates deterministic past-only events with realistic #1 season points', () => {
-    const roster = seasonRoster(YEAR)
-    const startMs = NOW_MS - ROLLING_52W_MS
-    const a = simulateCalendarForWindow(startMs, NOW_MS, roster)
-    const b = simulateCalendarForWindow(startMs, NOW_MS, roster)
-    expect(a.length).toBeGreaterThanOrEqual(15)
-    expect(a).toEqual(b)
-    expect(a.every((e) => e.dateMs >= startMs && e.dateMs <= NOW_MS)).toBe(true)
-
-    const midMarch = Date.UTC(YEAR, 2, 15, 12, 0, 0)
-    const partial = simulateCalendarForWindow(Date.UTC(YEAR, 0, 1), midMarch, roster)
-    expect(partial.length).toBeLessThan(a.length)
-    expect(partial.every((e) => e.dateMs <= midMarch)).toBe(true)
-
-    const summary = computeUcrStandings([], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: true })
-    expect(summary.calendarRacesCounted).toBe(a.length)
-    expect(summary.userRacesCounted).toBe(0)
-    expect(summary.riders[0].points).toBeGreaterThanOrEqual(150)
-    expect(summary.riders[0].points).toBeLessThanOrEqual(800)
-    expect(summary.riders.every((r) => r.h2h.userAhead === 0 && r.h2h.botAhead === 0)).toBe(true)
+describe('UCR best ten and rider history', () => {
+  it('rotates opponents between races, keeping a repeatable field for each tour', () => {
+    const cfg = { size: 20, difficulty: 'amateur' as const, seasonYear: YEAR, user: USER }
+    const ids = buildSeasonField(cfg, 23).riders.slice(1).map(p => p.rosterId!)
+    const next = { ...cfg, previousOpponents: ids }
+    const field = buildSeasonField(next, 23)
+    expect(field.riders).toHaveLength(20)
+    expect(field.riders.some(p => ids.includes(p.rosterId!))).toBe(false)
+    expect(createStageRace(next, 3, 23).field).toEqual(field)
+    const large = buildSeasonField({ ...cfg, size: 40 }, 31).riders.slice(1).map(p => p.rosterId!)
+    const rotated = buildSeasonField({ ...cfg, size: 40, previousOpponents: large }, 32)
+    expect(rotated.riders).toHaveLength(40)
+    expect(rotated.riders.filter(p => large.includes(p.rosterId!))).toHaveLength(6)
   })
-})
 
-describe('UCR standings, 52-week rolling window & rider fiche', () => {
+  it('counts ten best scores per rider, retaining every race and ignoring time away', () => {
+    const races = Array.from({ length: 12 }, (_, i) => makeOneDayRace({
+      clientId: String(i), name: 'Classic', seed: i + 1, difficulty: i === 0 ? 'pro' : i > 9 ? 'easy' : 'normal',
+    }))
+    expect(computeUcrStandings([]).riders.every(r => !r.points)).toBe(true)
+    const board = computeUcrStandings(races, { nowMs: NOW_MS })
+    expect(board.user?.points).toBe(1050)
+    expect(board.user?.races).toBe(12)
+    expect(board.user?.countedRaceIds).toHaveLength(10)
+    expect(board.user?.countedRaceIds).not.toContain('11')
+    const later = computeUcrStandings([...races].reverse(), { nowMs: Date.UTC(2030, 0) })
+    expect(later.riders.map(r => [r.rosterId, r.points])).toEqual(board.riders.map(r => [r.rosterId, r.points]))
+    for (const rider of board.riders.filter(r => !r.isUserMate)) {
+      expect(rider.races).toBe(12)
+      expect(rider.countedRaceIds).toHaveLength(10)
+      expect(rider.points).toBe(rider.breakdown.oneDay)
+    }
+    const bot = board.riders.find(r => !r.isUser && !r.isUserMate)!
+    const history = buildRiderFiche(bot.rosterId, races, { nowMs: NOW_MS })!.history
+    expect(history).toHaveLength(12)
+    expect(history.map(h => h.points).sort((a,b) => b-a).slice(0,10).reduce((a,b) => a+b, 0)).toBe(bot.points)
+  })
+
   it('scores one-day races with difficulty multiplier, excludes DNFs, and tracks H2H strictly from shared races', () => {
     const race = makeOneDayRace({
       clientId: 'od-1',
@@ -196,7 +199,7 @@ describe('UCR standings, 52-week rolling window & rider fiche', () => {
       raceDateMs: NOW_MS - 10 * 86_400_000,
       orderIds: (ids) => [ids[3], ids[0], ids[1], ...ids.slice(2).filter((id) => id !== ids[3])],
     })
-    const summary = computeUcrStandings([race], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: false })
+    const summary = computeUcrStandings([race], { nowMs: NOW_MS, includeCalendar: false })
     expect(summary.userRacesCounted).toBe(1)
 
     const winnerProfile = race.state.field.riders[3]
@@ -244,7 +247,7 @@ describe('UCR standings, 52-week rolling window & rider fiche', () => {
       updatedAt: dMs,
     }
 
-    const mid = computeUcrStandings([inProgress], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: false })
+    const mid = computeUcrStandings([inProgress], { nowMs: NOW_MS, includeCalendar: false })
     const winnerRid = state0.field.riders[aiWinnerId].rosterId!
     const midWinner = mid.riders.find((r) => r.rosterId === winnerRid)!
     expect(midWinner.points).toBe(UCR_STAGE_POINTS[0])
@@ -254,7 +257,7 @@ describe('UCR standings, 52-week rolling window & rider fiche', () => {
     const s2 = makeWire(order, aiKomId)
     const state2 = applyStageResults(state1, toRaceResults(s2))
     const completed: LocalRace = { ...inProgress, state: state2, stageResults: [s1, s2] }
-    const fin = computeUcrStandings([completed], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: false })
+    const fin = computeUcrStandings([completed], { nowMs: NOW_MS, includeCalendar: false })
     const finWinner = fin.riders.find((r) => r.rosterId === winnerRid)!
     const gcPts = Math.round(UCR_ONEDAY_POINTS[0] * stageGcMultiplier(2))
     const st = standings(state2)
@@ -267,10 +270,18 @@ describe('UCR standings, 52-week rolling window & rider fiche', () => {
     expect(finWinner.breakdown.jerseys).toBe(expectedJerseys)
     expect(finWinner.points).toBe(UCR_STAGE_POINTS[0] * 2 + gcPts + expectedJerseys)
     expect(finWinner.wins).toBe(1)
+    expect(finWinner.countedRaceIds).toEqual([completed.clientId])
     expect(finWinner.jerseys.yellow).toBe(1)
+    expect(computeUcrStandings([inProgress]).calendarRacesCounted).toBe(0)
+    const board = computeUcrStandings([completed])
+    const other = board.riders.find(r => r.countedRaceIds[0]?.startsWith('parallel-'))!
+    expect(other.races).toBe(1)
+    expect(other.raceDays).toBe(2)
+    expect(other.h2h).toEqual({ userAhead: 0, botAhead: 0 })
+    expect(buildRiderFiche(other.rosterId, [completed])?.history[0].points).toBe(other.points)
   })
 
-  it('respects rolling 52-week cutoff, season window, persisted preference, and builds mixed fiche history', () => {
+  it('keeps older results and never simulates opponents twice', () => {
     const inside51w = makeOneDayRace({
       clientId: 'r-51w',
       name: 'Late Autumn Classic',
@@ -286,57 +297,17 @@ describe('UCR standings, 52-week rolling window & rider fiche', () => {
       raceDateMs: NOW_MS - 53 * 7 * 86_400_000,
     })
 
-    const rolling = computeUcrStandings([inside51w, outside53w], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: true })
-    expect(rolling.userRacesCounted).toBe(1)
-
-    const season2026 = computeUcrStandings([inside51w, outside53w], { window: { kind: 'season', year: YEAR }, nowMs: NOW_MS, includeCalendar: false })
-    expect(season2026.userRacesCounted).toBe(0)
-
-    const season2025 = computeUcrStandings([inside51w, outside53w], { window: { kind: 'season', year: YEAR - 1 }, nowMs: NOW_MS, includeCalendar: false })
-    expect(season2025.userRacesCounted).toBe(2)
-
+    outside53w.config.calendarEventId = 'cal-2025-strade-rosse'
+    const board = computeUcrStandings([inside51w, outside53w], { nowMs: NOW_MS })
+    expect(board.userRacesCounted).toBe(2)
+    expect(board.playedCalendarMap['strade-rosse']).toBe('r-53w')
     const botRid = inside51w.state.field.riders.find((p) => !p.isUser && p.rosterId && !p.rosterId.includes('-mate-'))!.rosterId!
-    const fiche = buildRiderFiche(botRid, [inside51w], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: true })!
+    const fiche = buildRiderFiche(botRid, [inside51w], { nowMs: NOW_MS, includeCalendar: true })!
     expect(fiche.history.some((h) => h.source === 'user')).toBe(true)
-    expect(fiche.history.some((h) => h.source === 'calendar')).toBe(true)
+    expect(fiche.history.some((h) => h.source === 'calendar')).toBe(false)
     expect(fiche.formCurve).toHaveLength(12)
     expect(fiche.teammates).toHaveLength(5)
-    expect(buildRiderFiche(USER_ROSTER_ID, [inside51w], { window: { kind: 'rolling52' }, nowMs: NOW_MS })?.isUser).toBe(true)
-    expect(buildRiderFiche('does-not-exist', [inside51w], { window: { kind: 'rolling52' }, nowMs: NOW_MS })).toBeNull()
-
-    // Window preference persistence is owner-scoped
-    const map = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => map.set(k, v),
-    })
-    setOwner('alice')
-    expect(readUcrWindow()).toEqual({ kind: 'rolling52' })
-    writeUcrWindow({ kind: 'season', year: 2025 })
-    expect(readUcrWindow()).toEqual({ kind: 'season', year: 2025 })
-    setOwner('bob')
-    expect(readUcrWindow()).toEqual({ kind: 'rolling52' })
-  })
-
-  it('replaces a simulated calendar event when the user rides it', () => {
-    const roster = seasonRoster(YEAR)
-    const calRaces = simulateCalendarForWindow(NOW_MS - ROLLING_52W_MS, NOW_MS, roster)
-    const target = calRaces.find((c) => c.kind === 'one-day')!
-    const base = computeUcrStandings([], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: true })
-    expect(base.playedCalendarMap[target.id]).toBeUndefined()
-
-    const played = makeOneDayRace({
-      clientId: 'played-cal-1',
-      name: target.name,
-      seed: 99,
-      raceDateMs: target.dateMs,
-    })
-    played.config.calendarEventId = target.id
-
-    const after = computeUcrStandings([played], { window: { kind: 'rolling52' }, nowMs: NOW_MS, includeCalendar: true })
-    expect(after.playedCalendarMap[target.id]).toBe('played-cal-1')
-    expect(after.userRacesCounted).toBe(1)
-    expect(after.calendarRacesCounted).toBe(base.calendarRacesCounted - 1)
-    expect(after.racesCounted).toBe(base.racesCounted)
+    expect(buildRiderFiche(USER_ROSTER_ID, [inside51w], { nowMs: NOW_MS })?.isUser).toBe(true)
+    expect(buildRiderFiche('does-not-exist', [inside51w], { nowMs: NOW_MS })).toBeNull()
   })
 })

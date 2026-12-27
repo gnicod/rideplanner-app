@@ -1,9 +1,6 @@
 // UCR (Union Cycliste RidePlanner) classification engine.
-// Supports a configurable rolling 52-week window (default) or calendar season years.
-// Merges the rider's own LocalRace results with simulated UCR World Calendar results
-// for the persistent AI peloton, while keeping head-to-head strictly from shared races.
+// Each rider keeps their ten highest scoring races. Only shared races affect H2H.
 
-import { scopedKey } from '../access'
 import { raceDifficulty, type RaceDifficulty } from './difficulty'
 import type { Jersey } from './jerseys'
 import { localRaces, type LocalRace, type StageResultsWire } from './race-local'
@@ -21,94 +18,11 @@ import {
   type RiderRatings,
 } from './season-roster'
 import { standings } from './stage'
-import { simulateCalendarForWindow } from './world-calendar'
+import { simulateParallelRaces } from './world-calendar'
+import { UCR_ONEDAY_POINTS, UCR_STAGE_POINTS, UCR_DIFFICULTY_MULT, UCR_JERSEY_POINTS, stageGcMultiplier } from './ucr-points'
+export * from './ucr-points'
 
-/** Rolling 52-week window duration in milliseconds */
-export const ROLLING_52W_MS = 52 * 7 * 86_400_000
-
-/** UCR points for one-day race finishes (1st..15th), scaled by difficulty */
-export const UCR_ONEDAY_POINTS = [100, 75, 60, 50, 40, 35, 30, 25, 20, 15, 12, 10, 8, 6, 4] as const
-
-/** UCR points per stage finish in a stage race (1st..10th), scaled by difficulty */
-export const UCR_STAGE_POINTS = [30, 20, 15, 10, 8, 6, 4, 3, 2, 1] as const
-
-/** Difficulty multipliers so racing harder fields pays more UCR points */
-export const UCR_DIFFICULTY_MULT: Record<RaceDifficulty, number> = {
-  easy: 0.6,
-  normal: 1.0,
-  hard: 1.25,
-  pro: 1.5,
-}
-
-/** Final classification jersey bonuses on completed stage races, scaled by difficulty */
-export const UCR_JERSEY_POINTS = {
-  green: 35,
-  polka: 35,
-  white: 25,
-} as const
-
-/** Final GC points multiplier based on number of stages (clamped at 2.5x) */
-export function stageGcMultiplier(stages: number): number {
-  return Math.min(2.5, 0.8 + Math.max(1, stages) * 0.25)
-}
-
-export type UcrWindow = { kind: 'rolling52' } | { kind: 'season'; year: number }
-
-export function windowBounds(win: UcrWindow, nowMs = Date.now()): { startMs: number; endMs: number; labelYear: number } {
-  if (win.kind === 'rolling52') {
-    return {
-      startMs: nowMs - ROLLING_52W_MS,
-      endMs: nowMs,
-      labelYear: new Date(nowMs).getUTCFullYear(),
-    }
-  }
-  const yearStart = Date.UTC(win.year, 0, 1, 0, 0, 0)
-  const yearEnd = Date.UTC(win.year, 11, 31, 23, 59, 59, 999)
-  return {
-    startMs: yearStart,
-    // Never leak future calendar events in the current year
-    endMs: Math.min(yearEnd, nowMs),
-    labelYear: win.year,
-  }
-}
-
-export function availableUcrWindows(nowMs = Date.now()): UcrWindow[] {
-  const cur = new Date(nowMs).getUTCFullYear()
-  return [
-    { kind: 'rolling52' },
-    { kind: 'season', year: cur },
-    { kind: 'season', year: cur - 1 },
-  ]
-}
-
-const WINDOW_STORAGE_KEY = 'rideplanner:ucr-window-v1'
-
-export function readUcrWindow(): UcrWindow {
-  try {
-    const raw = localStorage.getItem(scopedKey(WINDOW_STORAGE_KEY))
-    if (!raw) return { kind: 'rolling52' }
-    const parsed = JSON.parse(raw) as Partial<UcrWindow>
-    if (parsed.kind === 'season' && typeof parsed.year === 'number' && Number.isInteger(parsed.year) && parsed.year >= 2000 && parsed.year <= 2100) {
-      return { kind: 'season', year: parsed.year }
-    }
-  } catch {
-    // Storage optional
-  }
-  return { kind: 'rolling52' }
-}
-
-export function writeUcrWindow(win: UcrWindow): void {
-  try {
-    localStorage.setItem(scopedKey(WINDOW_STORAGE_KEY), JSON.stringify(win))
-  } catch {
-    // Storage optional
-  }
-}
-
-export function sameUcrWindow(a: UcrWindow, b: UcrWindow): boolean {
-  if (a.kind !== b.kind) return false
-  return a.kind === 'rolling52' ? true : b.kind === 'season' && a.year === b.year
-}
+export const UCR_RESULT_LIMIT = 10
 
 /** Timestamp (ms) of when a race took place */
 export function raceDateMsOf(race: Pick<LocalRace, 'config' | 'updatedAt'>): number {
@@ -125,7 +39,6 @@ export function raceSeasonYear(race: Pick<LocalRace, 'config' | 'updatedAt'>): n
 }
 
 export interface UcrOptions {
-  window?: UcrWindow
   nowMs?: number
   userName?: string
   includeCalendar?: boolean
@@ -198,6 +111,7 @@ export interface UcrRiderStandingRow {
   isUser: boolean
   isUserMate: boolean
   points: number
+  countedRaceIds: string[]
   breakdown: UcrPointsBreakdown
   races: number
   raceDays: number
@@ -229,7 +143,6 @@ export interface UcrTeamStandingRow {
 }
 
 export interface UcrSeasonSummary {
-  window: UcrWindow
   seasonYear: number
   racesCounted: number
   userRacesCounted: number
@@ -246,7 +159,6 @@ export interface UcrSeasonSummary {
 }
 
 export interface RiderFiche extends UcrRiderStandingRow {
-  window: UcrWindow
   seasonYear: number
   /** 1-based rank among seasonal AI riders sharing the same personality (null for User) */
   specialtyRank: number | null
@@ -300,16 +212,27 @@ function pushRecent(list: Array<{ dateMs: number; pos: number }>, dateMs: number
   list.push({ dateMs, pos })
 }
 
-/** Compute UCR individual & team classifications for a window (default rolling 52 weeks) */
+function eligibleRaces(races: readonly LocalRace[]) {
+  return races.filter(race => race.state.done > 0 &&
+    race.state.field.riders.some(p => !p.isUser && p.rosterId && seasonRoster(raceSeasonYear(race)).byId.has(normalizeRosterId(p.rosterId))))
+    .sort((a, b) => raceDateMsOf(a) - raceDateMsOf(b) || a.clientId.localeCompare(b.clientId))
+}
+
+function parallelResults(race: LocalRace) {
+  if (race.state.done < race.stages.length) return []
+  const shared = new Set(race.state.field.riders.map(rosterIdOf))
+  const starters = seasonRoster(raceSeasonYear(race)).riders.filter(r => !shared.has(r.rosterId))
+  return simulateParallelRaces(race, starters, raceDateMsOf(race))
+}
+
 export function computeUcrStandings(
   races: readonly LocalRace[],
   opts: UcrOptions = {},
 ): UcrSeasonSummary {
   const nowMs = opts.nowMs ?? Date.now()
-  const win: UcrWindow = opts.window ?? { kind: 'rolling52' }
   const userName = opts.userName ?? 'You'
   const includeCalendar = opts.includeCalendar !== false
-  const { startMs, endMs, labelYear } = windowBounds(win, nowMs)
+  const labelYear = new Date(nowMs).getUTCFullYear()
   const roster = seasonRoster(labelYear)
   const rowsById = new Map<string, UcrRiderStandingRow>()
   const recentLog = new Map<string, Array<{ dateMs: number; pos: number }>>()
@@ -335,6 +258,7 @@ export function computeUcrStandings(
       isUser: false,
       isUserMate: false,
       points: 0,
+      countedRaceIds: [],
       breakdown: emptyBreakdown(),
       races: 0,
       raceDays: 0,
@@ -367,6 +291,7 @@ export function computeUcrStandings(
     isUser: true,
     isUserMate: false,
     points: 0,
+    countedRaceIds: [],
     breakdown: emptyBreakdown(),
     races: 0,
     raceDays: 0,
@@ -406,6 +331,7 @@ export function computeUcrStandings(
       isUser: false,
       isUserMate: true,
       points: 0,
+      countedRaceIds: [],
       breakdown: emptyBreakdown(),
       races: 0,
       raceDays: 0,
@@ -426,27 +352,33 @@ export function computeUcrStandings(
   let userRacesCounted = 0
   let calendarRacesCounted = 0
 
-  // Map calendarEventIds that the user has played (done > 0) so we replace simulated events
-  const eligible = races
-    .filter((race) => {
-      if (race.state.done <= 0) return false
-      const d = raceDateMsOf(race)
-      return d >= startMs && d <= endMs
-    })
-    .slice()
-    .sort((a, b) => raceDateMsOf(a) - raceDateMsOf(b))
+  const eligible = eligibleRaces(races)
+  const scores = new Map<string, Map<string, UcrPointsBreakdown>>()
+  function credit(row: UcrRiderStandingRow, id: string, key: keyof UcrPointsBreakdown, points: number) {
+    let results = scores.get(row.rosterId)
+    if (!results) {
+      results = new Map()
+      scores.set(row.rosterId, results)
+    }
+    let score = results.get(id)
+    if (!score) {
+      score = emptyBreakdown()
+      results.set(id, score)
+    }
+    score[key] += points
+  }
 
   const playedCalendarMap: Record<string, string> = {}
   for (const race of eligible) {
     const cid = race.config?.calendarEventId
-    if (typeof cid === 'string' && cid.length > 0) playedCalendarMap[cid] = race.clientId
+    if (typeof cid === 'string' && cid.length > 0) {
+      playedCalendarMap[cid] = race.clientId
+      playedCalendarMap[cid.replace(/^cal-\d{4}-/, '')] = race.clientId
+    }
   }
 
-  // 1) Simulated UCR World Calendar events (AI pros only — skipped when played by the user)
   if (includeCalendar) {
-    const calendarRaces = simulateCalendarForWindow(startMs, endMs, roster)
-    for (const cal of calendarRaces) {
-      if (playedCalendarMap[cal.id]) continue
+    for (const cal of eligible.flatMap(parallelResults)) {
       calendarRacesCounted++
       const isOneDay = cal.kind === 'one-day'
       for (const e of cal.entries) {
@@ -454,11 +386,10 @@ export function computeUcrStandings(
         if (!row) continue
         row.races++
         row.raceDays += cal.stagesTotal
-        row.points += e.points
-        row.breakdown.oneDay += e.oneDay
-        row.breakdown.gc += e.gc
-        row.breakdown.stages += e.stages
-        row.breakdown.jerseys += e.jerseysPts
+        credit(row, cal.id, 'oneDay', e.oneDay)
+        credit(row, cal.id, 'gc', e.gc)
+        credit(row, cal.id, 'stages', e.stages)
+        credit(row, cal.id, 'jerseys', e.jerseysPts)
         row.stageWins += e.stageWins
         if (e.position === 1) row.wins++
         if (e.position <= 3) row.podiums++
@@ -469,16 +400,8 @@ export function computeUcrStandings(
     }
   }
 
-  // 2) User-ridden races within [startMs, endMs]
-
   for (const race of eligible) {
     const riders = race.state.field.riders
-    const hasSeasonalRider = riders.some((p) => {
-      if (p.isUser || typeof p.rosterId !== 'string') return false
-      return roster.byId.has(normalizeRosterId(p.rosterId))
-    })
-    if (!hasSeasonalRider) continue
-
     userRacesCounted++
     const dMs = raceDateMsOf(race)
     const diff = raceDifficulty(race)
@@ -511,10 +434,10 @@ export function computeUcrStandings(
         row.races++
         row.raceDays++
         if (!fr.finished) continue
+        credit(row, race.clientId, 'oneDay', 0)
         if (fr.position <= 15) {
           const pts = Math.round(UCR_ONEDAY_POINTS[fr.position - 1] * diffMult)
-          row.points += pts
-          row.breakdown.oneDay += pts
+          credit(row, race.clientId, 'oneDay', pts)
         }
         if (fr.position === 1) row.wins++
         if (fr.position <= 3) row.podiums++
@@ -552,8 +475,7 @@ export function computeUcrStandings(
         if (!row) continue
         if (fr.position <= 10) {
           const pts = Math.round(UCR_STAGE_POINTS[fr.position - 1] * diffMult)
-          row.points += pts
-          row.breakdown.stages += pts
+          credit(row, race.clientId, 'stages', pts)
         }
         if (fr.position === 1) row.stageWins++
         if (!row.isUser && userStagePos > 0 && fr.position > 0) {
@@ -574,10 +496,10 @@ export function computeUcrStandings(
         if (!rid) continue
         const row = rowsById.get(rid) ?? ensureUserMate(rid)
         if (!row) continue
+        credit(row, race.clientId, 'gc', 0)
         if (pos <= 15) {
           const pts = Math.round(UCR_ONEDAY_POINTS[pos - 1] * gcMult * diffMult)
-          row.points += pts
-          row.breakdown.gc += pts
+          credit(row, race.clientId, 'gc', pts)
         }
         if (pos === 1) row.wins++
         if (pos <= 3) row.podiums++
@@ -595,8 +517,7 @@ export function computeUcrStandings(
         row.jerseys[jersey]++
         if (jersey !== 'yellow') {
           const bonus = Math.round(UCR_JERSEY_POINTS[jersey] * diffMult)
-          row.points += bonus
-          row.breakdown.jerseys += bonus
+          credit(row, race.clientId, 'jerseys', bonus)
         }
       }
       awardJersey(st.jerseys.yellow, 'yellow')
@@ -606,8 +527,19 @@ export function computeUcrStandings(
     }
   }
 
-  // Finalize recentPlaces (newest first) & hotStreak
+  // Cap the points breakdown only. Career statistics and head-to-heads include every race.
   for (const row of rowsById.values()) {
+    const best = Array.from(scores.get(row.rosterId) ?? [], ([id, score]) => ({
+      id, score, total: score.oneDay + score.stages + score.gc + score.jerseys,
+    })).sort((a, b) => b.total - a.total || a.id.localeCompare(b.id)).slice(0, UCR_RESULT_LIMIT)
+    for (const { id, score, total } of best) {
+      row.countedRaceIds.push(id)
+      row.points += total
+      row.breakdown.oneDay += score.oneDay
+      row.breakdown.gc += score.gc
+      row.breakdown.stages += score.stages
+      row.breakdown.jerseys += score.jerseys
+    }
     const log = recentLog.get(row.rosterId) ?? []
     log.sort((a, b) => b.dateMs - a.dateMs)
     row.recentPlaces = log.slice(0, 5).map((x) => x.pos)
@@ -672,7 +604,6 @@ export function computeUcrStandings(
   for (let i = 0; i < teams.length; i++) teams[i].rank = i + 1
 
   return {
-    window: win,
     seasonYear: labelYear,
     racesCounted: userRacesCounted + calendarRacesCounted,
     userRacesCounted,
@@ -694,9 +625,8 @@ export function buildRiderFiche(
 ): RiderFiche | null {
   const normalizedId = normalizeRosterId(rosterId)
   const nowMs = opts.nowMs ?? Date.now()
-  const win: UcrWindow = opts.window ?? { kind: 'rolling52' }
   const includeCalendar = opts.includeCalendar !== false
-  const { startMs, endMs, labelYear } = windowBounds(win, nowMs)
+  const labelYear = new Date(nowMs).getUTCFullYear()
   const summary = computeUcrStandings(races, opts)
   const target = summary.riders.find((r) => r.rosterId === normalizedId)
   if (!target) return null
@@ -714,13 +644,51 @@ export function buildRiderFiche(
     specialtyRank = idx >= 0 ? idx + 1 : null
   }
 
+  const history = riderRaceHistory(target, races, includeCalendar)
+
+  let teammateIds: string[] = []
+  if (target.isUser || target.isUserMate) {
+    teammateIds = [USER_ROSTER_ID, ...roster.userMates.map((m) => m.rosterId)].filter((id) => id !== normalizedId)
+  } else {
+    const team = roster.teams.find((t) => t.id === target.teamId)
+    if (team) teammateIds = team.riderIds.filter((id) => id !== normalizedId)
+  }
+
+  const teammates = teammateIds
+    .map((id) => summary.riders.find((r) => r.rosterId === id))
+    .filter((m): m is UcrRiderStandingRow => !!m)
+    .sort((a, b) => a.rank - b.rank)
+    .map((m) => ({
+      rosterId: m.rosterId,
+      name: m.name,
+      rank: m.rank,
+      points: m.points,
+      role: m.role,
+      personality: m.personality,
+      nationality: m.nationality,
+      colour: m.colour,
+    }))
+
+  return {
+    ...target,
+    seasonYear: labelYear,
+    specialtyRank,
+    specialtyTotal,
+    formCurve,
+    history,
+    teammates,
+  }
+}
+
+export function riderRaceHistory(target: UcrRiderStandingRow, races: readonly LocalRace[], includeCalendar = true) {
+  const normalizedId = target.rosterId
   const history: UcrRaceHistoryEntry[] = []
 
-  // Calendar race history (skipping any event the user played so it isn't double-counted)
+  const eligible = eligibleRaces(races)
   if (includeCalendar && !target.isUser && !target.isUserMate) {
-    const calendarRaces = simulateCalendarForWindow(startMs, endMs, roster)
-    for (const cal of calendarRaces) {
-      if (summary.playedCalendarMap[cal.id]) continue
+    for (const race of eligible) {
+      const cal = parallelResults(race).find(c => c.entries.some(e => e.rosterId === normalizedId))
+      if (!cal) continue
       const entry = cal.entries.find((e) => e.rosterId === normalizedId)
       if (!entry) continue
       history.push({
@@ -728,7 +696,7 @@ export function buildRiderFiche(
         raceName: cal.name,
         source: 'calendar',
         kind: cal.kind,
-        difficulty: 'normal',
+        difficulty: raceDifficulty(race),
         dateMs: cal.dateMs,
         done: true,
         stagesTotal: cal.stagesTotal,
@@ -743,13 +711,6 @@ export function buildRiderFiche(
       })
     }
   }
-
-  // Shared user race history
-  const eligible = races.filter((race) => {
-    if (race.state.done <= 0) return false
-    const d = raceDateMsOf(race)
-    return d >= startMs && d <= endMs
-  })
 
   for (const race of eligible) {
     const riders = race.state.field.riders
@@ -847,47 +808,13 @@ export function buildRiderFiche(
   }
 
   history.sort((a, b) => b.dateMs - a.dateMs)
-
-  let teammateIds: string[] = []
-  if (target.isUser || target.isUserMate) {
-    teammateIds = [USER_ROSTER_ID, ...roster.userMates.map((m) => m.rosterId)].filter((id) => id !== normalizedId)
-  } else {
-    const team = roster.teams.find((t) => t.id === target.teamId)
-    if (team) teammateIds = team.riderIds.filter((id) => id !== normalizedId)
-  }
-
-  const teammates = teammateIds
-    .map((id) => summary.riders.find((r) => r.rosterId === id))
-    .filter((m): m is UcrRiderStandingRow => !!m)
-    .sort((a, b) => a.rank - b.rank)
-    .map((m) => ({
-      rosterId: m.rosterId,
-      name: m.name,
-      rank: m.rank,
-      points: m.points,
-      role: m.role,
-      personality: m.personality,
-      nationality: m.nationality,
-      colour: m.colour,
-    }))
-
-  return {
-    ...target,
-    window: win,
-    seasonYear: labelYear,
-    specialtyRank,
-    specialtyTotal,
-    formCurve,
-    history,
-    teammates,
-  }
+  return history
 }
 
-/** Load races for the active owner and compute UCR classification using configured window */
+/** Load races for the active owner and compute UCR classification */
 export async function loadUcrStandings(opts: UcrOptions = {}): Promise<UcrSeasonSummary> {
   const races = await localRaces()
-  const win = opts.window ?? readUcrWindow()
-  return computeUcrStandings(races, { ...opts, window: win })
+  return computeUcrStandings(races, opts)
 }
 
 export { currentSeasonYear }

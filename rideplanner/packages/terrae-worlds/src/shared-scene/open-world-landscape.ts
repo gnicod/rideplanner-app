@@ -198,7 +198,7 @@ export function openWorldLandscape(
   const caps = { mode: 'crown' as const, k: freshSnow }
   const hero = heroMaterial(toon)
   const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
-  if (['jura', 'alps', 'dales', 'dolomites', 'pyrenees', 'japan', 'rockies', 'norway', 'iceland', 'asturias', 'china', 'peru', 'patagonia', 'newzealand', 'scotland', 'sweden', 'lapland', 'nepal'].includes(w.def.id)) {
+  if (['ardennes', 'jura', 'alps', 'dales', 'dolomites', 'pyrenees', 'japan', 'rockies', 'norway', 'iceland', 'asturias', 'china', 'peru', 'patagonia', 'newzealand', 'scotland', 'sweden', 'lapland', 'nepal'].includes(w.def.id)) {
     // Share the road's world-space snow line, including when changing
     // seasons mid-ride. Keep rock faces and vertical masonry exposed.
     rangeAir(mountainLight(land))

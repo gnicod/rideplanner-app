@@ -101,7 +101,7 @@ export function RideApp() {
   const isTab = route.name === 'home' || route.name === 'garage'
   return (
     // The scroll container: index.css locks html, body and #root (overflow hidden, for the planner's map)
-    <div data-testid="ride-scroll" className={`h-full overflow-y-auto overscroll-contain bg-bg-main text-text-main ${isTab ? 'scroll-pb-24 lg:scroll-pb-0 [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]' : ''}`}>
+    <div data-testid="ride-scroll" className={`h-full overflow-y-auto overscroll-contain bg-bg-main text-text-main ${isTab ? 'bg-[#10181b]! scroll-pb-24 lg:scroll-pb-0 [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]' : ''}`}>
       {isTab ? (
         <RideHome syncWaiting={waiting} page={route.name === 'garage' ? 'garage' : route.page} />
       ) : route.name === 'whatsNew' ? (
@@ -111,7 +111,7 @@ export function RideApp() {
           {route.name === 'strava' && <StravaLanding key={route.id} rideId={route.id} />}
           {route.name === 'route' && <RideRouteScreen key={hrefFor(route)} start={route.start} routeId={route.id} fromRace={route.fromRace} />}
           {route.name === 'scenic' && <ScenicRideScreen key={route.id} scenicId={route.id} />}
-          {route.name === 'raceNew' && <RaceNewScreen tourId={route.tour} key={route.tour ?? route.calendar ?? `${route.preset ?? ''}-${route.scenic ?? ''}`} preset={route.preset} scenic={route.scenic} calendar={route.calendar} calendarYear={route.calendarYear} />}
+          {route.name === 'raceNew' && <RaceNewScreen tourId={route.tour} initialMinutes={route.minutes} key={route.tour ? `${route.tour}-${route.minutes}` : route.calendar ?? `${route.preset ?? ''}-${route.scenic ?? ''}`} preset={route.preset} scenic={route.scenic} calendar={route.calendar} calendarYear={route.calendarYear} />}
           {route.name === 'race' && <RacePage key={route.id} clientId={route.id} />}
           {route.name === 'stage' && <RaceStageScreen key={`${route.id}-${route.n}`} clientId={route.id} n={route.n} />}
           {route.name === 'ucrRider' && <RiderFichePage key={route.id} rosterId={route.id} />}

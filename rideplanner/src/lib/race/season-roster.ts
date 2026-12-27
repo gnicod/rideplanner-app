@@ -322,7 +322,7 @@ export function riderFormCurve(rider: Pick<SeasonRider, 'peakDay' | 'secondaryPe
 }
 
 function buildRosterForYear(year: number): SeasonRoster {
-  // Always seed from CANONICAL_ROSTER_YEAR so the same 72 riders carry rolling 52-week points across year boundaries
+  // Always seed from CANONICAL_ROSTER_YEAR so the same 72 riders keep their UCR history across year boundaries
   const r = makeRng(CANONICAL_ROSTER_YEAR * 104729 + 13)
   const ageShift = year - CANONICAL_ROSTER_YEAR
   const usedNames = new Set<string>()
@@ -577,40 +577,54 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
 
   const otherCount = Math.max(0, size - riders.length)
   if (otherCount > 0) {
-    // Exclude the user's kit color on opposing teams only when we have enough teams
+    const previous = new Set(cfg.previousOpponents?.map(normalizeRosterId))
     const availableTeams = roster.teams.slice()
     const opposingTeamCount = Math.min(availableTeams.length, Math.max(3, Math.ceil(otherCount / 4)))
     const invited: SeasonTeam[] = []
     const pool = availableTeams.slice()
-    while (invited.length < opposingTeamCount && pool.length > 0) {
-      const chosen = pickWeighted(r, pool, (t) => Math.pow(teamAffinity(roster, t, mix), 1.4))
+    const freshSlots: number[] = []
+    let capacity = 0
+    // Include extra teams when needed to use all available fresh riders in a large field.
+    while (pool.length && (invited.length < opposingTeamCount || capacity < otherCount)) {
+      const fresh = pool.filter(t => t.riderIds.every(id => !previous.has(id)))
+      const chosen = pickWeighted(r, fresh.length ? fresh : pool, (t) => Math.pow(teamAffinity(roster, t, mix), 1.4))
       invited.push(chosen)
-      const idx = pool.indexOf(chosen)
-      if (idx >= 0) pool.splice(idx, 1)
+      pool.splice(pool.indexOf(chosen), 1)
+      const count = chosen.riderIds.filter(id => !previous.has(id)).length
+      freshSlots.push(count)
+      capacity += count
     }
 
-    // Distribute rider slots evenly across invited teams
-    const slots = new Array<number>(invited.length).fill(0)
-    for (let i = 0; i < otherCount; i++) slots[i % invited.length]++
+    // Fill each team evenly, allowing repeats only once all fresh riders are assigned.
+    const slots = invited.map(() => 0)
+    for (let i = 0; i < otherCount; i++) {
+      let best = -1
+      for (let j = 0; j < invited.length; j++) {
+        const limit = i < capacity ? freshSlots[j] : invited[j].riderIds.length
+        if (slots[j] < limit && (best < 0 || slots[j] < slots[best])) best = j
+      }
+      if (best < 0) break
+      slots[best]++
+    }
 
-    const firstTeamIndex = cfg.user ? 1 : 0
     for (let ti = 0; ti < invited.length; ti++) {
       const teamDef = invited[ti]
       const count = slots[ti]
       if (count <= 0) continue
-      const teamIndex = firstTeamIndex + ti
+      const teamIndex = teams.length
       const teamMembers: RiderProfile[] = []
       const squad = teamDef.riderIds.map((id) => roster.byId.get(id)!).filter(Boolean)
       const selected: SeasonRider[] = []
 
-      // Always invite the team leader so marquee rivals reappear race after race
-      const leader = squad.find((s) => s.rosterId === teamDef.leaderId) ?? squad[0]
+      const fresh = squad.filter(s => !previous.has(s.rosterId))
+      const leader = (fresh.length ? fresh : squad).find(s => s.rosterId === teamDef.leaderId)
       if (leader) selected.push(leader)
 
-      const rest = squad.filter((s) => s.rosterId !== leader?.rosterId)
+      const rest = squad.filter(s => s !== leader)
       const weights = MIX[mix]
       while (selected.length < count && rest.length > 0) {
-        const picked = pickWeighted(r, rest, (s) => {
+        const unused = rest.filter(s => !previous.has(s.rosterId))
+        const picked = pickWeighted(r, unused.length ? unused : rest, (s) => {
           const f = riderSeasonalForm(s, evalDateMs)
           return weights[s.personality] * (0.7 + s.skill * 0.5) * (1 + f.score * 0.2)
         })

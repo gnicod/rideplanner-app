@@ -1,3 +1,4 @@
+import { useWorkoutPreview } from './use-workout-preview'
 import { DurationPicker } from './DurationPicker'
 import { timeGoal } from '../../lib/free-ride/around-session'
 import { fitWorkout } from '../../lib/indoor/workout-duration'
@@ -76,6 +77,9 @@ export function RidePlan({ goal, focus, scenicHref, owner, history, readiness, l
   const plan = rideWorkout(session, name, ftp, date)
   const advice = recommend(plan, { readiness: readiness ?? null, rides: [] }, rides ?? [])
 
+  const guestPreview = !plan && scenicHref && pick && pick.reason !== 'completed' && readiness?.verdict !== 'rest'
+  useWorkoutPreview(guestPreview ? name : undefined, guestMinutes ?? SESSIONS[session].minutes)
+
   if (!plan) {
     const duration = guestMinutes ?? SESSIONS[session].minutes
     const preview = fitWorkout(SESSIONS[session], duration)
@@ -136,7 +140,7 @@ export function RidePlan({ goal, focus, scenicHref, owner, history, readiness, l
           {t('rideApp.today.reason.' + pick.reason)}
         </p>}
       </>}
-      <CoachPlan simple={!!scenicHref} startGroup={history !== undefined} key={plan.id + ':' + ftp} plan={plan} advice={advice} onPick={onPick}
+      <CoachPlan scheduled={!!planned && !choice && !showReason} simple={!!scenicHref} startGroup={history !== undefined} key={plan.id + ':' + ftp} plan={plan} advice={advice} onPick={onPick}
         readiness={readiness} load={load} daily={reason} purpose={t('rideApp.purpose.' + session)} />
       {pick && advice.reason !== 'rest' && (!scenicHref || destination === null) && (
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-bg-sunken p-1" role="group" aria-label={t('rideApp.library.time')}>

@@ -8,6 +8,7 @@ const districts = {
   catalunya: 'port',
   jura: 'pasture',
   alps: 'high',
+  ardennes: 'pasture',
   dales: 'moor',
   outback: 'red',
   canaries: 'port',

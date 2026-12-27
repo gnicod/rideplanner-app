@@ -18,7 +18,8 @@ import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp } from '../../lib/race/adaptive-f
 import { currentOwner } from '../../lib/access'
 import { raceSeed, rememberRace } from '../../lib/race/rating'
 import { currentSeasonYear } from '../../lib/race/season-roster'
-import { loadUcrStandings, readUcrWindow } from '../../lib/race/ucr'
+import { localRaces, previousOpponents } from '../../lib/race/race-local'
+import { computeUcrStandings } from '../../lib/race/ucr'
 import { useRaceHistory } from './use-race-seed'
 import type { FieldConfig, PersonalityMix } from '../../lib/race/riders'
 import { useRouteStore } from '../../store/route-store'
@@ -159,12 +160,15 @@ export function useRace(
   // A stage of a stage race is always a race
   const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
+  const previousRef = useRef<string[]>([])
   const ucrRanksRef = useRef<Record<string, number>>({})
   useEffect(() => {
     if (!enabled) return
     let live = true
-    void loadUcrStandings({ window: readUcrWindow(), userName: t('raceMode.you') }).then((s) => {
-      if (live) ucrRanksRef.current = s.rankByRosterId
+    void localRaces().then(races => {
+      if (!live) return
+      previousRef.current = previousOpponents(races)
+      ucrRanksRef.current = computeUcrStandings(races, { userName: t('raceMode.you') }).rankByRosterId
     }).catch(() => {})
     return () => { live = false }
   }, [enabled, t])
@@ -344,6 +348,7 @@ export function useRace(
       adaptive,
       learned: adaptive && seedPower.learned,
       seasonYear: currentSeasonYear(),
+      previousOpponents: query?.has('raceseed') ? undefined : previousRef.current,
       raceDateMs: Date.now(),
       user: { ftpW: seedFtpW, weightKg: u.kg, cda: u.cda, name: t('raceMode.you') },
       ...(s.format === 'itt' ? { format: 'itt' as const } : {}),
@@ -374,6 +379,9 @@ export function useRace(
     const r = stageConfig ? createRace(withWorld(stageConfig), profile, st!.seed) : createRace(withWorld(config), profile, seed)
     director.current = null
     cameraCue.current = undefined
+    if (!stageConfig) {
+      previousRef.current = r.data.field.riders.flatMap(p => p.rosterId && p.team !== 0 ? [p.rosterId] : [])
+    }
     setRaceSurface(r, world?.surfaceK ?? null)
     if (r.data.tt) {
       // A time trial: the riders who start before the user are already on the road; then the ramp

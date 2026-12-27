@@ -46,6 +46,7 @@ const regions: Record<string, Flora> = {
   provence: ['#c09773', '#9778ee', '#f8bf3e', 'parasol', '#617c29'],
   catalunya: scrub,
   atlantic: meadow,
+  ardennes: meadow,
   dales: meadow,
   alps: alpine,
   jura: alpine,

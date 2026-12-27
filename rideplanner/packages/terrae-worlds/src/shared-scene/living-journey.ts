@@ -9,6 +9,7 @@ export const journeys = {
   catalunya: 'balcony',
   jura: 'fir',
   alps: 'suspension',
+  ardennes: 'abbey',
   dales: 'abbey',
   outback: 'redrock',
   canaries: 'lava',

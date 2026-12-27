@@ -1,0 +1,23 @@
+@font-face {
+  font-family: 'Ride Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/ride/fonts/geist-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Ride Barlow';
+  font-weight: 700;
+  font-display: swap;
+  src: url('/ride/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+}
+
+.ride-home {
+  font-family: 'Ride Geist', system-ui, sans-serif;
+  --font-display: 'Ride Barlow', 'Ride Geist', system-ui, sans-serif;
+  --color-bg-main: #10181b;
+  --color-bg-card: #1b292d;
+  --color-bg-sunken: #142024;
+  --color-border: #314043;
+  --color-text-muted: #adbfbe;
+}

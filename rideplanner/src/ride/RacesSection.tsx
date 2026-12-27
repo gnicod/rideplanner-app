@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react'
-import { Bike, ChevronRight, Globe, Plus, Trophy } from 'lucide-react'
+import { SeriesCard, seriesPreview } from './RaceCard'
+import { DurationLimit } from './DurationLimit'
+import { segmentSpeed, riderFrom } from '../lib/ride-time'
+import { useEffect, useMemo, useState } from 'react'
+import { Bike, ChevronRight, Plus, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { coreSummary, type CoreSummary } from '../lib/race/stage-race'
 import { clockText } from '../lib/race/race-view'
 import { raceDifficulty } from '../lib/race/difficulty'
-import { currentSeasonYear } from '../lib/race/season-roster'
-import { loadUcrStandings, readUcrWindow, type UcrSeasonSummary } from '../lib/race/ucr'
+import { loadUcrStandings, type UcrSeasonSummary } from '../lib/race/ucr'
 import { CALENDAR_TEMPLATES } from '../lib/race/world-calendar'
 import { DifficultyChip } from '../components/race-mode/DifficultyChip'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { KitDot } from '../components/race-mode/StandingsTable'
 import { registerRaceStrings } from '../components/race-mode/strings'
-import { calendarEventId } from './calendar-courses'
 import { hrefFor } from './use-hash-route'
 import { listRaces, type RaceListItem } from './ride-races'
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, CARD, CARD_LINK, EMPTY, H2, HINT, LABEL } from './ride-ui'
@@ -43,24 +44,7 @@ function PlaceFigure({ sum, oneDay }: { sum: CoreSummary; oneDay: boolean }) {
 }
 
 function nextUnplayedCalendarEvent(playedMap: Record<string, string>) {
-  const now = new Date()
-  const year = now.getUTCFullYear()
-  const nowMs = now.getTime()
-  const upcoming = CALENDAR_TEMPLATES.find(
-    (tpl) => Date.UTC(year, tpl.month, tpl.day, 12) >= nowMs && !playedMap[calendarEventId(year, tpl.slug)],
-  )
-  if (upcoming) return { tpl: upcoming, year }
-  const unplayedPast = CALENDAR_TEMPLATES.slice().reverse().find(
-    (tpl) => !playedMap[calendarEventId(year, tpl.slug)],
-  )
-  return unplayedPast ? { tpl: unplayedPast, year } : { tpl: CALENDAR_TEMPLATES[0], year }
-}
-
-function terrainKey(terrain: string): string {
-  if (terrain === 'mountain') return 'rideApp.raceHub.terrainMountain'
-  if (terrain === 'hilly') return 'rideApp.raceHub.terrainHilly'
-  if (terrain === 'tt') return 'rideApp.raceHub.terrainTt'
-  return 'rideApp.raceHub.terrainFlat'
+  return CALENDAR_TEMPLATES.find(tpl => !playedMap[tpl.slug]) ?? CALENDAR_TEMPLATES[0]
 }
 
 /** Race > My races (#/races): hero active race, live UCR & next calendar event, recent results */
@@ -74,18 +58,31 @@ export function RacesSection() {
   useEffect(() => {
     let live = true
     void listRaces(getToken, isAuthenticated).then((list) => { if (live) setItems(list) })
-    void loadUcrStandings({ window: readUcrWindow(), userName: t('raceMode.you') }).then((s) => { if (live) setUcr(s) }).catch(() => {})
+    void loadUcrStandings({ userName: t('raceMode.you') }).then((s) => { if (live) setUcr(s) }).catch(() => {})
     return () => { live = false }
   }, [getToken, isAuthenticated, t])
 
-  const localItems = (items ?? []).filter((it): it is Extract<RaceListItem, { where: 'local' }> => it.where === 'local')
+  const [limit, setLimit] = useState(0)
+  const visible = useMemo(() => {
+    const rider = riderFrom(null, { effort: 'race' })
+    if (!limit) return items ?? []
+    return (items ?? []).filter(item => item.where === 'local' && item.race.stages.every(({ profile }) => {
+      let seconds = 0
+      for (let i = 1; i < profile.length; i++) {
+        const d = profile[i][0] - profile[i - 1][0]
+        if (d > 0) seconds += d / segmentSpeed(rider, (profile[i][1] - profile[i - 1][1]) / d)
+      }
+      return Math.round(seconds / 60) <= limit
+    }))
+  }, [items, limit])
+  const localItems = visible.filter((it): it is Extract<RaceListItem, { where: 'local' }> => it.where === 'local')
   const hero = localItems.find((it) => !coreSummary(it.race).done) ?? null
-  const otherActive = (items ?? []).filter((it) => {
+  const otherActive = visible.filter((it) => {
     if (it === hero) return false
     if (it.where === 'local') return !coreSummary(it.race).done
     return it.done < it.stages
   })
-  const finished = (items ?? []).filter((it) => {
+  const finished = visible.filter((it) => {
     if (it === hero) return false
     if (it.where === 'local') return coreSummary(it.race).done
     return it.done >= it.stages
@@ -103,104 +100,94 @@ export function RacesSection() {
         </a>
       </div>
 
-      {/* Active race hero card */}
-      {hero && (() => {
-        const race = hero.race
-        const sum = coreSummary(race)
-        const oneDay = race.kind === 'one-day'
-        const progress = t('raceMode.stagesDone', { done: sum.stagesDone, total: sum.stagesTotal })
-        return (
-          <div className={`${CARD} mt-4 border-accent/40 bg-gradient-to-br from-accent/10 via-bg-card to-bg-card p-5`} data-testid="race-hero-card">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-accent">
-                    {oneDay ? t('rideApp.raceHub.activeOneDay') : t('rideApp.raceHub.activeStageRace')}
-                  </span>
-                  <DifficultyChip difficulty={raceDifficulty(race)} />
-                  {!oneDay && sum.jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={20} />)}
+      {items && items.length > 0 && <div className="mt-4">
+        <DurationLimit value={limit} change={setLimit} stage />
+        {!visible.length && <p role="status" className={HINT}>{t('rideApp.libraryEmpty')}</p>}
+        {!!limit && items.some(item => item.where === 'account') && <p className={HINT}>{t('rideApp.hub.localFilter')}</p>}
+      </div>}
+
+      <div className="mt-4 grid items-start gap-4 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3 md:self-stretch">
+          {/* Active race hero card */}
+          {hero && (() => {
+            const race = hero.race
+            const sum = coreSummary(race)
+            const oneDay = race.kind === 'one-day'
+            const progress = t('raceMode.stagesDone', { done: sum.stagesDone, total: sum.stagesTotal })
+            return (
+              <div className={`${CARD} flex flex-1 flex-col justify-center border-accent/40 bg-gradient-to-br from-accent/10 via-bg-card to-bg-card p-5`} data-testid="race-hero-card">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-accent">
+                        {oneDay ? t('rideApp.raceHub.activeOneDay') : t('rideApp.raceHub.activeStageRace')}
+                      </span>
+                      <DifficultyChip difficulty={raceDifficulty(race)} />
+                      {!oneDay && sum.jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={20} />)}
+                    </div>
+                    <a href={hrefFor({ name: 'race', id: race.clientId })} className="mt-2 block font-display text-[26px] font-bold leading-tight text-text-main hover:text-accent">
+                      {race.name}
+                    </a>
+                    {sum.next && (
+                      <p className="mt-1 text-[14px] text-text-muted">
+                        {t('rideApp.raceNext', { n: sum.next.n, total: sum.stagesTotal })}: <strong className="text-text-main">{sum.next.name}</strong>
+                        {' · '}<span className="tabular-nums">{t('rideApp.km', { km: (sum.next.distanceM / 1000).toFixed(1) })}</span>
+                      </p>
+                    )}
+                  </div>
+                  {sum.gcPlace > 0 && <PlaceFigure sum={sum} oneDay={oneDay} />}
                 </div>
-                <a href={hrefFor({ name: 'race', id: race.clientId })} className="mt-2 block font-display text-[26px] font-bold leading-tight text-text-main hover:text-accent">
-                  {race.name}
-                </a>
-                {sum.next && (
-                  <p className="mt-1 text-[14px] text-text-muted">
-                    {t('rideApp.raceNext', { n: sum.next.n, total: sum.stagesTotal })}: <strong className="text-text-main">{sum.next.name}</strong>
-                    {' · '}<span className="tabular-nums">{t('rideApp.km', { km: (sum.next.distanceM / 1000).toFixed(1) })}</span>
-                  </p>
-                )}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+                  {!oneDay && (
+                    <div className="min-w-[180px] flex-1">
+                      <span className={LABEL}>{progress}</span>
+                      <div className="mt-1.5 flex"><StageProgress done={sum.stagesDone} total={sum.stagesTotal} label={progress} /></div>
+                    </div>
+                  )}
+                  {sum.next && (
+                    <a href={hrefFor({ name: 'stage', id: race.clientId, n: sum.next.n })} className={`${BUTTON_PRIMARY} min-h-11 px-5`}>
+                      <Bike size={18} aria-hidden="true" />
+                      {t('rideApp.rideStage', { n: sum.next.n })}
+                    </a>
+                  )}
+                </div>
               </div>
-              {sum.gcPlace > 0 && <PlaceFigure sum={sum} oneDay={oneDay} />}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-              {!oneDay && (
-                <div className="min-w-[180px] flex-1">
-                  <span className={LABEL}>{progress}</span>
-                  <div className="mt-1.5 flex"><StageProgress done={sum.stagesDone} total={sum.stagesTotal} label={progress} /></div>
-                </div>
-              )}
-              {sum.next && (
-                <a href={hrefFor({ name: 'stage', id: race.clientId, n: sum.next.n })} className={`${BUTTON_PRIMARY} min-h-11 px-5`}>
-                  <Bike size={18} aria-hidden="true" />
-                  {t('rideApp.rideStage', { n: sum.next.n })}
-                </a>
-              )}
-            </div>
-          </div>
-        )
-      })()}
+            )
+          })()}
 
-      {/* Empty state when no races exist yet */}
-      {items && items.length === 0 && (
-        <div className={`${EMPTY} mt-4 flex-col sm:flex-row sm:items-center`}>
-          <Trophy size={22} className="shrink-0 text-text-muted" aria-hidden="true" />
-          <p className="flex-1 text-[15px] text-text-main">{t('rideApp.noRaces')}</p>
-          <a href={hrefFor({ name: 'home', page: 'raceCalendar' })} className={`${BUTTON_SECONDARY} shrink-0`}>
-            {t('rideApp.raceHub.browseCalendar')}
-          </a>
-        </div>
-      )}
+          {/* Empty state when no races exist yet */}
+          {items && items.length === 0 && (
+            <div className={`${EMPTY} flex-1 flex-col justify-center p-5`}>
+              <Trophy size={22} className="shrink-0 text-text-muted" aria-hidden="true" />
+              <p className="text-[15px] text-text-main">{t('rideApp.noRaces')}</p>
+              <a href={hrefFor({ name: 'home', page: 'raceCalendar' })} className={`${BUTTON_SECONDARY} shrink-0`}>
+                {t('rideApp.raceHub.browseCalendar')}
+              </a>
+            </div>
+          )}
 
-      {/* Quick strip: UCR live summary + next playable calendar classic */}
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {ucr && ucr.riders[0] && (
-          <a href={hrefFor({ name: 'home', page: 'ucr' })} className={`${CARD_LINK} min-w-0`} data-testid="ucr-teaser-card">
-            <Trophy size={20} className="shrink-0 text-accent" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold text-text-main">
-                {t('rideApp.ucrBanner', {
-                  period: ucr.window.kind === 'rolling52' ? t('raceMode.ucr.window52w') : String(ucr.seasonYear),
-                  name: ucr.riders[0].isUser ? t('raceMode.you') : ucr.riders[0].name,
-                  pts: ucr.riders[0].points,
-                })}
-              </span>
-              {ucr.user && (
-                <span className="block truncate text-[12px] text-text-muted tabular-nums">
-                  {t('raceMode.ucr.yourStanding')}: #{ucr.user.rank} · {t('raceMode.ucr.ptsShort', { pts: ucr.user.points })}
+          {ucr && ucr.riders[0] && (
+            <a href={hrefFor({ name: 'home', page: 'ucr' })} className={`${CARD_LINK} min-w-0`} data-testid="ucr-teaser-card">
+              <Trophy size={20} className="shrink-0 text-accent" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-semibold text-text-main">
+                  {!ucr.riders[0].points ? t('rideApp.ucrTab') : t('rideApp.ucrBanner', {
+                    period: t('raceMode.ucr.bestTen'),
+                    name: ucr.riders[0].isUser ? t('raceMode.you') : ucr.riders[0].name,
+                    pts: ucr.riders[0].points,
+                  })}
                 </span>
-              )}
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-text-muted" aria-hidden="true" />
-          </a>
-        )}
-        <a
-          href={hrefFor({ name: 'raceNew', calendar: nextCal.tpl.slug, calendarYear: nextCal.year })}
-          className={`${CARD_LINK} min-w-0`}
-          data-testid="next-calendar-card"
-        >
-          <Globe size={20} className="shrink-0 text-[#3ccf6e]" aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-semibold text-text-main">
-              {t('rideApp.raceHub.nextOnCalendar', { name: nextCal.tpl.name })}
-            </span>
-            <span className="block truncate text-[12px] text-text-muted">
-              {t(terrainKey(nextCal.tpl.terrain))} · {nextCal.tpl.kind === 'stage' ? t('rideApp.stageCount', { count: nextCal.tpl.stages?.length ?? 1 }) : t('rideApp.oneDay')} · {currentSeasonYear()}
-            </span>
-          </span>
-          <span className="shrink-0 rounded-lg border border-border-strong bg-bg-sunken px-2.5 py-1 text-[12px] font-semibold text-text-main">
-            {t('rideApp.raceHub.enter')}
-          </span>
-        </a>
+                {ucr.user && (
+                  <span className="block truncate text-[12px] text-text-muted tabular-nums">
+                    {t('raceMode.ucr.yourStanding')}: {ucr.user.points ? `#${ucr.user.rank}` : '—'} · {t('raceMode.ucr.ptsShort', { pts: ucr.user.points })}
+                  </span>
+                )}
+              </span>
+              <ChevronRight size={18} className="shrink-0 text-text-muted" aria-hidden="true" />
+            </a>
+          )}
+        </div>
+        <SeriesCard event={seriesPreview(nextCal)} testId="next-calendar-card" />
       </div>
 
       {/* Additional active races */}

@@ -10,6 +10,7 @@ import { revermontSite } from './worlds/revermont'
 // Positions belong to roads. The weekly programme can change without moving a stamp.
 export const programmes = {
   catalunya: ['castellers', ['regatta', 'wine', 'gulls', 'cafe'], 'arcade', 'whale', '#f13732', '#ffd924'],
+  ardennes: ['vintage', ['cafe', 'orchard', 'sheep', 'falcons'], 'woods', 'migration', '#f7be31', '#d03c27'],
   jura: ['dairy', ['cheese', 'falcons', 'orchard', 'hay'], 'woods', 'migration', '#e13e32', '#f3d9a1'],
   alps: ['gliders', ['dairy', 'goats', 'cheese', 'falcons'], 'ice', 'migration', '#da3e33', '#58c5fd'],
   dales: ['sheepdogs', ['hay', 'orchard', 'sheep', 'tea'], 'rail', 'steam', '#0b918a', '#ffd769'],
@@ -109,6 +110,7 @@ export function offshore(p: LivingSite, H: (x: number, z: number) => number, rad
 // The featured ride still gets its advertised festival before the first fork.
 const outings: Record<LivingRegion, [Encounter, Encounter]> = {
   catalunya: ['regatta', 'wine'],
+  ardennes: ['cider', 'dairy'],
   jura: ['cheese', 'gliders'],
   alps: ['transhumance', 'goats'],
   dales: ['dairy', 'shearing'],

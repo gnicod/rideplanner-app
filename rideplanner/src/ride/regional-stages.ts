@@ -60,7 +60,7 @@ function timedPath(graph: WorldGraph, road: string, minutes: number, rider: Ride
 }
 
 /** Five distinct departures. Save the two biggest climbing days for the finale. */
-export function regionalStages(region: Region, minutes: StageRaceDuration, rider: Rider) {
+export function regionalStages(region: Region, minutes: StageRaceDuration | 60 | 90, rider: Rider) {
   const graph = new WorldGraph(compiledWorld(region.world))
   const paths = [...graph.w.roads.values()]
     .sort((a, b) => b.track.total - a.track.total)
