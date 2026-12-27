@@ -265,7 +265,13 @@ export function nextStageRef(core: RaceCore): NextStageRef | null {
   const format: RaceFormat = core.stages[i].format === 'itt' ? 'itt' : 'road'
   // The start list is decided here, once: reverse GC, or on a prologue reverse strength (by W/kg
   // on a hilly one), so Get ready and the engine always agree
-  const field = nextStageConfig(core.state).field
+  const config = nextStageConfig(core.state)
+  const field = config.field
+  // Virtual GC needs the fractional gaps that road tactics normally round.
+  if (format === 'itt' && st && config.standing) {
+    config.standing.placeSum = core.state.placeSum
+    config.standing.gcGapS = Object.fromEntries(st.gc.map(row => [row.id, row.gap]))
+  }
   const startOrder = format !== 'itt' ? undefined
     : st ? reverseGcOrder(st.gc.map((s) => s.id))
     : field ? (core.state.config.adaptive ? adaptiveStartOrder(field.riders, isHillyProfile(core.stages[i].profile ?? [])) : strengthOrder(field.riders, isHillyProfile(core.stages[i].profile ?? []))) : undefined
@@ -274,7 +280,7 @@ export function nextStageRef(core: RaceCore): NextStageRef | null {
     routeId: core.stages[i].routeId,
     name: core.stages[i].name,
     format,
-    config: { ...nextStageConfig(core.state), ...(jerseys ? { jerseys } : {}), ...(format === 'itt' ? { format, ...(startOrder ? { startOrder } : {}) } : {}) },
+    config: { ...config, ...(jerseys ? { jerseys } : {}), ...(format === 'itt' ? { format, ...(startOrder ? { startOrder } : {}) } : {}) },
     seed: nextStageSeed(core.state),
   }
 }

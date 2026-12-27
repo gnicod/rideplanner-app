@@ -75,6 +75,7 @@ export interface TvFrame {
   still: boolean
   aspect: number
   /** The racers this frame (null without a race) and the rider's power */
+  timeTrial?: boolean
   racers: readonly RaceRacerPosition[] | null
   powerW: number
   /** The rider camera this frame (the blend back goes to it) */
@@ -151,6 +152,7 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
   let autoGroup: number | undefined
   let busy = false
   let avgW = 0
+  let rearFirst = true
   let plan: ShotPlan | null = null
   let focus: Focus = 'rider'
   let gap: string | null = null
@@ -422,11 +424,12 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
       return false
     }
     // Keep the grid shot and workout pacers on the original shoulder camera.
-    if (p.kind === 'moto' && f.s >= 40 && f.racers?.some(r => r.raceGroup || r.cadence !== undefined)) {
+    if (p.kind === 'moto' && f.s >= 40 && (f.timeTrial || f.racers?.some(r => r.raceGroup || r.cadence !== undefined))) {
       const grade = gradeAt(d.track, f.s)
-      const nearby = f.racers.some(r => !r.still && Math.abs(r.distanceM - f.s) < 10)
-      p.moto = grade <= -0.035 ? 'rear' : grade >= 0.06 ? 'climb' : nearby ? 'side'
-        : f.racers.every(r => r.distanceM < f.s) ? 'solo' : 'front'
+      const nearby = f.racers?.some(r => !r.still && Math.abs(r.distanceM - f.s) < 10)
+      p.moto = grade <= -0.035 ? 'rear' : f.timeTrial ? (rearFirst ? 'rear' : 'front') : grade >= 0.06 ? 'climb' : nearby ? 'side'
+        : f.racers?.every(r => r.distanceM < f.s) ? 'solo' : 'front'
+      if (f.timeTrial) rearFirst = p.moto !== 'rear'
       p.motion = new MotoMotion(f.v)
     }
     plan = p

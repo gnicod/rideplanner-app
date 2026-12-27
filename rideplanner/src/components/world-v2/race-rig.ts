@@ -369,7 +369,7 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
         low: d.low,
         still: d.reducedMotion,
         aspect: f.aspect,
-        racers: tvRacers,
+        racers: tvRacers, timeTrial: !!ttNow,
         powerW: f.powerW,
         riderPos: f.camPos,
         riderLook: f.camLook,

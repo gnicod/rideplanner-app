@@ -65,49 +65,6 @@ function readOpen(roomy: boolean): boolean {
  * riders near you. Open by default on a TV or laptop (`roomy`); the rider's last choice is kept on the device
  */
 export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
-  if (hud.tt) return <TTPanel hud={hud} tt={hud.tt} roomy={roomy} />
-  return <RoadPanel hud={hud} finishCamera={finishCamera} onHop={onHop} roomy={roomy} folded={folded} onExpand={onExpand} />
-}
-
-const signed = (s: number) => `${s < 0 ? '−' : '+'}${clockText(Math.abs(s))}`
-
-/**
- * The time-trial panel: your time since the start, the next check, and at the last check your
- * place and the gap to the best time (and to your minute man), your battery
- */
-function TTPanel({ hud, tt, roomy }: { hud: Hud; tt: NonNullable<Hud['tt']>; roomy: boolean }) {
-  const { t } = useTranslation()
-  const last = tt.lastCheck
-  return (
-    <section className={`${PANEL} ${roomy ? 'w-60' : 'w-[13.5rem]'} px-3 py-1.5 font-display tabular-nums`} aria-label={t('raceMode.ttPanel')} data-testid="race-hud" data-format="itt">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className={LABEL}>{t('raceMode.ttElapsed')}</span>
-        <span className="text-[26px] font-bold leading-none" data-testid="tt-elapsed">{clockText(tt.elapsedS)}</span>
-      </div>
-      <p className="mt-0.5 font-sans text-[14px] text-white/90" data-testid="tt-next">
-        {tt.nextCheck ? t('raceMode.ttNext', { n: tt.nextCheck.n, km: tt.nextCheck.km.toFixed(1) }) : t('raceMode.ttFinishNext', { km: hud.kmToGo.toFixed(1) })}
-      </p>
-      <RaceGoals goals={hud.goals} />
-      {last && (
-        <p className="font-sans text-[14px] font-semibold text-white" data-testid="tt-last-check">
-          {last.gapBestS <= 0 ? t('raceMode.ttLastBest', { n: last.n }) : t('raceMode.ttLast', { n: last.n, place: last.place, gap: clockText(last.gapBestS) })}
-        </p>
-      )}
-      {last && last.gapPrevS !== null && <p className="font-sans text-[13px] text-white/80" data-testid="tt-vs-prev">{t('raceMode.ttVsPrev', { gap: signed(last.gapPrevS) })}</p>}
-      <div className="mt-1.5 flex items-center gap-2">
-        <span className="sr-only">{t('raceMode.battery')}</span>
-        <div className="flex-1"><Battery share={hud.battery} testId="race-battery" /></div>
-        {hud.blown ? (
-          <b className="font-sans text-[13px] text-[#ff9b9b]">{t('raceMode.empty')}</b>
-        ) : hud.batteryTimeS !== null && (
-          <span className="font-sans text-[12px] font-semibold text-[#f3c623] tabular-nums" data-testid="race-battery-drain">−{clockText(hud.batteryTimeS)}</span>
-        )}
-      </div>
-    </section>
-  )
-}
-
-function RoadPanel({ hud, finishCamera, onHop, roomy, folded, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onHop?: (dir: -1 | 1) => void; roomy: boolean; folded: boolean; onExpand?: () => void }) {
   const { t } = useTranslation()
   const [pick, setPick] = useState<{ roomy: boolean; open: boolean } | null>(null)
   // A resize across the TV threshold reads that screen's own choice. The broadcast overlay folds this panel.

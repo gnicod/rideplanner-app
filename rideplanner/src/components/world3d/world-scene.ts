@@ -1443,7 +1443,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     const tvPose = tv.frame({
       dt, s: state.s, v: state.v, rider: R, riding: !state.paused && !state.finished && !waiting, held: isLooking(look) || !!shot || !!review.cam || swoopT0 !== null,
-      low: det.tier === 'low', still: reducedMotion, aspect: camera.aspect, racers: tvRacers, powerW: state.power, riderPos: outPos, riderLook: outLook, riderFov: fov,
+      low: det.tier === 'low', still: reducedMotion, aspect: camera.aspect, racers: tvRacers, timeTrial: !!ttNow, powerW: state.power, riderPos: outPos, riderLook: outLook, riderFov: fov,
     })
     if (tvPose && !shot) {
       camera.position.set(tvPose.pos.x, tvPose.pos.y, tvPose.pos.z)

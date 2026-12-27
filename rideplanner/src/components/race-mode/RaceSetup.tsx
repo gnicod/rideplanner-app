@@ -5,7 +5,7 @@ import { FIELD_SIZES, MIXES, TEAMMATES, type RaceMode } from './use-race'
 import { DIFFICULTIES, type RaceDifficulty } from '../../lib/race/difficulty'
 import { DifficultyChip } from './DifficultyChip'
 import type { RaceConfig } from '../../lib/race/race'
-import { strengthOrder } from '../../lib/race/itt'
+import { ttStartOrder } from '../../lib/race/itt'
 
 const SEG_BTN = 'min-h-11 px-2 bg-bg-card text-[14px] font-semibold leading-tight text-text-main hover:bg-bg-sunken aria-pressed:bg-accent aria-pressed:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const COLS = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4']
@@ -52,10 +52,10 @@ export function DifficultyChoice({ value, onPick, testId }: { value: RaceDifficu
 function TTSlot({ config }: { config: RaceConfig }) {
   const { t } = useTranslation()
   const riders = config.field?.riders ?? []
-  const order = config.startOrder && config.startOrder.length === riders.length ? config.startOrder : strengthOrder(riders)
+  const order = ttStartOrder(riders, config)
   const at = order.findIndex((id) => riders[id]?.isUser)
   if (at < 0) return null
-  return <p className="text-[14px] text-text-muted" data-testid="race-tt-slot">{t('raceMode.ttSlot', { n: at + 1, total: order.length })}</p>
+  return <p className="text-[14px] text-text-muted" data-testid="race-tt-slot">{t(config.standing ? 'raceMode.ttGcSlot' : 'raceMode.ttSlot', { n: at + 1, total: order.length })}</p>
 }
 
 /** Clearable per-race FTP input used in both Get Ready (RaceSetup) and New Race (RaceNewScreen) */

@@ -65,6 +65,23 @@ export function reverseGcOrder(gc: readonly number[]): number[] {
   return gc.slice().reverse()
 }
 
+/** Keep the exact stage order (including GC tie-breaks). When only standings
+ * are available, use the gaps and give yellow the last slot even on a tie. */
+export function ttStartOrder(riders: readonly RiderProfile[], config: {
+  startOrder?: number[]
+  standing?: { yellow: number; gcGapS: Record<number, number> }
+  adaptive?: boolean
+}, hilly = false): number[] {
+  const ids = riders.map(r => r.id)
+  const known = new Set(ids)
+  const given = [...new Set(config.startOrder?.filter(id => known.has(id)))]
+  const st = config.standing
+  if (given.length === ids.length && (!st || given.at(-1) === st.yellow)) return given
+  if (st) return ids.sort((a, b) => Number(a === st.yellow) - Number(b === st.yellow)
+    || st.gcGapS[b] - st.gcGapS[a] || b - a)
+  return config.adaptive ? adaptiveStartOrder(riders, hilly) : strengthOrder(riders, hilly)
+}
+
 export type TTPacing = 'even' | 'negative'
 
 /** Rouleurs, diesels and domestiques hold back and finish hard; the others ride even */
