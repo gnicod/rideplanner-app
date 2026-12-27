@@ -65,9 +65,9 @@ function readOpen(roomy: boolean): boolean {
  * riders near you. "Your turn" with Skip and an empty battery show folded too: they ask for
  * action. Open by default on a TV or laptop (`roomy`); the rider's last choice is kept on the device
  */
-export function RaceHud({ hud, onSkip, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; onSkip?: () => void; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
+export function RaceHud({ hud, finishCamera, onSkip, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onSkip?: () => void; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
   if (hud.tt) return <TTPanel hud={hud} tt={hud.tt} roomy={roomy} />
-  return <RoadPanel hud={hud} onSkip={onSkip} onHop={onHop} roomy={roomy} folded={folded} onExpand={onExpand} />
+  return <RoadPanel hud={hud} finishCamera={finishCamera} onSkip={onSkip} onHop={onHop} roomy={roomy} folded={folded} onExpand={onExpand} />
 }
 
 const signed = (s: number) => `${s < 0 ? '−' : '+'}${clockText(Math.abs(s))}`
@@ -108,7 +108,7 @@ function TTPanel({ hud, tt, roomy }: { hud: Hud; tt: NonNullable<Hud['tt']>; roo
   )
 }
 
-function RoadPanel({ hud, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; onSkip?: () => void; onHop?: (dir: -1 | 1) => void; roomy: boolean; folded: boolean; onExpand?: () => void }) {
+function RoadPanel({ hud, finishCamera, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onSkip?: () => void; onHop?: (dir: -1 | 1) => void; roomy: boolean; folded: boolean; onExpand?: () => void }) {
   const { t } = useTranslation()
   const [pick, setPick] = useState<{ roomy: boolean; open: boolean } | null>(null)
   // A resize across the TV threshold reads that screen's own choice. The broadcast overlay folds this panel.
@@ -160,6 +160,12 @@ function RoadPanel({ hud, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; 
         </div>
 
         {/* The moto's slate is the open panel's: the place and gap already say where the front is */}
+        {open && finishCamera && (
+          <button type="button" aria-pressed={finishCamera.armed} onClick={finishCamera.toggle}
+            className="pointer-events-auto mt-1 min-h-11 w-full rounded-lg bg-white/15 font-sans text-sm font-semibold aria-pressed:bg-[#f3c623] aria-pressed:text-black">
+            {finishCamera.armed && '✓ '}{t('raceMode.finishCamera')}
+          </button>
+        )}
         {open && <RaceGoals goals={hud.goals} />}
         {open && hud.slate && <Slate groups={hud.slate} />}
 
@@ -202,7 +208,10 @@ function RoadPanel({ hud, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; 
                     <li key={n.id} className="flex items-center gap-2 text-[13px]">
                       <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/50" style={{ background: n.colour }} aria-hidden="true" />
                       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span className="truncate">{n.name}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate">{n.name}</span>
+                          {n.action && <span className="block text-xs text-[#ffd34d]">{t(`raceMode.${n.action}`)}</span>}
+                        </span>
                         {n.ucrRank !== undefined && (
                           <span className="shrink-0 rounded bg-white/15 px-1 text-[10px] font-semibold leading-tight text-white/90 tabular-nums" aria-label={`UCR #${n.ucrRank}`}>
                             #{n.ucrRank}

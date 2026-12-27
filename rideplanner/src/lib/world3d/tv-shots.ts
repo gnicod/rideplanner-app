@@ -5,6 +5,7 @@
 // road ahead offers (for the director) and the race's groups (the helicopter frames the group
 // the rider is in, or the break). Pure: no three.js.
 
+import type { MotoMotion } from './moto-motion'
 import type { Pose } from '../../../packages/terrae-cycling'
 import type { Vec3 } from '@terrae/engine/environment'
 import { clearHeight, easeInOut, fovForFrame, frameSkyline, lerp, liftForSight, sightBlocked, type HeightAt } from './camera-rig'
@@ -44,6 +45,9 @@ export function trackingYaw(previous: number | undefined, angle: number, dt: num
 
 export interface ShotPlan {
   /** Follow from behind for the entire scoring-line shot. */
+  moto?: 'front' | 'side' | 'solo' | 'climb' | 'rear'
+  motion?: MotoMotion
+  finishAnchor?: Vec3
   followMoto?: boolean
   kind: ShotKind
   /** +1 right of travel, -1 left (helicopter side, drone drift, moto lane) */
@@ -395,6 +399,39 @@ export function raceTrackingPose(plan: ShotPlan, i: PoseInput, heightAt: HeightA
   const k = i.still ? 0.5 : easeInOut(i.k)
   const side = plan.side
   const moto = plan.kind === 'moto'
+  if (moto && plan.finishAnchor) {
+    const pos = plan.finishAnchor
+    const look = { ...s, y: s.y + 1 }
+    return { pos, look, fov: fovForFrame(Math.hypot(pos.x - s.x, pos.z - s.z), 6, i.aspect, 15, 75), near: .3 }
+  }
+  if (moto && plan.moto && !plan.followMoto) {
+    const offset = (along: number, across: number, up: number) => ({
+      x: s.x + tx * along - tz * side * across,
+      y: s.y + up,
+      z: s.z + tz * along + tx * side * across,
+    })
+    const motion = i.still ? undefined : plan.motion
+    const t = i.still ? 0 : i.tSec
+    const lean = motion?.lean ?? 0
+    const lag = motion?.lag ?? 0
+    const pan = motion?.pan ?? 0
+    // Move the lens along a different line for each take. Lean shifts the
+    // operator into the bend while the stabilised horizon stays level.
+    const rear = plan.moto === 'rear'
+    const climb = plan.moto === 'climb'
+    const alongside = plan.moto === 'side'
+    const solo = plan.moto === 'solo'
+    const along = rear ? -6 - 3 * k : solo ? 4.5 + 4.5 * k : alongside ? -2.6 + 5 * k : (climb ? 3.8 : 6) * (1 - k)
+    const across = rear ? 2.1 : solo ? 2.8 : alongside ? 4.7 : lerp(3.2, 4.3, k)
+    const height = rear ? 1.85 : climb ? 0.98 : alongside ? 1.45 : 1.16
+    const pos = offset(along + lag, across + side * lean + 0.09 * Math.sin(t * 1.3),
+      height + 0.022 * Math.sin(t * 5.2) - 0.22 * lean * lean)
+    pos.y = Math.max(pos.y, heightAt(pos.x, pos.z) + CLEAR_M.moto)
+    const look = offset((rear ? 1 : 0) + pan + lag * 0.2, 0, 0.96)
+    const distance = Math.hypot(pos.x - s.x, pos.z - s.z)
+    const frame = (climb ? 2.9 : alongside ? 4.6 : 3.8) + Math.abs(pan) * 1.4
+    return { pos, look, fov: fovForFrame(distance, frame, i.aspect, 24, 76), near: 0.3 }
+  }
   if (moto && i.aspect > 1.2) {
     const { right, up, clearance, fov } = CLOSE_CHASE
     // See over the packed grid, then settle over the shoulder. A new cut

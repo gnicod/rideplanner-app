@@ -12,6 +12,8 @@ import { laneSide, RIDER_LANE_M } from '@terrae/engine/environment'
 export type { GhostKind, GhostPosition, GhostMarker } from '../../../packages/terrae-cycling'
 
 export interface RacerAppearance {
+  glance?: number
+  cadence?: number
   teammate?: boolean
   teamJersey?: { primary: string; secondary: string }
   jersey?: Jersey
@@ -31,6 +33,7 @@ export interface RaceGroupPosition {
 
 /** Application-only racer metadata; the vendored engine contract stays unchanged. */
 export interface RaceRacerPosition extends RacerPosition {
+  finishCameraM?: number
   raceGroup?: RaceGroupPosition
   cameraCue?: { title: string; group?: number; duel?: [number, number] }
   focusGroupId?: number | null

@@ -139,3 +139,25 @@ it('sweeps the helicopter to the side and widens for a group without chasing dis
   expect(shot(34, 1)).toEqual(shot(120, 1))
   expect(shot(0, 0, true)).toEqual(shot(0, 1, true))
 })
+
+describe('moving race moto', () => {
+  const shot = (moto: 'climb' | 'side' | 'solo' | 'rear', k: number, still = false, finishAnchor?: { x: number; y: number; z: number }) =>
+    raceTrackingPose({ kind: 'moto', moto, side: -1, anchor: null, seed: .5, a0: 0, finishAnchor },
+      { subject: { x: 100, y: 0, z: 0 }, dir: [1, 0], aspect: 16 / 9, k, tSec: k * 8, still }, () => 0)
+
+  it('comes alongside on climbs, tracks a bunch and leaves room on descents', () => {
+    expect(shot('climb', 0).pos.x).toBeGreaterThan(103)
+    expect(shot('climb', 1).pos.x).toBeCloseTo(100)
+    expect(shot('side', 0).pos.z).toBeLessThan(-4)
+    expect(shot('side', 1).pos.x).toBeGreaterThan(100)
+    expect(shot('rear', 1).pos.x).toBeLessThan(94)
+    expect(shot('solo', 1).pos.x).toBeGreaterThan(shot('solo', 0).pos.x)
+    expect(shot('climb', 0, true)).toEqual(shot('climb', 1, true))
+  })
+
+  it('holds a roadside position only for an armed finish', () => {
+    const anchor = { x: 108, y: 1.5, z: -2.85 }
+    expect(shot('side', .4, false, anchor).pos).toEqual(anchor)
+    expect(shot('side', .9, false, anchor).pos).toEqual(anchor)
+  })
+})
