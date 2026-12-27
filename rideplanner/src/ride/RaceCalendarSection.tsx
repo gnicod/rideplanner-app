@@ -1,3 +1,4 @@
+import { REGIONAL_STAGE_COUNT } from './regional-stages'
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Flag, Globe, Plus, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -264,7 +265,7 @@ export default function RaceCalendarSection() {
                 <Trophy className="shrink-0 text-course" size={22} aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <strong className="block truncate">{tour.name}</strong>
-                  <span className="text-sm text-text-muted">{t('rideApp.stageCount', { count: tour.stages.length })}</span>
+                  <span className="text-sm text-text-muted">{t('rideApp.stageCount', { count: REGIONAL_STAGE_COUNT })} · {STAGE_RACE_DURATIONS.join(' / ')} min</span>
                 </span>
                 <ChevronRight size={18} className="shrink-0 text-text-muted" aria-hidden="true" />
               </a>

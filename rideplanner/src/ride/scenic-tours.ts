@@ -1,3 +1,4 @@
+import { regionalCourse } from './regional-stages'
 import type { StageStyle } from '../../packages/terrae-worlds/scenery'
 import { riderFrom, stretchSeconds } from '../lib/ride-time'
 import { scenicRoute, type ScenicCourse } from './scenic-routes'
@@ -152,16 +153,20 @@ export const WORLD_RIDES = WORLD_TOURS.map((tour): TourCourse => {
 })
 
 export function tourCourse(id: string | null) {
+  if (id?.includes('-path.')) {
+    const region = WORLD_TOURS.find(tour => id.startsWith(tour.id + '-day'))
+    return region && regionalCourse(region, id)
+  }
   return WORLD_RIDES.find(stage => stage.id === id)
     ?? WORLD_TOURS.find(tour => tour.signatureRide.id === id)?.signatureRide
     ?? WORLD_TOURS.find(tour => tour.highRoad?.id === id)?.highRoad
     ?? [...TOURS, ...WORLD_TOURS].flatMap((tour): TourCourse[] => tour.stages).find(stage => stage.id === id)
 }
 
-export function previewStage(stage: ScenicCourse) {
+export function previewStage(stage: ScenicCourse, rider = RACE_RIDER) {
   const { elevationData, totalDistance } = scenicRoute(stage)
   let gain = 0
   for (let i = 1; i < elevationData.length; i++) gain += Math.max(0, elevationData[i].elevation - elevationData[i-1].elevation)
-  const durationMin = Math.round(stretchSeconds(elevationData, 0, elevationData.length - 1, RACE_RIDER) / 60)
+  const durationMin = Math.round(stretchSeconds(elevationData, 0, elevationData.length - 1, rider) / 60)
   return { id: stage.id, name: stage.name, totalDistance, elevationGain: Math.round(gain), durationMin }
 }
