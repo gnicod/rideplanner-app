@@ -37,7 +37,7 @@ export function RaceStartlist({
       rosterId,
       teamName: team?.name ?? '',
       colour: team?.kit.primary ?? '#888888',
-      rank: standing?.rank ?? null,
+      rank: standing?.points ? standing.rank : null,
       points: standing?.points ?? 0,
       hotStreak: standing?.form.hotStreak ?? false,
       peaking: standing?.form.state === 'peaking',

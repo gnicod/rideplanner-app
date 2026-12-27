@@ -39,6 +39,7 @@ export const REGIONAL_GROUND: Record<LivingRegion, Profile> = {
   catalunya: ground('scrub', 1.17, 0.29, '#465428', '#b0aa46', '#736453', '#e5c7a2', '#948448'),
   jura: ground('pasture', 0.94, 0.36, '#285236', '#93b647', '#666774', '#c4bb9b', '#b6c251'),
   alps: ground('alpine', 0.89, 0.38, '#234c42', '#96b04f', '#424661', '#a6a2a3', '#bac9d6'),
+  ardennes: ground('pasture', 1.04, 0.36, '#285335', '#9cba4c', '#505761', '#bcac8a', '#c4b955'),
   dales: ground('pasture', 1.15, 0.41, '#45632a', '#b0bd49', '#585861', '#b8b39e', '#dac272'),
   outback: ground('sandstone', 0.71, 0.35, '#9b3422', '#df8036', '#632638', '#d65831', '#9b9b48'),
   canaries: ground('lava', 1.23, 0.28, '#443533', '#a26638', '#292531', '#865947', '#b99245'),

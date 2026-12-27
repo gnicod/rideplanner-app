@@ -114,6 +114,11 @@ export async function localRaces(): Promise<LocalRace[]> {
   return all.filter(r => r.owner === currentOwner()).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
+// localRaces returns the active owner's most recently updated field first.
+export function previousOpponents(races: readonly LocalRace[]): string[] {
+  return races[0]?.state.field.riders.flatMap(p => p.rosterId && !p.isUser && p.team !== 0 ? [p.rosterId] : []) ?? []
+}
+
 export async function queuedRaces(): Promise<LocalRace[]> {
   return (await localRaces()).filter(r => canSync(r.owner) && (r.upload === 'queued' ||
     (!r.accountId && r.stages.some(s => /^(tour|world)-/.test(s.routeId)))))

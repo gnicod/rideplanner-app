@@ -50,6 +50,11 @@ const countries: Record<string, Country> = {
     trees: ['poplar', 'ash', 'oak'], ink: ['#608b3c', '#446928', '#7f9f38'],
     density: 75, farmhouse: 'barn', animal: 'montbeliarde', boundary: 'rail',
   },
+  ardennes: {
+    base: 115, grass: ['#819643', '#739343', '#65924a'], stone: '#827a70', far: '#427067',
+    trees: ['beech', 'oak', 'fir', 'fir'], ink: ['#295942', '#497936', '#608536'],
+    density: 510, farmhouse: 'cottage', animal: 'sheep', boundary: 'stonewall',
+  },
   norway: {
     base: 0, grass: ['#638347', '#74964e', '#548154'], stone: '#687681', far: '#455e79',
     trees: ['fir', 'silver-fir', 'fir'], ink: ['#25534d', '#43724c', '#639454'],

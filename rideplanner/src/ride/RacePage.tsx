@@ -7,7 +7,7 @@ import { coreSummary, linesFromWire, type StandingKind } from '../lib/race/stage
 import { clockText } from '../lib/race/race-view'
 import type { Jersey } from '../lib/race/jerseys'
 import { raceDifficulty } from '../lib/race/difficulty'
-import { loadUcrStandings, readUcrWindow, type UcrSeasonSummary } from '../lib/race/ucr'
+import { loadUcrStandings, type UcrSeasonSummary } from '../lib/race/ucr'
 import { DifficultyChip } from '../components/race-mode/DifficultyChip'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { StandingsTable } from '../components/race-mode/StandingsTable'
@@ -61,7 +61,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
   useEffect(() => {
     if (!loadedRace) return
     let live = true
-    void loadUcrStandings({ window: readUcrWindow(), userName: t('raceMode.you') }).then((s) => {
+    void loadUcrStandings({ userName: t('raceMode.you') }).then((s) => {
       if (live) setUcr(s)
     }).catch(() => {})
     return () => { live = false }

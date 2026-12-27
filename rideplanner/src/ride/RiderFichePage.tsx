@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { registerRaceStrings } from '../components/race-mode/strings'
 import { RiderFicheView } from '../components/race-mode/RiderFicheView'
 import { localRaces } from '../lib/race/race-local'
-import { buildRiderFiche, readUcrWindow, type RiderFiche } from '../lib/race/ucr'
+import { buildRiderFiche, type RiderFiche } from '../lib/race/ucr'
 import { hrefFor } from './use-hash-route'
 import { BACK, BUTTON_SECONDARY, CARD, PAGE } from './ride-ui'
 
@@ -19,7 +19,7 @@ export default function RiderFichePage({ rosterId }: { rosterId: string }) {
     setFiche(undefined)
     void localRaces().then((races) => {
       if (!live) return
-      setFiche(buildRiderFiche(rosterId, races, { window: readUcrWindow(), userName: t('raceMode.you') }))
+      setFiche(buildRiderFiche(rosterId, races, { userName: t('raceMode.you') }))
     }).catch(() => {
       if (live) setFiche(null)
     })

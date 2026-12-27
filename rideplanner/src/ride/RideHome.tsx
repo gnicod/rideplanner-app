@@ -1,9 +1,10 @@
-import { SectionNav } from './SectionNav'
+import './ride-home.css'
+import { SectionNav, riderPages } from './SectionNav'
 import { WorldGallery } from './WorldGallery'
 import { NAV_STATE, SEGMENT, SEGMENT_TRACK } from '../components/ui/styles'
 import { accountsEnabled } from '../lib/access'
-import { useLayoutEffect, lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { CalendarDays, Dumbbell, Compass, Flag, Earth, UserRound, ChevronRight, LogIn, LogOut, Map as MapIcon, RotateCcw, Settings, TrendingUp } from 'lucide-react'
+import { useLayoutEffect, useRef, lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { Bike, CalendarDays, Dumbbell, Compass, Flag, Earth, UserRound, ChevronRight, LogOut, LogIn, Map as MapIcon, RotateCcw, X, TrendingUp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { apiClient } from '../services/api-client'
@@ -17,7 +18,8 @@ import { Today } from './Today'
 import { WorkoutLibrary } from './WorkoutLibrary'
 import { TrainerLink } from './RideShortcuts'
 import { WorldLibrary } from './WorldLibrary'
-import { WhatsNewLink } from './RideWhatsNew'
+import { WhatsNewLink, WhatsNewDot } from './RideWhatsNew'
+import { useRideWhatsNew } from './use-ride-whats-new'
 import { InstallApp } from '../components/ui/InstallApp'
 import { PLANNER_ROUTE_ID, readHandoff, takeRideReturn, type HandoffRoute } from '../lib/ride-handoff'
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, CARD_LINK, EMPTY, HINT, TAB_PAGE, PAGE_TITLE } from './ride-ui'
@@ -85,7 +87,6 @@ const TrainingHistory = lazy(() => import('./TrainingHistory'))
 const RideGarage = lazy(() => import('./RideGarage'))
 const UcrSection = lazy(() => import('./UcrSection'))
 const RaceCalendarSection = lazy(() => import('./RaceCalendarSection'))
-const RaceRivalsSection = lazy(() => import('./RaceRivalsSection'))
 
 /** All tabs share a frame, including while Garage loads. */
 type HomePage = Extract<RideRoute, { name: 'home' }>['page'] | 'garage'
@@ -93,12 +94,16 @@ type HomePage = Extract<RideRoute, { name: 'home' }>['page'] | 'garage'
 export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?: boolean }) {
   registerWorld3dStrings()
   const { t } = useTranslation()
+  const menu = useRef<HTMLDialogElement>(null)
+  const { hasUnread } = useRideWhatsNew()
   const { isAuthenticated, isLoading, login, logout, user } = useAuth()
   useLayoutEffect(() => {
+    menu.current?.close()
     document.querySelector('[data-testid="ride-scroll"]')?.scrollTo(0, 0)
   }, [page])
   const progress = page === 'passport' || page === 'progress' || page === 'activities' || page === 'training' || page === 'recovery' || page === 'performance'
-  const racing = page === 'races' || page === 'raceCalendar' || page === 'ucr' || page === 'rivals'
+  const rankings = page === 'ucr' || page === 'ucrTeams' || page === 'rivals' || page === 'palmares'
+  const racing = page === 'races' || page === 'raceTours' || page === 'raceCalendar' || rankings
   const training = page === 'train' || page === 'coach' || page === 'workouts' || page === 'goals' || page === 'readiness'
   const personal = page === 'rider' || page === 'profile' || page === 'bike' || page === 'devices' ||
     page === 'settings' || page === 'connections' || page === 'preferences' || page === 'scenery' || page === 'garage'
@@ -130,13 +135,15 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
   }
 
   return (
-    <main className={TAB_PAGE} data-testid={page === 'garage' ? 'ride-garage' : undefined}>
+    <main className={'ride-home ' + TAB_PAGE} data-testid={page === 'garage' ? 'ride-garage' : undefined}>
       <header className="mb-4 flex min-h-16 items-center justify-between gap-2 border-b border-border lg:sticky lg:top-0 lg:z-30 lg:mb-6 lg:min-h-20 lg:bg-bg-main">
         <a href={hrefFor({ name: 'home' })} aria-label={t('rideApp.appName')}
-          className="flex min-h-11 min-w-0 items-center gap-3 rounded-xl lg:shrink-0 lg:gap-2 xl:gap-3 focus-visible:outline-2 focus-visible:outline-accent">
-          <img src="/ride/icon.svg" alt="" className="hidden size-9 shrink-0 min-[420px]:block" />
-          <span className="font-display text-[15px] font-bold leading-tight tracking-tight min-[361px]:text-lg sm:text-xl">
-            RidePlanner<span className="text-accent max-[360px]:hidden"> Ride</span>
+          className="flex min-h-11 min-w-0 items-center gap-3 rounded-xl lg:shrink-0 focus-visible:outline-2 focus-visible:outline-accent">
+          <span className="grid size-8 shrink-0 place-items-center text-accent" aria-hidden="true">
+            <Bike size={32} />
+          </span>
+          <span className="font-display text-2xl font-bold leading-tight sm:text-[28px]">
+            RidePlanner<span className="sr-only"> Ride</span>
           </span>
           <span className="sr-only">{t('rideApp.tagline')}</span>
         </a>
@@ -165,22 +172,12 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
         </nav>
         <span className="flex shrink-0">
           <TrainerLink />
-          <InstallApp placement="ride" />
-          <WhatsNewLink />
-          <a href="#/rider"
-            aria-label={t('rideApp.navRider')} title={t('rideApp.navRider')}
-            aria-current={personal && page !== 'settings' && page !== 'preferences' ? 'page' : undefined}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-sm font-medium text-text-muted hover:bg-bg-card hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent xl:px-3">
-            <UserRound size={21} aria-hidden="true" />
-            <span className="hidden xl:inline">{t('rideApp.navRider')}</span>
-          </a>
-          <a href="#/settings" data-testid="ride-garage-link"
-            aria-label={t('rideApp.settingsTitle')} title={t('rideApp.settingsTitle')}
-            aria-current={page === 'settings' || page === 'preferences' ? 'page' : undefined}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-sm font-medium text-text-muted hover:bg-bg-card hover:text-text-main focus-visible:outline-2 focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent xl:px-3">
-            <Settings size={21} aria-hidden="true" />
-            <span className="hidden xl:inline">{t('rideApp.settingsTitle')}</span>
-          </a>
+          <button type="button" aria-haspopup="dialog" aria-label={t('rideApp.navRider')}
+            onClick={() => menu.current?.showModal()} aria-current={personal ? 'page' : undefined}
+            className="relative grid size-11 place-items-center rounded-full bg-bg-card hover:text-accent aria-[current=page]:text-accent">
+            <UserRound size={21} />
+            {hasUnread && <WhatsNewDot />}
+          </button>
         </span>
       </header>
       {accountsEnabled && !isLoading && (
@@ -209,21 +206,34 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
       )}
       {isAuthenticated && syncWaiting && <p className="col-span-full text-sm text-text-muted" role="status">{t('rideApp.syncWaiting')}</p>}
 
+      <dialog ref={menu} className="m-auto max-h-[90dvh] w-[min(94vw,25rem)] space-y-2 overflow-auto rounded-2xl border border-border bg-bg-main p-4 text-text-main backdrop:bg-black/70"
+        aria-label={t('rideApp.navRider')} onClick={event => {
+          if ((event.target as Element).closest('a')) menu.current?.close()
+        }}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-2xl font-bold">{t('rideApp.navRider')}</h2>
+          <button type="button" className="grid size-11 place-items-center" aria-label={t('rideApp.plan.cancel')} onClick={() => menu.current?.close()}><X size={20} /></button>
+        </div>
+        {riderPages.filter(([id]) => id !== 'connections' || accountsEnabled).map(([id, label]) =>
+          <a key={id} href={hrefFor({ name: 'home', page: id })} className={CARD_LINK} data-testid={id === 'settings' ? 'ride-garage-link' : undefined}>
+            <span className="flex-1">{t('rideApp.' + label)}</span><ChevronRight size={18} />
+          </a>)}
+        <div className="flex items-center gap-2"><WhatsNewLink /><InstallApp placement="ride" /></div>
+      </dialog>
       {!page && <Today />}
       {page === 'ride' && <section className="space-y-4">
         <h1 className={PAGE_TITLE}>{t('rideApp.navRide')}</h1>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <AroundCard />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <MenuLink page="worlds" icon={Earth} label={t('rideApp.navExplore')} />
           <MenuLink page="routes" icon={MapIcon} label={t('rideApp.navRoutes')} />
           <FreeRideLink />
-          <MenuLink page="races" icon={Flag} label={t('rideApp.racesTitle')} />
         </div>
-        <AroundCard />
         <WorldGallery />
       </section>}
-      {(training || progress) && <SectionNav page={page === 'train' ? 'coach' : page} />}
-      {(page === 'train' || page === 'coach') && <Today calendar />}
-      {page === 'workouts' && <WorkoutLibrary />}
+      {(racing || training || progress) && <SectionNav page={rankings ? 'ucr' : page === 'train' ? 'workouts' : page === 'raceTours' ? 'raceCalendar' : page} />}
+      {page === 'coach' && <Today calendar />}
+      {(page === 'train' || page === 'workouts') && <WorkoutLibrary />}
       {(page === 'goals' || page === 'readiness') && <Today section={page} />}
       {progress && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
         <TrainingHistory view={page} />
@@ -240,17 +250,17 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
         </div>
       </>}
       {page === 'worlds' && <WorldLibrary />}
-      {racing && <SectionNav page={page} />}
       {page === 'races' && <RacesSection />}
-      {page === 'raceCalendar' && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
-        <RaceCalendarSection />
-      </Suspense>}
-      {page === 'ucr' && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
-        <UcrSection />
-      </Suspense>}
-      {page === 'rivals' && <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
-        <RaceRivalsSection />
-      </Suspense>}
+      {(page === 'raceCalendar' || page === 'raceTours') && (
+        <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
+          <RaceCalendarSection key={page} initialFilter={page === 'raceTours' ? 'world' : 'all'} />
+        </Suspense>
+      )}
+      {rankings && (
+        <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
+          <UcrSection board={page} />
+        </Suspense>
+      )}
       {personal && page !== 'garage' && <SectionNav page={page === 'bike' ? 'rider' : page === 'preferences' ? 'settings' : page} />}
       {personal && (
         <Suspense fallback={<div aria-busy="true" className="h-40 rounded-xl bg-bg-card" />}>

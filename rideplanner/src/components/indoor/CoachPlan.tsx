@@ -1,3 +1,4 @@
+import { useWorkoutPreview } from './use-workout-preview'
 import { BUTTON_COMPACT as BTN } from '../ui/styles'
 import { DurationPicker } from './DurationPicker'
 import { UserRound, UsersRound, Zap } from 'lucide-react'
@@ -68,12 +69,13 @@ export function PaceButtons({ workout, adapted, onPick, manual = false, startGro
   )
 }
 
-export function CoachPlan({ plan, advice, onPick, startGroup = false, simple = false, readiness, load, daily, purpose }: {
+export function CoachPlan({ scheduled, plan, advice, onPick, startGroup = false, simple = false, readiness, load, daily, purpose }: {
   /** For "Why this workout?": the day's readiness and training load, and the daily pick's sentence */
   readiness?: CoachReadiness
   load?: TrainingLoad | null
   daily?: string
   purpose?: string
+  scheduled?: boolean
   simple?: boolean
   startGroup?: boolean
   plan: IndoorWorkout | null
@@ -94,6 +96,10 @@ export function CoachPlan({ plan, advice, onPick, startGroup = false, simple = f
   const detail = choice === 'easy' ? undefined : purpose
   const explanation = choice === 'easy' ? undefined : [daily, detail].filter(Boolean).join(' ')
   const why = <CoachWhy workout={workout} advice={advice} readiness={readiness} load={load} daily={explanation} />
+  const quick = simple && workout && !hold && !hr ? workout : null
+  const start = quick ? () => onPick({ workout: quick, adapted: choice === 'easy', mode: 'group', quickStart: true }) : undefined
+  useWorkoutPreview(quick?.name, Math.round((quick?.totalSeconds ?? 0) / 60),
+    scheduled && reason === 'plan' && readiness?.verdict !== 'rest' ? start : undefined)
   if (simple && workout && !hold && !hr) return <>
     <div data-testid="indoor-coach-workout">
       <p className="text-xs font-semibold text-accent">{t('rideApp.recommended')}</p>
@@ -121,7 +127,7 @@ export function CoachPlan({ plan, advice, onPick, startGroup = false, simple = f
     {why}
     {adjustable && <DurationPicker minutes={workout.totalSeconds / 60} onChange={setMinutes} />}
     <button type="button" className="min-h-14 rounded-xl bg-accent px-2 text-[15px] font-bold text-accent-foreground hover:bg-accent-hover" data-testid="today-start"
-      onClick={() => onPick({ workout, adapted: choice === 'easy', mode: 'group', quickStart: true })}>
+      onClick={start}>
       {t(tour ? 'rideApp.rideTourWorkout' : 'rideApp.hub.rideNow')} · {duration(workout.totalSeconds)}
     </button>
     <details className="order-last text-sm">

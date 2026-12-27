@@ -13,6 +13,7 @@ export const LANDSCAPES = {
   catalunya: kit('dryStone', 'chestnut', 'dressed', '794332', 'efbc6a'),
   jura: kit('slate', 'cedarRail', 'lattice', '65432c', 'be7b35'),
   alps: kit('ashlar', 'cedarRail', 'iron', '624336', 'bd342a'),
+  ardennes: kit('slate', 'chestnut', 'rubble', '594334', 'b59864'),
   dales: kit('dryStone', 'chestnut', 'rubble', '64533a', 'c8ac73'),
   outback: kit('adobe', 'chestnut', 'iron', 'b7895f', 'bb512d'),
   canaries: kit('dryStone', 'chestnut', 'rubble', '87442c', 'ea7b31'),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CALENDAR_TEMPLATES } from '../lib/race/world-calendar'
 import { calendarEventStages } from './calendar-courses'
+import { previewStage } from './scenic-tours'
 import { scenicRoute } from './scenic-routes'
 
 describe('calendar-courses', () => {
@@ -15,4 +16,18 @@ describe('calendar-courses', () => {
       }
     }
   })
+})
+
+it('resolves both Ardennes classics to different playable Ardennes roads', () => {
+  const stages = ['liege-peaks', 'ardenne-arrow'].map(slug => {
+    const event = CALENDAR_TEMPLATES.find(t => t.slug === slug)!
+    const [stage] = calendarEventStages(event)
+    expect(stage.world?.id).toBe('ardennes')
+    expect(stage.format).toBe('road')
+    const preview = previewStage(stage)
+    expect(preview.durationMin).toBeGreaterThan(0)
+    expect(preview.elevationGain).toBeGreaterThan(0)
+    return stage
+  })
+  expect(stages[0].world?.route).not.toEqual(stages[1].world?.route)
 })

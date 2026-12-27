@@ -1,14 +1,12 @@
-import { useEffect, useState } from 'react'
 import { ChevronRight, Flame, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { KitDot } from '../components/race-mode/StandingsTable'
-import { registerRaceStrings } from '../components/race-mode/strings'
 import type { Jersey } from '../lib/race/jerseys'
-import { nationalityInfo, USER_ROSTER_ID } from '../lib/race/season-roster'
-import { loadUcrStandings, readUcrWindow, type UcrRiderStandingRow, type UcrSeasonSummary } from '../lib/race/ucr'
+import { nationalityInfo } from '../lib/race/season-roster'
+import type { UcrRiderStandingRow, UcrSeasonSummary } from '../lib/race/ucr'
 import { hrefFor } from './use-hash-route'
-import { BUTTON_SECONDARY, CARD, EMPTY, H2, HINT, LABEL } from './ride-ui'
+import { BUTTON_SECONDARY, CARD, EMPTY, H2, LABEL } from './ride-ui'
 
 function RivalCard({ r, hasH2h }: { r: UcrRiderStandingRow; hasH2h: boolean }) {
   const { t } = useTranslation()
@@ -26,7 +24,7 @@ function RivalCard({ r, hasH2h }: { r: UcrRiderStandingRow; hasH2h: boolean }) {
               <span className="shrink-0 text-[12px]" aria-hidden="true">{nat.flag}</span>
             </h3>
             <p className="truncate text-[12px] text-text-muted tabular-nums">
-              UCR #{r.rank} · {r.points} pts · {t(`raceMode.personality.${r.personality}`)} · {r.teamCode}
+              UCR {r.points ? `#${r.rank}` : '—'} · {r.points} pts · {t(`raceMode.personality.${r.personality}`)} · {r.teamCode}
             </p>
           </div>
         </div>
@@ -61,7 +59,7 @@ function RivalCard({ r, hasH2h }: { r: UcrRiderStandingRow; hasH2h: boolean }) {
             </>
           ) : (
             <span className="text-[12px] text-text-muted tabular-nums">
-              {r.wins} {t('raceMode.ucr.wins').toLowerCase()} · {r.podiums} {t('raceMode.ucr.podiums').toLowerCase()} · {t('raceMode.ratings.overall')} {r.ratings.overall}
+              {r.wins} {t('raceMode.ucr.wins', { count: r.wins }).toLowerCase()} · {r.podiums} {t('raceMode.ucr.podiums', { count: r.podiums }).toLowerCase()} · {t('raceMode.ratings.overall')} {r.ratings.overall}
             </span>
           )}
         </div>
@@ -69,28 +67,16 @@ function RivalCard({ r, hasH2h }: { r: UcrRiderStandingRow; hasH2h: boolean }) {
           href={hrefFor({ name: 'ucrRider', id: r.rosterId })}
           className={`${BUTTON_SECONDARY} shrink-0 min-h-9 px-3 text-[13px]`}
         >
-          Fiche <ChevronRight size={14} aria-hidden="true" />
+          {t('rideApp.raceHub.riderProfile')} <ChevronRight size={14} aria-hidden="true" />
         </a>
       </div>
     </article>
   )
 }
 
-/** Race > Rivals & Palmarès (#/races/rivals): your UCR palmarès + recurring head-to-head rivalries */
-export default function RaceRivalsSection() {
-  registerRaceStrings()
+export default function RaceRivalsSection({ ucr, palmares }: { ucr: UcrSeasonSummary; palmares: boolean }) {
   const { t } = useTranslation()
-  const [ucr, setUcr] = useState<UcrSeasonSummary | null>(null)
-
-  useEffect(() => {
-    let live = true
-    void loadUcrStandings({ window: readUcrWindow(), userName: t('raceMode.you') }).then((s) => {
-      if (live) setUcr(s)
-    }).catch(() => {})
-    return () => { live = false }
-  }, [t])
-
-  const user = ucr?.user ?? null
+  const user = ucr.user
   const allJerseys: Array<{ jersey: Jersey; count: number }> = user
     ? [
         { jersey: 'yellow', count: user.jerseys.yellow },
@@ -101,7 +87,7 @@ export default function RaceRivalsSection() {
     : []
   const jerseys = allJerseys.filter((j) => j.count > 0)
 
-  const rivals = (ucr?.riders ?? [])
+  const rivals = ucr.riders
     .filter((r) => !r.isUser && r.h2h.userAhead + r.h2h.botAhead > 0)
     .sort((a, b) => (b.h2h.userAhead + b.h2h.botAhead) - (a.h2h.userAhead + a.h2h.botAhead) || a.rank - b.rank)
     .slice(0, 8)
@@ -110,34 +96,15 @@ export default function RaceRivalsSection() {
   const totalBot = rivals.reduce((s, r) => s + r.h2h.botAhead, 0)
   const winRate = totalYou + totalBot > 0 ? Math.round((totalYou / (totalYou + totalBot)) * 100) : null
 
-  const contenders = (ucr?.riders ?? []).filter((r) => !r.isUser).slice(0, 6)
+  const contenders = ucr.riders.filter((r) => !r.isUser).slice(0, 6)
 
   return (
-    <section aria-label={t('rideApp.raceNav.rivals')} data-testid="race-rivals-section">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <p className={HINT}>{t('rideApp.raceHub.rivalsHint')}</p>
-        <a href={hrefFor({ name: 'ucrRider', id: USER_ROSTER_ID })} className={`${BUTTON_SECONDARY} shrink-0`}>
-          {t('rideApp.raceHub.viewFullFiche')}
-          <ChevronRight size={16} aria-hidden="true" />
-        </a>
-      </div>
-
-      {/* User UCR Palmarès card */}
-      {user && (
-        <div className={`${CARD} mt-4 p-5`}>
+    <section aria-label={t(palmares ? 'rideApp.raceNav.palmares' : 'rideApp.raceNav.rivals')}
+      data-testid={palmares ? 'race-palmares-section' : 'race-rivals-section'}>
+      {palmares && user && (
+        <div className={`${CARD} mb-4 p-4`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <span className={LABEL}>
-                {t('raceMode.ucr.yourStanding')} · {ucr?.window.kind === 'rolling52' ? t('raceMode.ucr.windowRollingLabel') : t('raceMode.ucr.seasonLabel', { year: ucr?.seasonYear ?? '' })}
-              </span>
-              <div className="mt-1 flex items-baseline gap-3">
-                <span className="font-display text-[36px] font-bold leading-none tabular-nums">#{user.rank}</span>
-                <span className="font-display text-[24px] font-bold text-accent tabular-nums">
-                  {t('raceMode.ucr.ptsShort', { pts: user.points })}
-                </span>
-                <span className="text-[13px] text-text-muted tabular-nums">/ {ucr?.riders.length ?? 0}</span>
-              </div>
-            </div>
+            <h2 className={H2}>{t('rideApp.raceNav.palmares')}</h2>
             {jerseys.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 {jerseys.map(({ jersey, count }) => (
@@ -154,17 +121,17 @@ export default function RaceRivalsSection() {
             <div className="rounded-xl bg-bg-sunken p-3">
               <span className={LABEL}>{t('raceMode.ucr.races')}</span>
               <p className="font-display text-[24px] font-bold leading-tight tabular-nums">{user.races}</p>
-              <span className="text-[12px] text-text-muted tabular-nums">{user.raceDays} {t('raceMode.ucr.raceDays').toLowerCase()}</span>
+              <span className="text-[12px] text-text-muted tabular-nums">{user.raceDays} {t('raceMode.ucr.raceDays', { count: user.raceDays }).toLowerCase()}</span>
             </div>
             <div className="rounded-xl bg-bg-sunken p-3">
               <span className={LABEL}>{t('raceMode.ucr.wins')}</span>
               <p className="font-display text-[24px] font-bold leading-tight tabular-nums">{user.wins}</p>
-              <span className="text-[12px] text-text-muted tabular-nums">{user.stageWins} {t('raceMode.ucr.stageWins').toLowerCase()}</span>
+              <span className="text-[12px] text-text-muted tabular-nums">{user.stageWins} {t('raceMode.ucr.stageWins', { count: user.stageWins }).toLowerCase()}</span>
             </div>
             <div className="rounded-xl bg-bg-sunken p-3">
               <span className={LABEL}>{t('raceMode.ucr.podiums')}</span>
               <p className="font-display text-[24px] font-bold leading-tight tabular-nums">{user.podiums}</p>
-              <span className="text-[12px] text-text-muted tabular-nums">{user.top10s} {t('raceMode.ucr.top10s').toLowerCase()}</span>
+              <span className="text-[12px] text-text-muted tabular-nums">{user.top10s} {t('raceMode.ucr.top10s', { count: user.top10s }).toLowerCase()}</span>
             </div>
             <div className="rounded-xl bg-bg-sunken p-3">
               <span className={LABEL}>{t('rideApp.raceHub.h2hWinRate')}</span>
@@ -178,9 +145,9 @@ export default function RaceRivalsSection() {
       )}
 
       {/* Rivals or contenders */}
-      {rivals.length > 0 ? (
+      {!palmares && (rivals.length > 0 ? (
         <>
-          <div className="mt-6 flex items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className={H2}>{t('rideApp.raceHub.yourTopRivals')}</h2>
             <span className={LABEL}>{t('rideApp.raceHub.sortedByShared')}</span>
           </div>
@@ -199,7 +166,7 @@ export default function RaceRivalsSection() {
             {contenders.map((r) => <RivalCard key={r.rosterId} r={r} hasH2h={false} />)}
           </div>
         </>
-      )}
+      ))}
     </section>
   )
 }

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { hrefFor, menuPages, parseHash } from './use-hash-route'
 
 it('round trips the menu pages and existing bookmarks', () => {
-  for (const page of [...menuPages, 'worlds', 'routes', 'races', 'coach', 'workouts', 'progress', 'activities', 'training', 'recovery', 'performance'] as const) {
+  for (const page of [...menuPages, 'worlds', 'routes', 'races', 'raceTours', 'raceCalendar', 'rivals', 'ucr', 'ucrTeams', 'palmares', 'coach', 'workouts', 'progress', 'activities', 'training', 'recovery', 'performance'] as const) {
     const route = { name: 'home', page } as const
     expect(parseHash(hrefFor(route))).toEqual(route)
   }
@@ -22,4 +22,10 @@ it('round trips the menu pages and existing bookmarks', () => {
   expect(hrefFor({ name: 'raceNew', calendar: 'strade-rosse', calendarYear: 2026 })).toBe('#/race/new?calendar=strade-rosse&year=2026')
   expect(parseHash('#/ucr/rider/ucr-2026-01')).toEqual({ name: 'ucrRider', id: 'ucr-2026-01' })
   expect(hrefFor({ name: 'ucrRider', id: 'ucr-2026-01' })).toBe('#/ucr/rider/ucr-2026-01')
+})
+
+it('keeps the selected regional stage duration in the setup link', () => {
+  const race = { name: 'raceNew', tour: 'world-ardennes', minutes: 20 } as const
+  expect(parseHash(hrefFor(race))).toEqual(race)
+  expect(parseHash('#/tour/world-ardennes?minutes=0')).toEqual({ name: 'raceNew', tour: race.tour })
 })

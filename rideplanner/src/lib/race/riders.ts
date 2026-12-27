@@ -134,6 +134,7 @@ export interface FieldConfig {
   seasonYear?: number
   /** Timestamp (ms) used to evaluate deterministic seasonal form in buildSeasonField */
   raceDateMs?: number
+  previousOpponents?: string[]
 }
 
 export type Role = 'leader' | 'domestique' | 'free'

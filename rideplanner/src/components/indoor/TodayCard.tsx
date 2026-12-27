@@ -1,3 +1,4 @@
+import { useWorkoutPreview } from './use-workout-preview'
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -38,6 +39,8 @@ function CoachCard({ focus, calendar, scenicHref, owner, getToken, loggedIn, onP
   const direct = atRoute ? routeData : history?.direct
   const scheduled = ride && loggedIn && direct?.scheduled?.date === localDate() ? direct.scheduled : null
   const workout = scheduled?.workout
+  useWorkoutPreview(scheduled?.name, Math.round((workout?.totalSeconds ?? scheduled?.seconds ?? 0) / 60),
+    workout && direct?.readiness?.verdict !== 'rest' ? () => onPick({ workout, mode: 'group' }) : undefined)
 
   useEffect(() => {
     if (!atRoute) return

@@ -1,6 +1,6 @@
 // Maps every UCR World Calendar event (world-calendar.ts) to real, offline-ready
 // TourCourse routes (scenic-tours.ts) so players can enter any classic or stage race
-// against the seasonal peloton and replace the simulated result.
+// against a rotating field.
 
 import type { PersonalityMix } from '../lib/race/riders'
 import { CALENDAR_TEMPLATES, type CalendarTemplate, type CalendarTerrain } from '../lib/race/world-calendar'
@@ -42,8 +42,8 @@ const EVENT_ROUTE_SPECS: Record<string, ReadonlyArray<readonly [string, 'road' |
   ],
   'flandria-classic': [['world-atlantic-pass', 'road']],
   'hell-of-brabant': [['world-dales-pass', 'road']],
-  'ardenne-arrow': [['tour-clairvaux', 'road']],
-  'liege-peaks': [['world-jura-pass', 'road']],
+  'ardenne-arrow': [['world-ardennes-discovery', 'road']],
+  'liege-peaks': [['world-ardennes-signature', 'road']],
   'vosges-tour': [
     ['tour-clairvaux', 'road'],
     ['tour-sapins', 'road'],

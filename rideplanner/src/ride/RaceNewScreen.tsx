@@ -7,6 +7,9 @@ import { useAuth } from '../hooks/use-auth'
 import { apiClient } from '../services/api-client'
 import { scenicRoute } from './scenic-routes'
 import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
+import { QUICK_MINUTES, quickCourses } from './quick-race'
+import { lastWorld } from './world-selection'
+import { FIELD } from '../components/ui/styles'
 import { regionalStages } from './regional-stages'
 import { formatDuration, riderFrom } from '../lib/ride-time'
 import { STAGE_RACE_DURATIONS, type StageRaceDuration, worldStageRace } from './world-stage-races'
@@ -15,6 +18,7 @@ import { savedRouteData } from '../lib/saved-route'
 import { createStageRace } from '../lib/race/stage'
 import { currentSeasonYear } from '../lib/race/season-roster'
 import { MAX_STAGES, profilePairs } from '../lib/race/stage-race'
+import { localRaces, previousOpponents } from '../lib/race/race-local'
 import { createRace } from '../lib/race/race-sync'
 import type { RaceStageRef } from '../lib/race/race-local'
 import { DEFAULT_DIFFICULTY, type RaceDifficulty } from '../lib/race/difficulty'
@@ -31,7 +35,7 @@ import { getScenicRide, getScenicTourRides, scenicIdFromRouteId, scenicRouteId }
 import { ScenicThumb } from './ScenicThumb'
 import { buildScenicRouteData } from './scenic-route-data'
 import { useRaceUser } from './ride-races'
-import { BACK, BUTTON_PRIMARY, CARD, FOOTER, H3, PAGE, TAB_TITLE } from './ride-ui'
+import { BACK, BUTTON_PRIMARY, BUTTON_SECONDARY, CARD, FOOTER, H3, PAGE, TAB_TITLE } from './ride-ui'
 
 interface RouteSummary {
   id: string
@@ -42,7 +46,7 @@ interface RouteSummary {
 }
 
 /**
- * New race (#/race/new), in three groups: the race (a name, one day or stages), its stages (2–7
+ * New race (#/race/new), in three groups: the race (a name, one day or stages), its stages (2–21
  * picked in order from the saved planner routes, numbered like the planner's course markers) and
  * the field (size, difficulty, style, team-mates), built once around the rider's FTP and weight. The race is kept on the device and sent to the account (race-sync.ts)
  */
@@ -86,12 +90,14 @@ function presetTitle(preset: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura
 
 export default function RaceNewScreen({
   tourId,
+  initialMinutes,
   preset,
   scenic,
   calendar,
   calendarYear,
 }: {
   tourId?: string
+  initialMinutes?: StageRaceDuration
   preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'
   scenic?: string
   calendar?: string
@@ -101,10 +107,13 @@ export default function RaceNewScreen({
   const calEvent = calendarEventBySlug(calendar)
   const calYear = calendarYear ?? currentSeasonYear()
   const calTour = calEvent
-    ? { id: calendarEventId(calYear, calEvent.slug), name: `${calEvent.name} ${calYear}`, stages: calendarEventStages(calEvent) }
+    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: calendarEventStages(calEvent) }
     : undefined
   const region = WORLD_TOURS.find(item => item.id === tourId)
-  const [minutes, setMinutes] = useState<StageRaceDuration>(30)
+  const [first, setFirst] = useState(() => WORLD_TOURS.indexOf(lastWorld()))
+  const [count, setCount] = useState(5)
+  const [target, setTarget] = useState<typeof QUICK_MINUTES[number]>(30)
+  const [minutes, setMinutes] = useState<StageRaceDuration>(initialMinutes ?? 30)
   const presetTour = TOURS.find(item => item.id === tourId) ?? globalTour ?? calTour
   const tour = region ?? presetTour
   registerRaceStrings()
@@ -178,6 +187,17 @@ export default function RaceNewScreen({
     }
   }
 
+  const generate = () => {
+    try {
+      const rider = riderFrom({ weightKg: user.kg, ftpW: seedFtpW }, { effort: 'race' })
+      const courses = quickCourses(first, kind === 'one-day' ? 1 : count, target, rider)
+      setPicks(courses.map(stage => previewStage(stage, rider)))
+      setFormats(courses.map(stage => kind === 'one-day' ? formats[0] ?? 'road' : stage.format))
+    } catch {
+      useRouteStore.getState().addToast(t('rideApp.createFailed'), 'error')
+    }
+  }
+
   const create = async () => {
     if (picks.length < min || !ftpOk || busy) return
     setBusy(true)
@@ -214,7 +234,7 @@ export default function RaceNewScreen({
         raceDateMs,
         ...(calEvent ? { calendarEventId: calendarEventId(calYear, calEvent.slug) } : {}),
       }
-      const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
+      const state = createStageRace({ previousOpponents: previousOpponents(await localRaces()), size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
       const raceName = region ? `${region.name} · ${picks.length} × ${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
       const { race } = await createRace({ clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
@@ -257,6 +277,30 @@ export default function RaceNewScreen({
           </label>
           <Choice label={t('rideApp.raceType')} value={kind} options={['one-day', 'stage'] as const} text={(v) => t(v === 'stage' ? 'rideApp.stageRace' : 'rideApp.oneDay')} onPick={pickKind} testId="race-new-kind" />
           {kind === 'one-day' && <Choice label={t('raceMode.format')} value={formats[0] ?? 'road'} options={['road', 'itt'] as const} text={(v) => t(`raceMode.${v}`)} onPick={(f) => setFormats([f])} testId="race-new-format" />}
+          <div className={CARD + ' grid gap-3 p-4'} data-testid="race-quick">
+            <h3 className={H3}>{t('rideApp.hub.quickSetup')}</h3>
+            <label className="min-w-0 text-sm">{t('rideApp.library.world')}
+              <select className={FIELD + ' mt-1'} value={first} onChange={event => setFirst(Number(event.target.value))}>
+                {WORLD_TOURS.map((world, i) => <option key={world.id} value={i}>{world.name}</option>)}
+              </select>
+            </label>
+            <div className="flex gap-3">
+              {kind === 'stage' && <label className="min-w-0 flex-1 text-sm">{t('rideApp.stageList')}
+                <select className={FIELD + ' mt-1'} value={count} onChange={event => setCount(Number(event.target.value))}>
+                  {Array.from({ length: MAX_STAGES - 1 }, (_, i) => <option key={i}>{i + 2}</option>)}
+                </select>
+              </label>}
+              <label className="min-w-0 flex-1 text-sm">{t(kind === 'stage' ? 'rideApp.stageLength' : 'rideApp.library.time')}
+                <select className={FIELD + ' mt-1'} value={target} onChange={event => setTarget(Number(event.target.value) as typeof target)}>
+                  {QUICK_MINUTES.map(m => <option value={m} key={m}>{m} min</option>)}
+                </select>
+              </label>
+            </div>
+            <button type="button" className={BUTTON_SECONDARY} disabled={!ftpOk || busy} onClick={generate} data-testid="race-generate">
+              {t(picks.length ? 'rideApp.hub.replaceStages' : kind === 'stage' ? 'rideApp.hub.generateStages' : 'rideApp.hub.generateCourse')}
+              {' · ~'}{formatDuration(target * (kind === 'stage' ? count : 1) * 60)}
+            </button>
+          </div>
         </section>)}
 
         <section className="flex flex-col gap-3" aria-labelledby="race-new-stages-title">
@@ -276,6 +320,7 @@ export default function RaceNewScreen({
                     <span className="block truncate text-[15px] font-semibold">{r.name}</span>
                     <span className="block text-[13px] text-text-muted tabular-nums">
                       {t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}
+                      {r.durationMin && !tour ? ` · ~${r.durationMin} min` : null}
                       {tour && (
                         <>
                           {' · '}+{r.elevationGain} m
@@ -305,7 +350,8 @@ export default function RaceNewScreen({
           {picks.length === 0 && (
             <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-muted">{kind === 'stage' ? t('rideApp.pickStages') : t('rideApp.pickRoute')}</p>
           )}
-          {!tour && (
+          {!tour && <details className="space-y-3">
+            <summary className="cursor-pointer py-3 font-semibold text-accent">{t('rideApp.navExplore')} · {t('rideApp.navRoutes')}</summary>
             <div className="flex flex-col gap-2" data-testid="race-new-worlds">
               <p className="text-sm font-medium text-text-muted">{t('rideApp.navExplore')}</p>
               {WORLD_TOURS.map(world => (
@@ -330,48 +376,51 @@ export default function RaceNewScreen({
                 </div>
               ))}
             </div>
-          )}
-          {tour ? null : !isAuthenticated ? (
-            <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-main">{t('rideApp.logInHint')}</p>
-          ) : routes === null ? (
-            <div className="flex flex-col gap-1.5" aria-busy="true">
-              {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-bg-card" aria-hidden="true" />)}
-            </div>
-          ) : routes.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-main">{t('rideApp.noRoutes')}</p>
-          ) : (
-            <>
-              <p className="mt-1 text-[13px] font-medium text-text-muted">{full && kind === 'stage' ? t('rideApp.stagesFull', { max }) : t('rideApp.yourRoutes')}</p>
-              <ul className="flex flex-col gap-1.5" data-testid="race-new-routes">
-                {routes.map((r) => (
-                  <li key={r.id}>
-                    <button type="button" onClick={() => add(r)} disabled={kind === 'stage' && full} aria-label={t('rideApp.addRoute', { name: r.name })} className="flex w-full min-h-12 items-center gap-3 rounded-lg border border-border px-3 py-2 text-left hover:border-border-strong hover:bg-bg-card disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent">
-                      <Plus size={18} className="shrink-0 text-accent" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate text-[15px]">{r.name}</span>
-                      <span className="shrink-0 text-[13px] text-text-muted tabular-nums">{t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+            {!isAuthenticated ? (
+              <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-main">{t('rideApp.logInHint')}</p>
+            ) : routes === null ? (
+              <div className="flex flex-col gap-1.5" aria-busy="true">
+                {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-bg-card" aria-hidden="true" />)}
+              </div>
+            ) : routes.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border-strong px-4 py-3 text-[14px] text-text-main">{t('rideApp.noRoutes')}</p>
+            ) : (
+              <>
+                <p className="mt-1 text-[13px] font-medium text-text-muted">{full && kind === 'stage' ? t('rideApp.stagesFull', { max }) : t('rideApp.yourRoutes')}</p>
+                <ul className="flex flex-col gap-1.5" data-testid="race-new-routes">
+                  {routes.map((r) => (
+                    <li key={r.id}>
+                      <button type="button" onClick={() => add(r)} disabled={kind === 'stage' && full} aria-label={t('rideApp.addRoute', { name: r.name })} className="flex w-full min-h-12 items-center gap-3 rounded-lg border border-border px-3 py-2 text-left hover:border-border-strong hover:bg-bg-card disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent">
+                        <Plus size={18} className="shrink-0 text-accent" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate text-[15px]">{r.name}</span>
+                        <span className="shrink-0 text-[13px] text-text-muted tabular-nums">{t('rideApp.km', { km: (r.totalDistance / 1000).toFixed(1) })}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </details>}
         </section>
 
         <section className="flex flex-col gap-4" aria-labelledby="race-new-field">
           <h2 id="race-new-field" className={H3}>{t('rideApp.fieldSection')}</h2>
           <Choice label={t('raceMode.riders')} value={size} options={FIELD_SIZES} text={(v) => String(v)} onPick={setSize} testId="race-new-size" />
           <DifficultyChoice value={difficulty} onPick={setDifficulty} testId="race-new-difficulty" />
-          <Choice label={t('raceMode.field')} value={mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={setMix} testId="race-new-mix" />
-          <Choice label={t('raceMode.teammates')} value={teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={setTeammates} testId="race-new-teammates" />
-          <PlayerTeamEditor />
-          <RaceFtpField value={ftpText} onChange={setFtpOverride} profileFtpW={user.profileFtpW} ftpOk={ftpOk} testIdPrefix="race-new" />
-          <p className="text-[14px] leading-snug text-text-muted" data-testid="race-new-built-around">
-            {!ftpOk
-              ? t('raceMode.ftpRange')
-              : adaptive
-                ? t('raceMode.builtAdaptive', { kg: user.kg })
-                : t('raceMode.builtAround', { ftp: ftpN, kg: user.kg })}
-          </p>
+          <details className="space-y-3">
+            <summary className="cursor-pointer py-3 font-semibold text-accent">{t('rideApp.hub.advanced')}</summary>
+            <Choice label={t('raceMode.field')} value={mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={setMix} testId="race-new-mix" />
+            <Choice label={t('raceMode.teammates')} value={teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={setTeammates} testId="race-new-teammates" />
+            <PlayerTeamEditor />
+            <RaceFtpField value={ftpText} onChange={setFtpOverride} profileFtpW={user.profileFtpW} ftpOk={ftpOk} testIdPrefix="race-new" />
+            <p className="text-[14px] leading-snug text-text-muted" data-testid="race-new-built-around">
+              {!ftpOk
+                ? t('raceMode.ftpRange')
+                : adaptive
+                  ? t('raceMode.builtAdaptive', { kg: user.kg })
+                  : t('raceMode.builtAround', { ftp: ftpN, kg: user.kg })}
+            </p>
+          </details>
         </section>
       </div>
 

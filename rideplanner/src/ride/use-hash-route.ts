@@ -1,3 +1,4 @@
+import type { StageRaceDuration } from './world-stage-races'
 import type { Heading } from '../../packages/terrae-worlds'
 import { useMemo, useSyncExternalStore } from 'react'
 
@@ -9,10 +10,10 @@ export const menuPages = ['ride', 'train', 'rider', 'profile', 'devices', 'bike'
 export type MenuPage = typeof menuPages[number]
 
 export type RideRoute =
-  | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'raceCalendar' | 'ucr' | 'rivals' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
+  | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'raceCalendar' | 'raceTours' | 'ucr' | 'ucrTeams' | 'palmares' | 'rivals' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
   | { name: 'route'; id: string; fromRace?: string; start?: Heading }
   | { name: 'scenic'; id: string }
-  | { name: 'raceNew'; tour?: string; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string; calendar?: string; calendarYear?: number }
+  | { name: 'raceNew'; tour?: string; minutes?: StageRaceDuration; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string; calendar?: string; calendarYear?: number }
   | { name: 'race'; id: string }
   | { name: 'stage'; id: string; n: number }
   | { name: 'ucrRider'; id: string }
@@ -39,9 +40,12 @@ export function parseHash(hash: string): RideRoute {
   if (h === '/routes' || h === '/races' || h === '/races/') {
     return { name: 'home', page: h === '/routes' ? 'routes' : 'races' }
   }
-  if (h === '/races/calendar' || h === '/races/calendar/') return { name: 'home', page: 'raceCalendar' }
-  if (h === '/races/rivals' || h === '/races/rivals/') return { name: 'home', page: 'rivals' }
-  if (h === '/races/ucr' || h === '/races/ucr/') return { name: 'home', page: 'ucr' }
+  if (/^\/races\/tours\/?$/.test(h)) return { name: 'home', page: 'raceTours' }
+  if (/^\/races\/calendar\/?$/.test(h)) return { name: 'home', page: 'raceCalendar' }
+  if (/^\/races\/rivals\/?$/.test(h)) return { name: 'home', page: 'rivals' }
+  if (/^\/races\/ucr\/?$/.test(h)) return { name: 'home', page: 'ucr' }
+  if (/^\/ucr\/teams\/?$/.test(h)) return { name: 'home', page: 'ucrTeams' }
+  if (/^\/ucr\/palmares\/?$/.test(h)) return { name: 'home', page: 'palmares' }
   const ucrRider = h.match(/^\/ucr\/rider\/([^/?#]+)\/?$/)
   if (ucrRider) return { name: 'ucrRider', id: decodeURIComponent(ucrRider[1]) }
   if (h === '/ucr' || h === '/ucr/') return { name: 'home', page: 'ucr' }
@@ -62,8 +66,12 @@ export function parseHash(hash: string): RideRoute {
   }
   let m = h.match(/^\/route\/([^/?#]+)\/?$/)
   if (m) return { name: 'route', id: decodeURIComponent(m[1]) }
-  m = h.match(/^\/tour\/([a-z0-9-]+)\/?$/)
-  if (m) return { name: 'raceNew', tour: m[1] }
+  m = h.match(/^\/tour\/([a-z0-9-]+)\/?(?:\?(.+))?$/)
+  if (m) {
+    const minutes = Number(new URLSearchParams(m[2]).get('minutes'))
+    if (minutes === 20 || minutes === 30 || minutes === 45) return { name: 'raceNew', tour: m[1], minutes }
+    return { name: 'raceNew', tour: m[1] }
+  }
   m = h.match(/^\/race\/([^/?#]+)\/practice\/([^/?#]+)\/?$/)
   if (m) return { name: 'route', id: decodeURIComponent(m[2]), fromRace: decodeURIComponent(m[1]) }
   m = h.match(/^\/scenic\/([^/?#]+)\/?$/)
@@ -105,7 +113,7 @@ export function hrefFor(route: RideRoute): string {
     }
     case 'scenic': return `#/scenic/${encodeURIComponent(route.id)}`
     case 'raceNew':
-      if (route.tour) return `#/tour/${route.tour}`
+      if (route.tour) return `#/tour/${route.tour}` + (route.minutes ? `?minutes=${route.minutes}` : '')
       if (route.calendar) {
         const y = route.calendarYear ? `&year=${route.calendarYear}` : ''
         return `#/race/new?calendar=${encodeURIComponent(route.calendar)}${y}`
@@ -122,7 +130,10 @@ export function hrefFor(route: RideRoute): string {
     case 'stage': return `#/race/${encodeURIComponent(route.id)}/stage/${route.n}`
     case 'ucrRider': return `#/ucr/rider/${encodeURIComponent(route.id)}`
     case 'home':
+      if (route.page === 'raceTours') return '#/races/tours'
       if (route.page === 'raceCalendar') return '#/races/calendar'
+      if (route.page === 'ucrTeams') return '#/ucr/teams'
+      if (route.page === 'palmares') return '#/ucr/palmares'
       if (route.page === 'rivals') return '#/races/rivals'
       return route.page && ['activities', 'training', 'recovery', 'performance'].includes(route.page)
         ? '#/progress/' + route.page : route.page ? `#/${route.page}` : '#/'

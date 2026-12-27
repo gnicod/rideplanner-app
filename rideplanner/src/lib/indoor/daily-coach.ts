@@ -17,6 +17,7 @@ export interface ActivityTrack {
 export interface TrainingRide extends RideSummary {
   hardSeconds?: number
   remote?: OutdoorRide
+  worldId?: string
   localTrack?: ActivityTrack
   outdoorLoad?: number | null
 }
@@ -31,7 +32,7 @@ export function summarizeRide(ride: RideRecord, ftp?: number | null): TrainingRi
   const first = ride.samples[0]
   const last = ride.samples[ride.samples.length - 1]
   return {
-    clientId: ride.id, startedAt: new Date(ride.startedAt).toISOString(),
+    worldId: ride.worldId, clientId: ride.id, startedAt: new Date(ride.startedAt).toISOString(),
     movingS: last.mt - first.mt, distanceM: Math.max(0, last.dist - first.dist),
     hardSeconds: ftp && ftp >= 50 && ftp <= 700 ? hardTime(ride, ftp)[0] : undefined,
     review: ride.coach?.workout, race: ride.coach?.race,

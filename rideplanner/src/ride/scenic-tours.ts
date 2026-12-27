@@ -140,6 +140,7 @@ export const WORLD_TOURS = [
   worldTour('vietnam', 'montseny'), worldTour('nepal', 'galibier'), worldTour('greece', 'garraf'),
   worldTour('cape', 'maresme'), worldTour('rio', 'cingles'),
   worldTour('ardennaise', 'baume'), worldTour('flandrienne', 'chalain'),
+  worldTour('ardennes', 'clairvaux'),
 ]
 
 export const WORLD_RIDES = WORLD_TOURS.map((tour): TourCourse => {

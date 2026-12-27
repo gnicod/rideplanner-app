@@ -1,3 +1,5 @@
+import { DurationLimit } from './DurationLimit'
+import { FIELD } from '../components/ui/styles'
 import { STAGE_RACE_DURATIONS } from './world-stage-races'
 import { REGIONAL_STAGE_COUNT } from './regional-stages'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -6,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { compiledWorld, OPEN_WORLDS } from '../../packages/terrae-worlds'
 import { WorldStartMap } from './WorldStartMap'
 import { lastWorld, rememberWorld } from './world-selection'
-import { WORLD_RIDES, WORLD_TOURS } from './scenic-tours'
+import { previewStage, WORLD_RIDES, WORLD_TOURS } from './scenic-tours'
 import { hrefFor } from './use-hash-route'
 import { passport, passportStorage } from '../lib/free-ride/passport'
 import { WorldPercent, WeeklyWorlds } from './LivingWorlds'
@@ -21,6 +23,7 @@ import { FreeRideLink } from './FreeRideLink'
 const searchNames: Record<string,string> = {
   ardennaise:'Belgium Belgique Bélgica Ardennes Wallonie Liège Bastogne Flèche Wallonne',
   flandrienne:'Belgium Belgique Bélgica Flanders Flandres Flandes Vlaanderen Ronde',
+  ardennes:'Belgium Belgique Bélgica Liege Liège Ardenas Ourthe Redoute',
   rio:'Brasil Brésil Rio', cape:'Afrique du Sud Sudáfrica Cape Town Le Cap', nepal:'Népal Himalaya',
   vietnam:'Viêt Nam Hà Giang', greece:'Grèce Grecia Santorini Cyclades',
   lapland:'Laponie Laponia', jordan:'Jordanie Jordania Petra Pétra',
@@ -39,6 +42,8 @@ export function WorldLibrary() {
     const row = strip.current
     if (row) row.scrollBy({ left: direction * Math.max(168, row.clientWidth - 168) })
   }
+  const [limit, setLimit] = useState(0)
+  const [terrain, setTerrain] = useState('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(lastWorld)
   const search = normalize(query.trim())
@@ -56,7 +61,13 @@ export function WorldLibrary() {
   const ride = WORLD_RIDES.find(r => r.world?.id === tour?.world)
   const filtered = tour?.stages.filter(s => normalize(s.name).includes(search))
   const wholeWorld = tour && [tour.name, OPEN_WORLDS[tour.world].title].some(name => normalize(name).includes(search))
-  const stages = filtered?.length && !wholeWorld ? filtered : tour?.stages ?? []
+  const times = useMemo(() => new Map(tour?.stages.map(stage => [stage.id, previewStage(stage).durationMin])), [tour])
+  const candidates = filtered?.length && !wholeWorld ? filtered : tour?.stages ?? []
+  const stages = candidates.filter(stage => {
+    const climbPerKm = (stage.ascentM ?? 0) / Math.max(0.1, stage.km)
+    const type = climbPerKm >= 20 ? 'Mountain' : climbPerKm >= 8 ? 'Hilly' : 'Flat'
+    return (!limit || (times.get(stage.id) ?? Infinity) <= limit) && (terrain === 'all' || terrain === type)
+  })
   const world = tour && compiledWorld(tour.world)
   const progress = usePassport(tour?.world)
   const classicClimbs = tour?.stages.filter(s => s.climbGrade !== undefined) ?? []
@@ -144,6 +155,16 @@ export function WorldLibrary() {
             <span className="text-text-muted">{t('rideApp.hub.climb')}</span><strong>{climb.name} · ↗ {climb.ascentM} m</strong>
           </a>}
           <div className="m-3"><WorldPassport key={world.def.id} world={world} progress={progress} /></div>
+          <div className="flex flex-wrap gap-3 px-4 py-3">
+            <DurationLimit value={limit} change={setLimit} />
+            <label className="flex flex-wrap items-center gap-2 text-sm text-text-muted">{t('rideApp.hub.terrain')}
+              <select className={FIELD + ' max-w-44 text-text-main'} value={terrain} onChange={e => setTerrain(e.target.value)}>
+                <option value="all">{t('rideApp.library.all')}</option>
+                {['Flat', 'Hilly', 'Mountain'].map(type => <option key={type} value={type}>{t('rideApp.raceHub.terrain' + type)}</option>)}
+              </select>
+            </label>
+          </div>
+          {!stages.length && <p role="status" className="p-4">{t('rideApp.libraryEmpty')}</p>}
           {groups.filter(group => group.stages.length).map(group => <div key={group.title} className="divide-y divide-white/15 px-4 pb-2">
             {group.title && <h4 className="pt-4 pb-2 text-sm font-bold text-accent">{group.title}</h4>}
             {group.stages.map(stage => (
@@ -152,6 +173,7 @@ export function WorldLibrary() {
                   href={hrefFor({ name: 'route', id: stage.id })}>
                   {stage.name}
                   <span className="flex shrink-0 flex-col items-end gap-x-3 text-text-muted tabular-nums sm:flex-row">
+                    <span>~{times.get(stage.id)} min</span>
                     {stage.climbGrade !== undefined
                       ? <span>{Math.round(stage.km * 1000)} m · {stage.climbGrade.toFixed(1)}%</span>
                       : <span>{t('rideApp.km', { km: stage.km.toFixed(1) })}</span>}

@@ -106,7 +106,7 @@ export function RiderFicheView({
           </span>
         </span>
         <span className="shrink-0 text-right tabular-nums">
-          <span className="block text-[13px] font-semibold text-text-main">#{m.rank}</span>
+          <span className="block text-[13px] font-semibold text-text-main">{m.points ? `#${m.rank}` : '—'}</span>
           <span className="block text-[12px] text-text-muted">{t('raceMode.ucr.ptsShort', { pts: m.points })}</span>
         </span>
         {(onSelectRider || riderHref) && <ChevronRight size={16} className="shrink-0 text-text-muted" aria-hidden="true" />}
@@ -190,10 +190,10 @@ export function RiderFicheView({
             <div>
               <span className={LABEL}>{t('raceMode.ucr.rank')}</span>
               <p className="font-display text-[28px] font-bold leading-none text-text-main tabular-nums" data-testid="fiche-ucr-rank">
-                #{fiche.rank}
+                {fiche.points ? `#${fiche.rank}` : '—'}
               </p>
               <span className="mt-0.5 block text-[12px] text-text-muted">
-                {fiche.window.kind === 'rolling52' ? t('raceMode.ucr.windowRollingLabel') : t('raceMode.ucr.seasonLabel', { year: fiche.seasonYear })}
+                {t('raceMode.ucr.bestTen')}
               </span>
             </div>
             <div>
@@ -358,78 +358,7 @@ export function RiderFicheView({
         </section>
       )}
 
-      {/* Race history */}
-      <section className={`${CARD} p-4`}>
-        <h3 className="font-display text-[18px] font-semibold">{t('raceMode.ucr.seasonHistory')}</h3>
-        {fiche.history.length === 0 ? (
-          <p className="mt-2 rounded-lg border border-dashed border-border-strong px-3 py-3 text-[14px] text-text-muted">
-            {t('raceMode.ucr.noHistory')}
-          </p>
-        ) : (
-          <ul className="mt-3 flex flex-col gap-2" data-testid="fiche-history">
-            {fiche.history.map((h) => {
-              const inner = (
-                <>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-[14px] font-semibold text-text-main">{h.raceName}</span>
-                      {h.source === 'calendar' ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-text-muted">
-                          <Calendar size={10} aria-hidden="true" />
-                          {t('raceMode.ucr.calendarSource')}
-                        </span>
-                      ) : (
-                        <DifficultyChip difficulty={h.difficulty} />
-                      )}
-                      {!h.done && (
-                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
-                          {t('raceMode.ucr.inProgress')} ({h.stagesDone}/{h.stagesTotal})
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-text-muted tabular-nums">
-                      <span>{new Date(h.dateMs).toLocaleDateString()}</span>
-                      {h.stageWins > 0 && (
-                        <span className="inline-flex items-center gap-1 text-text-main">
-                          <Trophy size={11} aria-hidden="true" />
-                          {t('raceMode.ucr.winsShort', { count: h.stageWins })}
-                        </span>
-                      )}
-                      {!fiche.isUser && h.source === 'user' && h.userPlace > 0 && (
-                        <span>{t('raceMode.ucr.youPlaced', { pos: h.userPlace })}</span>
-                      )}
-                      {h.jerseys.length > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          {h.jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={14} />)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <p className="font-display text-[20px] font-semibold leading-none text-text-main">
-                      {h.finished && h.position > 0 ? `${h.position}/${h.fieldSize}` : t('raceMode.dnf')}
-                    </p>
-                    <p className={`mt-0.5 text-[12px] font-semibold ${h.points > 0 ? 'text-accent' : 'text-text-muted'}`}>
-                      +{t('raceMode.ucr.ptsShort', { pts: h.points })}
-                    </p>
-                  </div>
-                  {raceHref && h.source === 'user' && <ChevronRight size={16} className="shrink-0 text-text-muted" aria-hidden="true" />}
-                </>
-              )
-              const cls = 'flex min-h-12 items-center gap-3 rounded-lg border border-border bg-bg-sunken/60 px-3 py-2 text-left hover:border-border-strong hover:bg-bg-sunken focus-visible:outline-2 focus-visible:outline-accent'
-              return (
-                <li key={h.clientId}>
-                  {raceHref && h.source === 'user' ? (
-                    <a href={raceHref(h.clientId)} className={cls}>{inner}</a>
-                  ) : (
-                    <div className={cls}>{inner}</div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
+      <RiderRaceHistory fiche={fiche} raceHref={raceHref} />
 
       {/* Teammates */}
       {fiche.teammates.length > 0 && (
@@ -441,5 +370,85 @@ export function RiderFicheView({
         </section>
       )}
     </div>
+  )
+}
+
+export function RiderRaceHistory({ fiche, raceHref }: {
+  fiche: Pick<RiderFiche, 'history' | 'countedRaceIds' | 'isUser'>
+  raceHref?: (clientId: string) => string
+}) {
+  const { t } = useTranslation()
+  return (
+    <section className={`${CARD} p-4`}>
+      <h3 className="font-display text-[18px] font-semibold">{t('raceMode.ucr.seasonHistory')}</h3>
+      {fiche.history.length === 0 ? (
+        <p className="mt-2 rounded-lg border border-dashed border-border-strong px-3 py-3 text-[14px] text-text-muted">
+          {t('raceMode.ucr.noHistory')}
+        </p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2" data-testid="fiche-history">
+          {fiche.history.map((h) => {
+            const inner = (
+              <>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-[14px] font-semibold text-text-main">{h.raceName}</span>
+                    {h.source === 'calendar' ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-text-muted">
+                        <Calendar size={10} aria-hidden="true" />
+                        {t('raceMode.ucr.calendarSource')}
+                      </span>
+                    ) : (
+                      <DifficultyChip difficulty={h.difficulty} />
+                    )}
+                    {!h.done && (
+                      <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
+                        {t('raceMode.ucr.inProgress')} ({h.stagesDone}/{h.stagesTotal})
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-text-muted tabular-nums">
+                    <span>{new Date(h.dateMs).toLocaleDateString()}</span>
+                    {h.stageWins > 0 && (
+                      <span className="inline-flex items-center gap-1 text-text-main">
+                        <Trophy size={11} aria-hidden="true" />
+                        {t('raceMode.ucr.winsShort', { count: h.stageWins })}
+                      </span>
+                    )}
+                    {!fiche.isUser && h.source === 'user' && h.userPlace > 0 && (
+                      <span>{t('raceMode.ucr.youPlaced', { pos: h.userPlace })}</span>
+                    )}
+                    {h.jerseys.length > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        {h.jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={14} />)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right tabular-nums">
+                  <p className="font-display text-[20px] font-semibold leading-none text-text-main">
+                    {h.finished && h.position > 0 ? `${h.position}/${h.fieldSize}` : t('raceMode.dnf')}
+                  </p>
+                  <p className={`mt-0.5 text-[12px] font-semibold ${fiche.countedRaceIds.includes(h.clientId) ? 'text-accent' : 'text-text-muted'}`}>
+                    {fiche.countedRaceIds.includes(h.clientId) ? '✓ ' : ''}{t('raceMode.ucr.ptsShort', { pts: h.points })}
+                  </p>
+                </div>
+                {raceHref && h.source === 'user' && <ChevronRight size={16} className="shrink-0 text-text-muted" aria-hidden="true" />}
+              </>
+            )
+            const cls = 'flex min-h-12 items-center gap-3 rounded-lg border border-border bg-bg-sunken/60 px-3 py-2 text-left hover:border-border-strong hover:bg-bg-sunken focus-visible:outline-2 focus-visible:outline-accent'
+            return (
+              <li key={h.clientId}>
+                {raceHref && h.source === 'user' ? (
+                  <a href={raceHref(h.clientId)} className={cls}>{inner}</a>
+                ) : (
+                  <div className={cls}>{inner}</div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }

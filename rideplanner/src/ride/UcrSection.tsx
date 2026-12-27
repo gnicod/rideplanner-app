@@ -5,57 +5,44 @@ import { registerRaceStrings } from '../components/race-mode/strings'
 import { KitDot, TH, YOU_ROW } from '../components/race-mode/StandingsTable'
 import { FIELD, SEGMENT, SEGMENT_TRACK } from '../components/ui/styles'
 import { PERSONALITIES, type Personality } from '../lib/race/riders'
-import { currentSeasonYear, nationalityInfo, USER_ROSTER_ID } from '../lib/race/season-roster'
+import { nationalityInfo, USER_ROSTER_ID } from '../lib/race/season-roster'
 import {
-  availableUcrWindows,
-  loadUcrStandings,
-  readUcrWindow,
-  sameUcrWindow,
-  writeUcrWindow,
-  type UcrSeasonSummary,
-  type UcrWindow,
+  computeUcrStandings, riderRaceHistory, UCR_RESULT_LIMIT,
 } from '../lib/race/ucr'
+import { localRaces, type LocalRace } from '../lib/race/race-local'
+import { RiderRaceHistory } from '../components/race-mode/RiderFicheView'
+import RaceRivalsSection from './RaceRivalsSection'
 import { hrefFor } from './use-hash-route'
 import { CARD, CARD_LINK, EMPTY, HINT, LABEL } from './ride-ui'
 
-type BoardTab = 'riders' | 'teams'
+const boards = [
+  ['ucr', 'raceMode.ucr.ridersTab'],
+  ['ucrTeams', 'raceMode.ucr.teamsTab'],
+  ['rivals', 'rideApp.raceNav.rivals'],
+  ['palmares', 'rideApp.raceNav.palmares'],
+] as const
+type BoardTab = (typeof boards)[number][0]
 type Filter = 'all' | 'raced' | Personality
 
-/**
- * UCR (Union Cycliste RidePlanner) season classification screen (#/ucr).
- * Shares the Races / UCR sub-navigation with RacesSection.
- */
-export default function UcrSection() {
+export default function UcrSection({ board }: { board: BoardTab }) {
   registerRaceStrings()
   const { t } = useTranslation()
-  const year = currentSeasonYear()
-  const windows = useMemo(() => availableUcrWindows(), [])
-  const [activeWindow, setActiveWindow] = useState<UcrWindow>(() => readUcrWindow())
-  const [summary, setSummary] = useState<UcrSeasonSummary | null>(null)
-  const [board, setBoard] = useState<BoardTab>('riders')
+  const [races, setRaces] = useState<LocalRace[] | null>(null)
+  const summary = useMemo(() => races && computeUcrStandings(races, { userName: t('raceMode.you') }), [races, t])
+  const user = summary?.user
+  const history = useMemo(() => user && races ? riderRaceHistory(user, races) : [], [user, races])
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [expandedTeam, setExpandedTeam] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
-    void loadUcrStandings({ window: activeWindow, userName: t('raceMode.you') }).then((s) => {
-      if (live) setSummary(s)
+    void localRaces().then((items) => {
+      if (live) setRaces(items)
     })
     return () => { live = false }
-  }, [activeWindow, t])
+  }, [])
 
-  const selectWindow = (win: UcrWindow) => {
-    writeUcrWindow(win)
-    setActiveWindow(win)
-  }
-
-  const windowLabel = activeWindow.kind === 'rolling52'
-    ? t('raceMode.ucr.windowRollingLabel')
-    : t('raceMode.ucr.seasonLabel', { year: activeWindow.year })
-
-  const _unusedYear = year
-  void _unusedYear
   const filteredRiders = useMemo(() => {
     if (!summary) return []
     const q = query.trim().toLowerCase()
@@ -77,34 +64,7 @@ export default function UcrSection() {
   )
 
   return (
-    <section aria-label={t('raceMode.ucr.title')} data-testid="ucr-section">
-      {/* Season subtitle + window switcher */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className={HINT}>
-          {t('raceMode.ucr.fullName')} · {windowLabel}
-          {summary && summary.racesCounted > 0 ? ` · ${t('raceMode.ucr.racesCounted', { count: summary.racesCounted })}` : ''}
-        </p>
-
-        <div role="group" aria-label={t('raceMode.ucr.windowLabel')} className={`${SEGMENT_TRACK} grid w-full grid-cols-3 sm:inline-grid sm:w-auto`} data-testid="ucr-window-switcher">
-          {windows.map((w) => {
-            const selected = sameUcrWindow(w, activeWindow)
-            const key = w.kind === 'rolling52' ? 'rolling52' : `season-${w.year}`
-            const label = w.kind === 'rolling52' ? t('raceMode.ucr.window52w') : String(w.year)
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => selectWindow(w)}
-                className={`${SEGMENT} px-3 text-sm tabular-nums`}
-              >
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
+    <section aria-label={t('rideApp.ucrTab')} data-testid="ucr-section">
       {/* Pinned user standing card */}
       {summary?.user && (
         <a
@@ -112,11 +72,11 @@ export default function UcrSection() {
           className={`${CARD_LINK} mb-4`}
           data-testid="ucr-your-card"
         >
-          <span className="flex min-w-0 flex-1 items-center gap-4">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-2">
             <span className="flex shrink-0 flex-col">
               <span className={LABEL}>{t('raceMode.ucr.yourStanding')}</span>
               <span className="font-display text-[28px] font-bold leading-none tabular-nums">
-                #{summary.user.rank}
+                {summary.user.points ? `#${summary.user.rank}` : '—'}
                 <span className="text-[14px] font-medium text-text-muted"> / {summary.riders.length}</span>
               </span>
             </span>
@@ -124,9 +84,12 @@ export default function UcrSection() {
               <span className="block text-[15px] font-semibold text-accent tabular-nums">
                 {t('raceMode.ucr.ptsShort', { pts: summary.user.points })}
               </span>
-              <span className="block truncate text-[12px] text-text-muted tabular-nums">
-                {summary.user.races} {t('raceMode.ucr.races').toLowerCase()} · {summary.user.wins} {t('raceMode.ucr.wins').toLowerCase()} · {summary.user.podiums} {t('raceMode.ucr.podiums').toLowerCase()}
+              <span className="block text-[12px] text-text-muted tabular-nums">
+                {summary.user.races} {t('raceMode.ucr.races', { count: summary.user.races }).toLowerCase()} · {summary.user.wins} {t('raceMode.ucr.wins', { count: summary.user.wins }).toLowerCase()} · {summary.user.podiums} {t('raceMode.ucr.podiums', { count: summary.user.podiums }).toLowerCase()}
               </span>
+            </span>
+            <span className="text-sm text-text-muted tabular-nums">
+              {t('raceMode.ucr.bestTen')} <strong className="text-text-main">{summary.user.countedRaceIds.length}/{UCR_RESULT_LIMIT}</strong>
             </span>
           </span>
           <span className="hidden shrink-0 text-[13px] font-semibold text-accent sm:inline">{t('raceMode.ucr.yourFiche')}</span>
@@ -134,7 +97,16 @@ export default function UcrSection() {
         </a>
       )}
 
-      {summary && summary.racesCounted === 0 && (
+      <nav aria-label={t('raceMode.ucr.title')} className={`${SEGMENT_TRACK} mb-4 grid grid-cols-2 sm:inline-grid sm:grid-cols-4`}>
+        {boards.map(([page, label]) => (
+          <a key={page} href={hrefFor({ name: 'home', page })} aria-current={page === board ? 'page' : undefined}
+            className={`${SEGMENT} grid min-h-11 place-items-center px-3 text-center text-sm`}>
+            {t(label)}
+          </a>
+        ))}
+      </nav>
+
+      {(board === 'ucr' || board === 'ucrTeams') && summary && summary.racesCounted === 0 && (
         <div className={`${EMPTY} mb-4`}>
           <Trophy size={22} className="mt-0.5 shrink-0 text-text-muted" aria-hidden="true" />
           <div>
@@ -144,18 +116,7 @@ export default function UcrSection() {
         </div>
       )}
 
-      {/* Riders / Teams segmented toggle */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label={t('raceMode.ucr.title')} className={`${SEGMENT_TRACK} inline-grid grid-cols-2`}>
-          {(['riders', 'teams'] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={board === k} onClick={() => setBoard(k)} className={`${SEGMENT} px-4 text-sm`}>
-              {t(k === 'riders' ? 'raceMode.ucr.ridersTab' : 'raceMode.ucr.teamsTab')}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {board === 'riders' ? (
+      {board === 'ucr' && (
         <>
           {/* Search & specialty filter chips */}
           <div className="mb-3 flex flex-col gap-2.5">
@@ -214,7 +175,7 @@ export default function UcrSection() {
                       data-testid={r.isUser ? 'ucr-row-you' : 'ucr-row'}
                       className={r.isUser ? YOU_ROW : 'border-b border-border last:border-b-0 hover:bg-bg-sunken/50'}
                     >
-                      <td className="px-2 py-2.5 text-text-muted">{r.rank}</td>
+                      <td className="px-2 py-2.5 text-text-muted">{r.points ? r.rank : '—'}</td>
                       <td className="px-2 py-2.5">
                         <a
                           href={hrefFor({ name: 'ucrRider', id: r.rosterId })}
@@ -261,7 +222,9 @@ export default function UcrSection() {
             </table>
           </div>
         </>
-      ) : (
+      )}
+
+      {board === 'ucrTeams' && (
         /* Teams classification */
         <ul className="flex flex-col gap-2" data-testid="ucr-teams-list">
           {(summary?.teams ?? []).map((team) => {
@@ -280,7 +243,7 @@ export default function UcrSection() {
                   className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg-sunken/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
                   <span className="w-7 shrink-0 font-display text-[20px] font-semibold text-text-muted tabular-nums">
-                    {team.rank}
+                    {team.points ? team.rank : '—'}
                   </span>
                   <KitDot colour={team.kit.primary} />
                   <span className="min-w-0 flex-1">
@@ -290,7 +253,7 @@ export default function UcrSection() {
                       <span className="text-[12px]" aria-hidden="true">{nat.flag}</span>
                     </span>
                     <span className="block truncate text-[12px] text-text-muted tabular-nums">
-                      {team.wins} {t('raceMode.ucr.wins').toLowerCase()} · {team.podiums} {t('raceMode.ucr.podiums').toLowerCase()}
+                      {team.wins} {t('raceMode.ucr.wins', { count: team.wins }).toLowerCase()} · {team.podiums} {t('raceMode.ucr.podiums', { count: team.podiums }).toLowerCase()}
                       {team.topRiderName ? ` · ${team.topRiderName}` : ''}
                     </span>
                   </span>
@@ -309,7 +272,7 @@ export default function UcrSection() {
                             href={hrefFor({ name: 'ucrRider', id: m.rosterId })}
                             className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-1.5 hover:bg-bg-card focus-visible:outline-2 focus-visible:outline-accent"
                           >
-                            <span className="w-8 shrink-0 text-[12px] text-text-muted tabular-nums">#{m.rank}</span>
+                            <span className="w-8 shrink-0 text-[12px] text-text-muted tabular-nums">{m.points ? `#${m.rank}` : '—'}</span>
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-1.5">
                                 <span className="truncate text-[14px] font-medium text-text-main">{m.name}</span>
@@ -335,11 +298,20 @@ export default function UcrSection() {
         </ul>
       )}
 
+      {summary && (board === 'rivals' || board === 'palmares') && (
+        <RaceRivalsSection ucr={summary} palmares={board === 'palmares'} />
+      )}
+      {user && board === 'palmares' && (
+        <RiderRaceHistory fiche={{ history, countedRaceIds: user.countedRaceIds, isUser: true }}
+          raceHref={id => hrefFor({ name: 'race', id })} />
+      )}
+
       {/* Collapsible scoring rules */}
       <details className={`${CARD} mt-5 px-4 py-3 text-[14px] text-text-muted`}>
         <summary className="cursor-pointer font-semibold text-text-main focus-visible:outline-2 focus-visible:outline-accent">
           {t('raceMode.ucr.scoringTitle')}
         </summary>
+        <p className={`${HINT} mt-2`}>{t('raceMode.ucr.bestHint')}</p>
         <p className="mt-2 leading-relaxed">{t('raceMode.ucr.scoringBody')}</p>
       </details>
     </section>

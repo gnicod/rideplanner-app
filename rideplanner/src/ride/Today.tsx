@@ -1,7 +1,9 @@
+import { RideLaunch } from './RideLaunch'
+import { WorkoutPreviewContext, type WorkoutPreview } from '../components/indoor/use-workout-preview'
 import { WorldStartMap } from './WorldStartMap'
 import { accountsEnabled, DEVICE } from '../lib/access'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bike, CalendarDays, Dumbbell, Earth, Flag, Activity, ChevronDown, ChevronRight, Shuffle, Shirt } from 'lucide-react'
+import { Bike, Dumbbell, Earth, Activity, ChevronDown, ChevronRight, Shuffle, Shirt } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { challenge, passport, passportStorage } from '../lib/free-ride/passport'
 import { AdventureBook } from './AdventureBook'
@@ -62,7 +64,7 @@ function Week({ history }: { history: History }) {
         {week.days.map(({ date, day, movingS }) => (
           <li key={date} aria-current={date === history.date ? 'date' : undefined}
             className="min-w-0 text-center text-xs text-text-muted aria-[current=date]:text-accent">
-            <div className="mx-auto mb-2 flex h-12 w-3 items-end overflow-hidden rounded-md bg-bg-sunken">
+            <div className="mx-auto mb-2 flex h-9 w-3 items-end overflow-hidden rounded-md bg-bg-sunken">
               {movingS > 0 && <div className="w-full rounded-md bg-accent" style={{ height: Math.max(8, 100 * movingS / max) + '%' }} />}
             </div>
             {label.format(day)}<span className="sr-only"> {Math.round(movingS / 60)} min</span>
@@ -89,6 +91,16 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
   const current = history?.owner === owner && history?.date === date ? history : null
   const { journal } = useAroundJournal(getToken, isAuthenticated, isLoading)
   const [onTour, setOnTour] = useState(true)
+  const [repeat, setRepeat] = useState(false)
+  const [workout, setWorkout] = useState<WorkoutPreview | null>(null)
+  const options = useRef<HTMLElement>(null)
+  const changeRide = () => {
+    const panel = options.current
+    if (!(panel instanceof HTMLDetailsElement)) return
+    panel.open = true
+    panel.querySelector('summary')?.focus({ preventScroll: true })
+    panel.scrollIntoView({ block: 'start' })
+  }
 
   useEffect(() => {
     const refresh = () => setDate(localDate())
@@ -121,6 +133,15 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
           rememberWorld(region.id)
         }
       }
+      if (!calendar && !section && !chosen.current && !journey) {
+        const last = data.rides[0]
+        const previousWorld = WORLD_TOURS.find(item => item.world === last?.worldId)
+        if (previousWorld && !last.race) {
+          setWorld(previousWorld)
+          setOnTour(false)
+          setRepeat(true)
+        }
+      }
       setHistory({ owner, date, revision, ...data, journey })
     })
     return () => { live = false }
@@ -132,7 +153,7 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
   const route = WORLD_RIDES.find(r => r.world?.id === world.world)
   const selectWorld = (id: string) => {
     const next = WORLD_TOURS.find(tour => tour.id === id)
-    if (next) { chosen.current = true; setWorld(next); rememberWorld(next.id) }
+    if (next) { chosen.current = true; setRepeat(false); setWorld(next); rememberWorld(next.id) }
   }
   const adventure = useMemo(() => {
     if (calendar || section || onTour) return null
@@ -159,6 +180,7 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
       </>}
     </section>
   }
+  const Options = calendar ? 'div' : 'details'
   const preview = <>
     {onTour && <div className="relative isolate flex min-h-40 flex-wrap items-end justify-between gap-2 overflow-hidden bg-bg-sunken px-4 py-4 text-white sm:min-h-52 sm:p-5">
       <img className="absolute inset-0 -z-20 size-full object-cover" alt="" src={'/ride/thumbs/' + (tourWorld ?? world).id + '.webp'} />
@@ -197,50 +219,52 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
         <h1 className={PAGE_TITLE}>{t('rideApp.navToday')}</h1>
         <span className="text-sm capitalize text-text-muted">{new Date(date + 'T12:00:00').toLocaleDateString(i18n.language, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
       </div>}
-      <div className="grid items-start gap-4 md:grid-cols-[1.4fr_1fr] lg:grid-cols-[1.95fr_1fr] lg:gap-6">
-        <div className="grid min-w-0 gap-4">
-          <div className={CARD + ' min-w-0 overflow-hidden'}>
+      {!calendar && route && <RideLaunch key={owner} owner={owner}
+        image={(onTour ? tourWorld ?? world : world).id}
+        title={onTour ? titleOf(journal.id) + ' → ' + titleOf(destination(journal.id, journal.dir)) : OPEN_WORLDS[world.world].title}
+        href={onTour ? hrefFor({ name: 'around' }) : hrefFor({ name: 'route', id: route.id })}
+        progress={onTour && journal.metres > 0 ? t('rideApp.km', { km: (journal.metres / 1000).toFixed(1) }) : undefined}
+        tour={onTour} repeat={repeat} lastRide={current?.rides[0]?.startedAt} workout={current ? workout : null} change={changeRide} />}
+      <div className={calendar ? 'grid items-start gap-4 md:grid-cols-[1.4fr_1fr] lg:grid-cols-[1.95fr_1fr]' : 'mt-5 grid items-start gap-4 md:grid-cols-2'}>
+        <Options ref={(node: HTMLElement | null) => { options.current = node }} className={CARD + ' group/options min-w-0 scroll-mt-24 overflow-hidden'}>
+          {!calendar && <summary className="flex min-h-44 cursor-pointer list-none flex-col justify-center gap-3 p-5 hover:bg-bg-sunken">
+            <span className="flex items-center gap-2 text-sm font-medium text-text-muted">
+              <Dumbbell size={18} aria-hidden="true" />
+              {t(workout && !workout.start ? 'rideApp.recommended' : 'indoor.wkToday')}
+              <ChevronDown className="ml-auto group-open/options:rotate-180" size={18} />
+            </span>
+            <strong className="font-display text-2xl leading-tight">{workout?.name ?? t('rideApp.hub.workoutDetails')}</strong>
+            <span className="text-sm text-text-muted">{workout ? workout.minutes + ' min · ' : ''}{t('rideApp.hub.changeRide')}</span>
+          </summary>}
           {!calendar && preview}
-          <div className="workout-content">
-            <div className="workout-loading loading-ring text-accent" role="status" aria-label={t('rideApp.loading')} />
-            {isLoading || (owner && !current) ? <p role="status" data-workout-pending>{t('rideApp.loading')}</p> : route && (
-              <>
-              <div className="border-b border-border bg-bg-sidebar px-4 py-3">
-                <WorkoutDestinationPicker tour={onTour} change={setOnTour} world={world} selectWorld={selectWorld} />
-              </div>
-              <WorkoutDestination.Provider value={onTour}>
-                <TodayCard scenicHref={calendar ? undefined : onTour ? hrefFor({ name: 'around' }) : hrefFor({ name: 'route', id: route.id })} calendar={calendar} key={date + String(calendar)} owner={owner} loggedIn={isAuthenticated} getToken={getToken}
-                history={current} focus={goal && !goal.complete && current?.journey ? { dream: current.journey.dream, intensity: goal.intensity } : undefined} onPick={pick => {
-                  if (onTour) {
-                    queueWorkout(AROUND_ROUTE_ID, pick)
-                    navigate({ name: 'around' })
-                    return
-                  }
-                  queueWorkout(route.id, pick)
-                  navigate({ name: 'route', id: route.id })
-                }} />
-              </WorkoutDestination.Provider>
-              </>
-            )}
-          </div>
-          </div>
-        </div>
+          <WorkoutPreviewContext.Provider value={calendar ? null : setWorkout}>
+            <div className="workout-content">
+              <div className="workout-loading loading-ring text-accent" role="status" aria-label={t('rideApp.loading')} />
+              {isLoading || (owner && !current) ? <p role="status" data-workout-pending>{t('rideApp.loading')}</p> : route && (
+                <>
+                  <div className="border-b border-border bg-bg-sidebar px-4 py-3">
+                    <WorkoutDestinationPicker tour={onTour} change={value => { chosen.current = true; setRepeat(false); setOnTour(value) }} world={world} selectWorld={selectWorld} />
+                  </div>
+                  <WorkoutDestination.Provider value={onTour}>
+                    <TodayCard scenicHref={calendar ? undefined : onTour ? hrefFor({ name: 'around' }) : hrefFor({ name: 'route', id: route.id })} calendar={calendar} key={date + String(calendar)} owner={owner} loggedIn={isAuthenticated} getToken={getToken}
+                    history={current} focus={goal && !goal.complete && current?.journey ? { dream: current.journey.dream, intensity: goal.intensity } : undefined} onPick={pick => {
+                      if (onTour) {
+                        queueWorkout(AROUND_ROUTE_ID, pick)
+                        navigate({ name: 'around' })
+                        return
+                      }
+                      queueWorkout(route.id, pick)
+                      navigate({ name: 'route', id: route.id })
+                    }} />
+                  </WorkoutDestination.Provider>
+                </>
+              )}
+            </div>
+          </WorkoutPreviewContext.Provider>
+        </Options>
         <div className="grid min-w-0 gap-4">
-          {owner && (current ? <Week history={current} /> : <div className={CARD + ' min-h-48'} aria-busy="true" />)}
-          {calendar ? <div className={CARD + ' overflow-hidden'}>{preview}</div> :
-          <div className={CARD + ' divide-y divide-border px-4'}>
-            {([
-              ['coach', CalendarDays, 'hub.calendar'],
-              ['workouts', Dumbbell, 'chooseWorkout'],
-              ['goals', Flag, 'goals'],
-              ['readiness', Activity, 'readiness'],
-            ] as const).map(([id, Icon, key]) =>
-              <a key={id} href={'#/' + id} className="flex min-h-16 items-center gap-3 py-3 font-semibold hover:text-accent lg:min-h-20">
-                <span className="grid size-10 shrink-0 place-items-center rounded-control bg-bg-main"><Icon size={20} aria-hidden="true" /></span>
-                {t('rideApp.' + key)}
-                <ChevronRight className="ml-auto shrink-0 text-text-muted" size={18} aria-hidden="true" />
-              </a>)}
-          </div>}
+          {owner && (current ? <Week history={current} /> : <div className={CARD + ' min-h-40'} aria-busy="true" />)}
+          {calendar && <div className={CARD + ' overflow-hidden'}>{preview}</div>}
           {adventure && <details className={CARD + ' group/world min-w-0 px-4 open:pb-4'}>
             <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 py-3 text-sm [&::-webkit-details-marker]:hidden">
               <Shirt size={18} className="shrink-0 text-accent" aria-hidden="true" />
@@ -269,6 +293,11 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
           </details>}
         </div>
       </div>
+      {!calendar && <div className="mt-3 flex flex-wrap justify-center gap-x-6 text-sm font-semibold text-accent">
+        <a className="inline-flex min-h-11 items-center gap-1" href="#/coach">{t('rideApp.hub.calendar')} <ChevronRight size={16} /></a>
+        <a className="inline-flex min-h-11 items-center gap-1" href="#/workouts">{t('rideApp.chooseWorkout')} <ChevronRight size={16} /></a>
+        <a className="inline-flex min-h-11 items-center gap-1" href="#/ride">{t('rideApp.navExplore')} <ChevronRight size={16} /></a>
+      </div>}
     </section>
   )
 }

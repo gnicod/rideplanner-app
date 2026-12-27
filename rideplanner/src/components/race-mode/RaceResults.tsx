@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { RaceDifficulty } from '../../lib/race/difficulty'
 import type { ResultLine } from '../../lib/race/race-view'
 import { localRaces } from '../../lib/race/race-local'
-import { buildRiderFiche, readUcrWindow, type RiderFiche } from '../../lib/race/ucr'
+import { buildRiderFiche, type RiderFiche } from '../../lib/race/ucr'
 import type { RideRecord } from '../../lib/indoor/recorder'
 import { FtpPrompt } from '../indoor/FtpPrompt'
 import { RaceGoals } from './RaceGoals'
@@ -37,7 +37,7 @@ export function RaceResults({
     let live = true
     void localRaces().then((races) => {
       if (!live) return
-      setFiche(buildRiderFiche(selectedRider, races, { window: readUcrWindow(), userName: t('raceMode.you') }))
+      setFiche(buildRiderFiche(selectedRider, races, { userName: t('raceMode.you') }))
     }).catch(() => {
       if (live) setFiche(null)
     })

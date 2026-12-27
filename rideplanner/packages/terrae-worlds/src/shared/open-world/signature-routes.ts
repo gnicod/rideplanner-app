@@ -36,6 +36,7 @@ function ride(
 }
 
 export const signatures = {
+  ardennes: ride('De la Roche à la Redoute', ['grove', 'link', 'pass'], 'end', 'end', 'fort', 'pass', 3030, '#d8ab36'),
   catalunya: ride(
     'Garraf · Mar i muntanya',
     ['corniche', 'riera', 'coll', 'pla'],
