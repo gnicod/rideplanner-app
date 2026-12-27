@@ -34,6 +34,7 @@ export function surfaceMotion(id: number, s: number, speed: number) {
 // These filtered values are visual and never feed the trainer or speed model.
 export class PedalStroke {
   cadence?: number
+  rate = 0
   private rise = 0
   standing = 0
   effort = 0
@@ -44,6 +45,7 @@ export class PedalStroke {
   advance(dt: number, speed: number, grade: number, watts: number, seatedOnly = false) {
     if (dt <= 0) return 0
     const rate = pedalRate(speed, grade, watts, this.cadence)
+    this.rate = rate
     const active = rate > 0
     const want = active && !seatedOnly ? climbPosture(speed, grade, watts, this.rise) : 0
     // A longer, eased weight transfer keeps the rider from popping out

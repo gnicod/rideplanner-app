@@ -484,7 +484,7 @@ export function useRace(
       if (roll.current && results) {
         // Visual travel only. The route and recorder end at the timing line.
         const t = (performance.now() - roll.current.at) / 1000
-        p.rollM = 2.5 * (1 - Math.exp(-t * 1.4))
+        p.coast = { seconds: t, won: results.some(l => l.isUser && l.finished && l.position === 1) }
       }
       return p
     },

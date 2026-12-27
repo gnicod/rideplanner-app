@@ -9,7 +9,7 @@ import { paintPiece, sculptRider } from './rider-sculpt'
 import accessories from './rider-accessories.json'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import type { PedalStroke } from '../shared/rider-motion'
-import { poseArm, RiderMotion } from './rider-motion'
+import { finishMotion, poseArm, RiderMotion } from './rider-motion'
 import { inkMat, riderSheen } from '@terrae/engine/scene-kit'
 import { JERSEY_COLOURS, type Jersey } from '../engine/jerseys'
 import { mergeTTParts, TT_FRAME, ttParts, type TTRole } from './tt-geometry'
@@ -79,7 +79,7 @@ export function ik2(ax: number, ay: number, bx: number, by: number, l1: number, 
 
 export interface Rider {
   group: THREE.Group
-  pose(crank: number, wheel: number, standK?: number, motion?: RiderMotion, speed?: number, stroke?: PedalStroke): void
+  pose(crank: number, wheel: number, standK?: number, motion?: RiderMotion, speed?: number, stroke?: PedalStroke, coast?: RaceProps['coast']): void
   /** Race mode: the leader's jersey the rider wears (null: the own kit) */
   setJersey(j: Jersey | null, team?: RaceProps['userKit']): void
   /** A time trial: the TT bike and the aero position (tt-geometry.ts) */
@@ -463,14 +463,21 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     mesh.quaternion.setFromUnitVectors(UP, V.normalize())
     mesh.scale.set(1, len, 1)
   }
-  const pose = (crank: number, wheelA: number, standK = 0, motion = idle, speed = 0, stroke?: PedalStroke) => {
+  const pose = (crank: number, wheelA: number, standK = 0, motion = idle, speed = 0, stroke?: PedalStroke, coast?: RaceProps['coast']) => {
+    const finish = coast && finishMotion(coast.seconds, coast.won && !ttOn, stroke?.rate ?? 0)
+    if (finish) {
+      g.translateX(finish.distance)
+      wheelA -= finish.distance / .335
+      crank -= finish.crank
+      standK *= 1 - finish.release
+    }
     cr.rotation.z = crank
     wheels.forEach((w) => (w.rotation.z = wheelA))
     tt?.wheels.forEach((w) => (w.rotation.z = wheelA))
     const sk = ttOn ? 0 : Math.max(0, Math.min(1, standK))
     if (!ttOn) {
-      const grip = motion.pose(roadBody, head, bottle, mount, crank, sk, speed, stroke)
-      for (const a of joints) poseArm(a.side, roadBody, bottle, grip, a.upper, a.lower, cylBetween, stroke?.sprint)
+      const grip = motion.pose(roadBody, head, bottle, mount, crank, sk, speed, stroke, finish)
+      for (const a of joints) poseArm(a.side, roadBody, bottle, grip, a.upper, a.lower, cylBetween, (stroke?.sprint ?? 0) * (1 - (finish?.release ?? 0)), finish)
     }
     for (const L of legs) {
       const a = crank + (L.sd > 0 ? 0 : Math.PI)
