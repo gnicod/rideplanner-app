@@ -543,6 +543,14 @@ export class IndoorSession {
     return t.link.status === 'connected' && t.control === 'ok'
   }
 
+  private neutralRoad = false
+
+  setNeutralRoad(neutral: boolean): void {
+    if (neutral === this.neutralRoad) return
+    this.neutralRoad = neutral
+    this.offerGrade(true)
+  }
+
   private offerGrade(force = false): void {
     if (this.mode !== 'trainer' || this.ergTarget !== null || !this.figures) return
     const t = this.snap.trainer
@@ -552,7 +560,7 @@ export class IndoorSession {
       this.capShown = true
       this.events.onFirstCap?.((t.range ?? FALLBACK_RANGE).max)
     }
-    this.grades.offer(g.sent, force)
+    this.grades.offer(this.neutralRoad ? 0 : g.sent, force)
   }
 
   /** The snapshot from the device manager, the shifter and the gear (`notify`: tell React) */

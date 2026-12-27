@@ -197,7 +197,7 @@ export function GetReadySheet({ ride, extra, racing }: { ride: IndoorRide; extra
             ) : (
               <>
                 <span className="flex-1 text-[15px] text-text-muted">{needsControl ? t('indoor.wkControl') : ride.pick ? t('indoor.wkConfirm') : t('indoor.pedalToStart')}</span>
-                <button type="button" className={`${BTN_ACCENT} min-w-32 disabled:opacity-50`} disabled={needsControl} onClick={ride.start} data-testid="indoor-start">{t('indoor.start')}</button>
+                <button type="button" className={`${BTN_ACCENT} min-w-32 disabled:opacity-50`} disabled={needsControl} onClick={ride.start} data-testid="indoor-start">{t(racing ? 'raceMode.enter' : 'indoor.start')}</button>
               </>
             )}
           </footer>

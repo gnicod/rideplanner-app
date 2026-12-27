@@ -59,8 +59,7 @@ export interface RaceSetupState {
   ftpOverride: string
 }
 
-/** Seconds on the start ramp before a time trial's go */
-export const TT_COUNTDOWN_S = 5
+type StartSignal = 'grid' | number | null
 
 /**
  * A stage of a stage race (the ride app's race page, Ride stage N): the field and the jerseys
@@ -103,8 +102,9 @@ export interface RaceMode {
   resolvedFtpW: number | null
   /** A race is running */
   active: boolean
-  /** A time trial's start countdown: 5..1 on the ramp, 0 for the go, null otherwise (the world holds still while it counts) */
-  countdown: number | null
+  fullCourse: boolean
+  countdown: StartSignal
+  launch(): void
   hud: RaceHud | null
   /** The broadcast row whose group the helicopter should frame, null for automatic framing. */
   focusedGroup: number | null
@@ -112,7 +112,7 @@ export interface RaceMode {
   results: ResultLine[] | null
   /** The difficulty of this race: the stage race's, else the setup's */
   difficulty: RaceDifficulty
-  closeResults(): void
+  closeResults(continueRide?: boolean): void
   /**
    * Start a race on `profile` (from 0), which starts `offsetM` along the world's road; `world`: the
    * road's headings (wind.ts WIND_STEP_M) and the weather now, so wind and rain act on the race
@@ -194,9 +194,12 @@ export function useRace(
   const vmaxRef = useRef(0)
   const hudAt = useRef(0)
   const radioAt = useRef(0)
+  // The headless finish changes every rider's distance. Keep the last visible
+  // bunch for the roll through the arch, independent of the final standings.
+  const roll = useRef<{ at: number; field: RacerPosition[] } | null>(null)
   const positions = useRef<RaceRacerPosition[]>([])
-  const [countdown, setCountdown] = useState<number | null>(null)
-  const countdownRef = useRef<number | null>(null)
+  const [countdown, setCountdown] = useState<StartSignal>(null)
+  const countdownRef = useRef<StartSignal>(null)
   useEffect(() => { countdownRef.current = countdown })
   const onDraftRef = useRef(onDraft)
   useEffect(() => { onDraftRef.current = onDraft })
@@ -212,7 +215,7 @@ export function useRace(
     const toast = useRouteStore.getState().addToast
     for (const e of events) {
       const line = radioFor(r, e)
-      if (!line) continue
+      if (!line || line.key === 'finish') continue
       const now = Date.now()
       if (!line.you && now - radioAt.current < RADIO_EVERY_MS) continue
       radioAt.current = now
@@ -226,7 +229,9 @@ export function useRace(
 
   const finish = useCallback((r: Race) => {
     // The user is over the line: the rest of the field rides in at once (headless, 1 s steps)
+    const field = positions.current.slice()
     runToEnd(r, 0)
+    roll.current = { at: performance.now(), field }
     doneRef.current = r
     const lines = resultLines(r)
     const me = lines.find(line => line.isUser)
@@ -248,12 +253,17 @@ export function useRace(
   }, [])
 
   const provider = useMemo(() => {
-    if (!race) return null
+    if (!race && !results) return null
     return (usS: number, simDt: number): readonly RacerPosition[] | null => {
       const r = raceRef.current
-      if (!r) return null
+      if (!r) {
+        const finish = roll.current
+        if (!finish) return null
+        const elapsed = (performance.now() - finish.at) / 1000
+        return finish.field.map(p => ({ ...p, distanceM: p.distanceM + (p.speedMs ?? 0) * (1 - Math.exp(-elapsed)) }))
+      }
       // On the start ramp: nobody moves until the go
-      if (simDt > 0 && countdownRef.current === null) {
+      if (simDt > 0 && !countdownRef.current) {
         const f = step(r, simDt, powerRef.current, usS - offsetRef.current)
         if (f.events.length) {
           if (tv.current) director.current?.push(f.events)
@@ -270,7 +280,7 @@ export function useRace(
         }
         if (r.data.riders[r.data.userId]?.finished) {
           finish(r)
-          return null
+          return positions.current
         }
       }
       const now = Date.now()
@@ -308,7 +318,7 @@ export function useRace(
       }
       return stream
     }
-  }, [race, say, finish, t])
+  }, [race, results, say, finish, t])
 
   const start = useCallback((profile: ElevationSample[], offsetM: number, world?: RaceWorld) => {
     const s = setupRef.current
@@ -368,8 +378,10 @@ export function useRace(
     if (r.data.tt) {
       // A time trial: the riders who start before the user are already on the road; then the ramp
       fastForwardToUserStart(r)
-      setCountdown(TT_COUNTDOWN_S)
     }
+    roll.current = null
+    countdownRef.current = 'grid'
+    setCountdown('grid')
     offsetRef.current = offsetM
     raceRef.current = r
     doneRef.current = null
@@ -389,12 +401,13 @@ export function useRace(
 
   // The ramp countdown: one a second, then the go shown for a moment
   useEffect(() => {
-    if (countdown === null) return
-    const id = window.setTimeout(() => setCountdown((c) => (c === null ? null : c > 0 ? c - 1 : null)), countdown > 0 ? 1000 : 600)
+    if (typeof countdown !== 'number') return
+    const id = window.setTimeout(() => setCountdown(countdown > 0 ? countdown - 1 : null), countdown > 0 ? 1000 : 600)
     return () => window.clearTimeout(id)
   }, [countdown])
 
   const stop = useCallback(() => {
+    setCountdown(null)
     director.current = null
     raceRef.current = null
     setRace(null)
@@ -424,7 +437,9 @@ export function useRace(
     ftpOk,
     resolvedFtpW,
     active: !!race,
+    fullCourse: offsetRef.current < 1,
     countdown,
+    launch: () => setCountdown(c => c === 'grid' ? 3 : c),
     hud,
     focusedGroup,
     focusGroup: (id) => {
@@ -433,10 +448,11 @@ export function useRace(
     },
     results,
     difficulty: stage ? difficultyOf(stage.config.tier) : setup.difficulty,
-    closeResults: () => {
+    closeResults: (continueRide) => {
+      roll.current = null
       setResults(null)
       setHud(null)
-      stageRef.current?.onDone()
+      if (!continueRide) stageRef.current?.onDone()
     },
     start,
     stop,
@@ -461,7 +477,16 @@ export function useRace(
       const r = raceRef.current ?? doneRef.current
       if (!r) return null
       const p = raceProps(r, offsetRef.current)
-      return r.data.tt ? { ...p, tt: ttProp(r, offsetRef.current, countdownRef.current) } : p
+      const signal = countdownRef.current
+      if (r.data.tt) p.tt = ttProp(r, offsetRef.current, typeof signal === 'number' ? signal : null)
+      // The renderer polls between the finish callback and React's next commit.
+      if (doneRef.current && !results && roll.current) p.podium = null
+      if (roll.current && results) {
+        // Visual travel only. The route and recorder end at the timing line.
+        const t = (performance.now() - roll.current.at) / 1000
+        p.rollM = 2.5 * (1 - Math.exp(-t * 1.4))
+      }
+      return p
     },
     pelotonAudio: () => (raceRef.current ? pelotonAudioAt(raceRef.current) : null),
   }

@@ -56,7 +56,7 @@ export class RiderRig {
   private readonly aim: Dir2 = { x: 0, z: 0 }
   private readonly leanA: Dir2 = { x: 0, z: 0 }
   private readonly leanB: Dir2 = { x: 0, z: 0 }
-  private readonly reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  readonly reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   private readonly groundY: GroundY
   private readonly drawnY: GroundY

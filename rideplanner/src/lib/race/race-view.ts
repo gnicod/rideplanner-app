@@ -363,6 +363,8 @@ export function radioFor(race: Race, e: RaceEvent): RadioLine | null {
 }
 
 export interface ResultLine {
+  elapsed?: string
+  rawSeconds?: number
   goals?: Goal[]
   position: number
   id: number
@@ -407,6 +409,7 @@ export function resultLines(race: Race): ResultLine[] {
       name: p.name,
       colour: teamColour(race, row.id),
       gap,
+      ...(row.finished && row.id === data.userId ? { elapsed: clockText(row.time), rawSeconds: row.rawTime ?? row.time } : {}),
       time: row.finished && i === 0 ? clockText(row.time) : '',
       points: res.points[row.id] ?? 0,
       kom: res.kom[row.id] ?? 0,

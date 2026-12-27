@@ -11,7 +11,7 @@
 import type { Caller } from '../../lib/audio/supporter-call'
 import type { SlateWords } from '../../../packages/terrae-cycling'
 import * as THREE from 'three'
-import { laneSide } from '@terrae/engine/environment'
+import { laneSide, orbit } from '@terrae/engine/environment'
 import type { LineProp, PodiumStep, RaceProps } from '../../lib/race/props'
 import { slateText } from '../../lib/race/props'
 import type { Jersey } from '../../../packages/terrae-cycling/jerseys'
@@ -916,7 +916,10 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
 
 // ---------- the scene ----------
 
+type Vec = { x: number; y: number; z: number }
 export interface RacePropsScene {
+  rollM: number
+  camera(s: number, rider: Vec, pos: Vec, look: Vec, drag: Parameters<typeof orbit>[3], aspect: number, still: boolean): ReturnType<typeof orbit> | null
   /** Once a frame: the props now (null: none), seconds since the last frame, reduced motion */
   update(props: RaceProps | null, dt: number, cam: THREE.Vector3, still: boolean, riderM?: number): void
   setWords(words: SlateWords): void
@@ -1297,12 +1300,57 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   }
   write([])
   let coverage: ReturnType<typeof raceCoverage> | undefined
+  let shot: RaceProps['shot']
+  let since = 0
+  let podiumSince = 0
+  const ease = (n: number) => {
+    const t = Math.max(0, Math.min(1, n))
+    return t * t * (3 - 2 * t)
+  }
+  const mix = (a: Vec, b: Vec, k: number) => ({
+    x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k,
+  })
   return {
     setWords(w) {
       words = w
       written = ''
     },
+    rollM: 0,
+    camera(s, rider, pos, look, drag, aspect, still) {
+      const now = performance.now()
+      const elapsed = (now - since) / 1000
+      const pf = podiumOn && podium?.focus
+      if (pf) {
+        const t = still ? 5 : (now - podiumSince) / 1000
+        const az = Math.atan2(pf.fz, pf.fx) + (still ? 0 : Math.sin(t * .17) * .32)
+        const distance = (11 - 3 * ease(t / 4)) * Math.max(1, .95 / aspect)
+        const base = { x: pf.x + Math.cos(az) * distance, y: pf.y + 1.6, z: pf.z + Math.sin(az) * distance }
+        // Pan right to leave room for the results sheet on wide screens.
+        const side = shot === 'results' && aspect > 1.2 ? Math.min(4, aspect * 2.2) * (still ? 1 : ease(elapsed / .5)) : 0
+        const o = orbit(pf, base, { x: pf.x + Math.sin(az) * side, y: pf.y - .3, z: pf.z - Math.cos(az) * side }, drag)
+        o.pos.y = Math.max(o.pos.y, groundY(o.pos.x, o.pos.z) + 1.2)
+        return o
+      }
+      if (still || (shot !== 'coast' && shot !== 'grid')) return null
+      const grid = shot === 'grid'
+      const k = grid ? 1 - ease(elapsed / 2.8) : ease((elapsed - 1.4) / 2.8)
+      if (!k) return null
+      const [tx, tz] = tangentAt(track, s, 5)
+      const back = grid ? 9 : 2.8 - 3.5 * ease((elapsed - 3) / 5)
+      const side = grid ? 1.5 : -3.4
+      const x = rider.x - tx * back - tz * side
+      const z = rider.z - tz * back + tx * side
+      const y = Math.max(rider.y + (grid ? 4 : 1.35), groundY(x, z) + 1.2)
+      const target = { x: rider.x, y: rider.y + 1, z: rider.z }
+      return { pos: mix(pos, { x, y, z }, k), look: mix(look, target, k) }
+    },
     update(props, dt, cam, still, riderM) {
+      this.rollM = props?.shot === 'coast' ? props.rollM ?? 0 : 0
+      if (props?.shot !== shot) {
+        shot = props?.shot
+        since = performance.now()
+      }
+      if (props?.podium && !podium) podiumSince = performance.now()
       if (props && riderM !== undefined && !props.podium) {
         coverage ??= raceCoverage(scene, track, finishSolidMat, groundY)
         coverage.update(props, riderM, dt, still)

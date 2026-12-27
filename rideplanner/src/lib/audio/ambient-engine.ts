@@ -33,6 +33,7 @@ export interface AmbientEngine {
   /** The tab is hidden (true): the context suspends; shown again: it resumes */
   setHidden(hidden: boolean): void
   /** Play a Race Radio walkie-talkie squelch/earpiece cue */
+  playSignal(go: boolean): void
   playRadio(kind: RadioCueKind): void
   status(): EngineStatus
   dispose(): void
@@ -446,6 +447,23 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
     setHidden(h) {
       hidden = h
       apply(false)
+    },
+    playSignal(go) {
+      if (disposed || !running || settings.layers.radio <= 0) return
+      const t = ctx.currentTime
+      prune(t)
+      const tone = ctx.createOscillator()
+      const gain = ctx.createGain()
+      tone.frequency.value = go ? 1320 : 880
+      const end = t + (go ? 0.38 : 0.14)
+      gain.gain.setValueAtTime(0, t)
+      gain.gain.linearRampToValueAtTime(.22 * volumeGain(settings.layers.radio), t + .008)
+      gain.gain.exponentialRampToValueAtTime(.0001, end)
+      tone.connect(gain)
+      gain.connect(env.dest)
+      tone.start(t)
+      tone.stop(end)
+      shots.push({ endsAt: end, nodes: [tone, gain], sources: [tone] })
     },
     playRadio(kind) {
       if (disposed || !running || settings.layers.radio <= 0) return

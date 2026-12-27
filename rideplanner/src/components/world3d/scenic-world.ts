@@ -275,7 +275,9 @@ export function createScenicWorld(
     rider.group.position.set(rx, ry, rz)
     const rock = reducedMotion ? 0 : stroke.rock(state.crank)
     rider.group.rotation.set(state.lean + rock, Math.atan2(-tz, tx), pitch, 'YZX')
-    rider.pose(state.crank, state.wheel, state.standK, undefined, state.v, reducedMotion ? undefined : stroke)
+    const roll = reducedMotion ? 0 : raceProps.rollM
+    if (roll) rider.group.translateX(roll)
+    rider.pose(state.crank, state.wheel - roll / .335, roll ? 0 : state.standK, undefined, state.v, reducedMotion ? undefined : stroke)
   }
 
   const updateCamera = (dt: number) => {
@@ -356,13 +358,18 @@ export function createScenicWorld(
       outLook = lookTarget
     }
 
+    const shot = raceProps.camera(state.s, R, outPos, outLook, look, camera.aspect, reducedMotion)
+    if (shot) {
+      outPos = lookPos.set(shot.pos.x, shot.pos.y, shot.pos.z)
+      outLook = lookTarget.set(shot.look.x, shot.look.y, shot.look.z)
+    }
     const tvPose = tv.frame({
       dt,
       s: state.s,
       v: state.v,
       rider: R,
       riding: !state.paused && !state.finished,
-      held: isLooking(look),
+      held: isLooking(look) || !!shot,
       low: det.tier === 'low',
       still: reducedMotion,
       aspect: camera.aspect,
@@ -373,7 +380,7 @@ export function createScenicWorld(
       riderFov: fov,
     })
 
-    if (tvPose) {
+    if (tvPose && !shot) {
       camera.position.set(tvPose.pos.x, tvPose.pos.y, tvPose.pos.z)
       camera.lookAt(tvPose.look.x, tvPose.look.y, tvPose.look.z)
       if (camera.fov !== tvPose.fov || camera.near !== tvPose.near) {
