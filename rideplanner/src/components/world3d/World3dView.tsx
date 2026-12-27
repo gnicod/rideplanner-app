@@ -1899,7 +1899,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       {status.kind === 'ready' && !cleanMode && (
         <IndoorOverlay announce={notices.announce} ride={ride} fig={hud} points={ridePoints} hudHidden={hudHidden} openEnded={openEnded} noGhosts={!!around || offPlan || !!workout} racing={raceWanted || raceActive} simulatedPower={power} setupExtra={race.enabled && !around ? <RaceSetup race={race} /> : undefined} />
       )}
-      {status.kind === 'ready' && race.results && <RaceResults broadcast={raceViewMode === 'tv' && !race.hud?.tt && !hudHidden} lines={race.results} difficulty={race.difficulty} ftpOutcome={race.ftpOutcome} onKeepAutomatic={race.keepAutomatic} onSaveFtp={race.saveFtp} onClose={() => {
+      {status.kind === 'ready' && race.results && <RaceResults broadcast={raceViewMode === 'tv' && !race.hud?.tt && !hudHidden} lines={race.results} difficulty={race.difficulty} recording={ride.session.recorder?.ride} onClose={() => {
         if (raceStage && trainerRide) ride.finishStage()
         race.closeResults()
       }} closeLabel={raceStage ? t('raceMode.backToRace') : undefined} />}

@@ -14,13 +14,12 @@ import { raceProps, ttProp, type RaceProps } from '../../lib/race/props'
 import { pelotonAudioAt, raceGroupInCameraRange, raceHud, racerPositions, radioFor, resultLines, type RaceHud, type ResultLine } from '../../lib/race/race-view'
 import type { RadioCueKind } from '../../lib/audio/ambient-synth'
 import { DEFAULT_DIFFICULTY, difficultyOf, type RaceDifficulty } from '../../lib/race/difficulty'
-import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp, writeGuestFtpW } from '../../lib/race/adaptive-ftp'
+import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp } from '../../lib/race/adaptive-ftp'
 import { currentOwner } from '../../lib/access'
-import { ftpSuggestion, raceSeed, rememberRace } from '../../lib/race/rating'
+import { raceSeed, rememberRace } from '../../lib/race/rating'
 import { currentSeasonYear } from '../../lib/race/season-roster'
 import { loadUcrStandings, readUcrWindow } from '../../lib/race/ucr'
 import { useRaceHistory } from './use-race-seed'
-import { apiClient } from '../../services/api-client'
 import type { FieldConfig, PersonalityMix } from '../../lib/race/riders'
 import { useRouteStore } from '../../store/route-store'
 import { registerRaceStrings } from './strings'
@@ -45,17 +44,6 @@ export interface RaceUser {
   isDefault: boolean
   profileFtpW: number | null
 }
-
-export type FtpOutcome =
-  | { kind: 'tooShort' }
-  | {
-      kind: 'calculated'
-      ftpW: number
-      wkg: number
-      count: number
-      confidence: 'low' | 'moderate' | 'high'
-      saveState: 'suggested' | 'saving' | 'saved' | 'local' | 'error' | 'automatic'
-    }
 
 export interface RaceSetupState {
   kind: RideKind
@@ -113,9 +101,6 @@ export interface RaceMode {
   ftpText: string
   ftpOk: boolean
   resolvedFtpW: number | null
-  ftpOutcome: FtpOutcome | null
-  keepAutomatic(): void
-  saveFtp(): void
   /** A race is running */
   active: boolean
   /** A time trial's start countdown: 5..1 on the ramp, 0 for the go, null otherwise (the world holds still while it counts) */
@@ -196,7 +181,6 @@ export function useRace(
   const director = useRef<ReturnType<typeof createTvDirector> | null>(null)
   const [hud, setHud] = useState<RaceHud | null>(null)
   const [results, setResults] = useState<ResultLine[] | null>(null)
-  const [ftpOutcome, setFtpOutcome] = useState<FtpOutcome | null>(null)
   const raceRef = useRef<Race | null>(null)
   const [focusedGroup, setFocusedGroup] = useState<number | null>(null)
   const focusGroupRef = useRef<number | null>(null)
@@ -247,18 +231,7 @@ export function useRace(
     const lines = resultLines(r)
     const me = lines.find(line => line.isUser)
     const calc = r.data.adaptive ? estimatedRaceFtp(r) : null
-    const rating = me?.finished && raceOwner.current === currentOwner() ? rememberRace(r, me.position, calc ?? 0) : null
-    if (r.data.adaptive) {
-      if (calc === null) {
-        setFtpOutcome({ kind: 'tooShort' })
-      } else {
-        const suggestion = ftpSuggestion(rating, calc)
-        const wkg = suggestion.ftpW / Math.max(1, userRef.current.kg)
-        setFtpOutcome({ kind: 'calculated', ...suggestion, wkg, saveState: 'suggested' })
-      }
-    } else {
-      setFtpOutcome(null)
-    }
+    if (me?.finished && raceOwner.current === currentOwner()) rememberRace(r, me.position, calc ?? 0)
     if (stageRef.current) stageRef.current.onFinish(r)
     else if (builtRef.current) oneDayRef.current?.(r, builtRef.current.config, builtRef.current.seed)
     setResults(lines)
@@ -403,7 +376,6 @@ export function useRace(
     focusGroupRef.current = null
     setFocusedGroup(null)
     draftRef.current = 1
-    setFtpOutcome(null)
     setResults(null)
     prevYourTurnRef.current = false
     const initial = raceHud(r)
@@ -437,28 +409,6 @@ export function useRace(
     }
   }, [])
 
-  const saveFtp = useCallback(() => {
-    const cur = ftpOutcome
-    if (cur?.kind !== 'calculated' || raceOwner.current !== currentOwner()) return
-    const owner = currentOwner()
-    if (useRouteStore.getState().currentUser) {
-      const saving = { ...cur, saveState: 'saving' as const }
-      setFtpOutcome(saving)
-      apiClient.updateProfile({ ftpW: cur.ftpW })
-        .then((nextUser) => {
-          if (currentOwner() !== owner) return
-          useRouteStore.getState().setCurrentUser(nextUser)
-          setFtpOutcome((c) => (c === saving ? { ...saving, saveState: 'saved' } : c))
-        })
-        .catch(() => {
-          setFtpOutcome((c) => (c === saving ? { ...saving, saveState: 'error' } : c))
-        })
-    } else {
-      writeGuestFtpW(cur.ftpW)
-      setFtpOutcome({ ...cur, saveState: 'local' })
-    }
-  }, [ftpOutcome])
-
   const ftpText = setup.ftpOverride
   const ftpN = Number(ftpText)
   const ftpOk = ftpText === '' || (Number.isInteger(ftpN) && ftpN >= MIN_FTP_W && ftpN <= MAX_FTP_W)
@@ -473,9 +423,6 @@ export function useRace(
     ftpText,
     ftpOk,
     resolvedFtpW,
-    ftpOutcome,
-    keepAutomatic: () => setFtpOutcome(cur => cur?.kind === 'calculated' ? { ...cur, saveState: 'automatic' } : cur),
-    saveFtp,
     active: !!race,
     countdown,
     hud,
@@ -489,7 +436,6 @@ export function useRace(
     closeResults: () => {
       setResults(null)
       setHud(null)
-      setFtpOutcome(null)
       stageRef.current?.onDone()
     },
     start,

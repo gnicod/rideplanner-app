@@ -10,7 +10,12 @@ export class PowerWindows {
   private sums = EFFORTS.map(() => 0)
   private peaks = EFFORTS.map(() => 0)
 
-  update(samples: readonly RideSample[]) {
+  /** Unrounded mean for calculations that round only their final result. */
+  peakWatts(seconds: number) {
+    return this.peaks[EFFORTS.indexOf(seconds)] ?? 0
+  }
+
+  update(samples: readonly Pick<RideSample, 'ts' | 'w'>[]) {
     for (; this.cursor < samples.length; this.cursor++) {
       const i = this.cursor
       const { ts, w } = samples[i]
