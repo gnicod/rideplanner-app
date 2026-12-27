@@ -5,7 +5,7 @@ import type { CompiledWorld } from '../../../packages/terrae-worlds'
 import type { ScenicStyle } from '../../../packages/terrae-worlds/scenery'
 import type { GhostProvider, RacerProvider, WorldHandle, SwapSources, SwapResult } from '../../../packages/terrae-cycling'
 import {
-  PedalStroke, previewDistance, surfaceMotion, DEFAULT_POWER_W, DEFAULT_SPEED_RIDER,
+  PedalStroke, descentFov, previewDistance, surfaceMotion, DEFAULT_POWER_W, DEFAULT_SPEED_RIDER,
   MAX_RIDE_SPEED_MS, stepSpeed, buildCornerTable, cornerCapAt, curvatureFromTrack,
   climbCategory, signPoints, type ClimbMark, type SignPoint, waterTimeScale,
 } from '../../../packages/terrae-cycling/riding'
@@ -1306,9 +1306,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const R = rider.group.position
     const inTunnel = stretchAt(stretches, state.s, 'tunnel', 8) !== null
     const close = broadcast && state.cam === 'chase' && !inTunnel && !ttNow && camera.aspect > 1.2
+    const grade = gradeAt(track, state.s)
     if (state.cam === 'chase' || inTunnel) {
       const [tx, tz] = tangentAt(track, state.s + (reducedMotion || inTunnel ? 4 : previewDistance(state.v, state.lean)), 10)
-      const gr = Math.max(0, gradeAt(track, state.s))
+      const gr = Math.max(0, grade)
       const boom = close ? CLOSE_CHASE.back : opts.openWorld ? CHASE_BACK_M + .71 : CHASE_BACK_M
       want.set(R.x - tx * boom, R.y + CHASE_UP_M + (opts.openWorld ? .46 : 0) + gr * 6 + (reducedMotion || inTunnel ? 0 : surfaceMotion(surface.idAt(state.s), state.s, state.v)), R.z - tz * boom)
       if (close) {
@@ -1352,7 +1353,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       const f = clearFraction(R.x, hy, R.z, camPos.x, camPos.y, camPos.z)
       if (f < 1) camPos.set(R.x + (camPos.x - R.x) * f, hy + (camPos.y - hy) * f, R.z + (camPos.z - R.z) * f)
     }
-    let fov = close ? CLOSE_CHASE.fov : state.cam === 'chase' || inTunnel ? chaseFov(state.v) : 58 + Math.max(0, Math.min(1, (state.v * 3.6 - 20) / 25)) * 8
+    const extra = reducedMotion || inTunnel ? 0 : descentFov(state.v, grade)
+    let fov = close ? CLOSE_CHASE.fov : state.cam === 'chase' || inTunnel ? chaseFov(state.v) + extra : 58 + Math.max(0, Math.min(1, (state.v * 3.6 - 20) / 25)) * 8
     if (close) {
       // Keep the rear tyre in frame even as the spring stretches at speed.
       const distance = Math.hypot(R.x - camPos.x, R.z - camPos.z)

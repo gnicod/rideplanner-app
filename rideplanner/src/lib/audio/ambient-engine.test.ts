@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createAmbientEngine, IDLE_STOP_S, MAX_SHOTS } from './ambient-engine'
-import { IDLE_STATE, type AmbientState } from './ambient-mix'
+import { IDLE_STATE, mixFor, type AmbientState } from './ambient-mix'
 import { FakeAudioContext } from './fake-audio-context'
 import { DEFAULT_SOUND, type SoundSettings } from './sound-settings'
 
@@ -239,4 +239,10 @@ it('releases the roadside applause and roar sources after leaving a group', () =
   engine.update(ride())
   expect(engine.status().voices).toBe(baseline)
   engine.dispose()
+})
+
+it('softens the wind on a wheel and brightens it at descent speeds', () => {
+  const wind = (speedKmh: number, draft = 1) => mixFor(ride({ speedKmh, draft }), DEFAULT_SOUND).wind
+  expect(wind(40, .64).gain).toBeLessThan(wind(40).gain)
+  expect(wind(75).cutoff).toBeGreaterThan(wind(60).cutoff)
 })

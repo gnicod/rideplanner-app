@@ -382,3 +382,9 @@ body {
 .workout-content:has([data-workout-pending]) > :not(.workout-loading) {
   display: none;
 }
+
+@keyframes summit {
+  0% { transform: translateY(3px); }
+  8%, 90% { transform: translateY(0); opacity: 1; }
+  100% { opacity: 0; }
+}

@@ -18,7 +18,7 @@ import { LandmarkCamera } from '../../lib/free-ride/landmark-photos'
 import { encounter } from '../../lib/free-ride/encounter'
 import { WorldExploration } from '../../lib/free-ride/world-exploration'
 import { WorldRide } from '../../lib/free-ride/world-ride'
-import { Smartphone, Bike, Check, Eye, EyeOff, Map as MapIcon, Pause, Play, RotateCcw, Volume2, X } from 'lucide-react'
+import { Smartphone, Bike, Check, Eye, EyeOff, Map as MapIcon, Pause, Play, RotateCcw, Volume2, Wind, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ElevationPoint } from '../../types'
 import { DEFAULT_POWER_W, MAX_POWER_W, MIN_POWER_W, type SpeedRider, climbMarks, type ClimbMark } from '../../../packages/terrae-cycling/riding'
@@ -90,6 +90,7 @@ import { RaceBroadcastOverlay } from '../race-mode/RaceBroadcast'
 import { RaceSequence, useRaceSequence } from '../race-mode/RaceSequence'
 import { RaceResults } from '../race-mode/RaceResults'
 import { racePanelPlace, roomyView, useViewSize } from '../race-mode/panel-place'
+import { PACK_DRAFT } from '../../lib/race/draft'
 import { profileFromTrack } from '../../lib/race/race-view'
 import { headingsFromTrack, type RaceWeather } from '../../lib/race/wind'
 import { curvatureFromTrack } from '../../lib/race/corners'
@@ -226,7 +227,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   }, [points])
   const [climbName, setClimbName] = useState<string | null>(null)
   const loaderGain = useMemo(() => totalGain(points.map((p) => p.elevation)), [points])
-  const [hud, setHud] = useState<HudState | null>(null)
+  const [hud, setHud] = useState<(HudState & { draft: number }) | null>(null)
   const [stats, setStats] = useState<RenderStats | null>(null)
   // Indoor S2-B1: the world waits paused until a ride starts from "Ride indoors"
   const [paused, setPaused] = useState(true)
@@ -379,6 +380,12 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   }, raceStage, onOneDayRace, (kind, text) => radioCueRef.current?.(kind, text), raceViewMode === 'tv' && !hudHidden)
   const raceRef = useRef(race)
   useEffect(() => { raceRef.current = race })
+  const sampleHud = useCallback((frame: HudState) => {
+    // Race physics combines wind and drafting. Only the latter should soften the wind sound.
+    const race = raceRef.current
+    const draft = race.active ? race.hud?.draft ?? 1 : draftRef.current
+    setHud({ ...frame, draft })
+  }, [])
   const viewSize = useViewSize()
   const [companion, setCompanion] = useState<'off' | 'open' | 'paired' | 'disabled'>('off')
   const riding = ride.mode !== 'preview'
@@ -905,7 +912,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
             endpoints: ENDPOINTS,
             gpuRenderer: gpu.renderer,
             debug: readW3dQuery(),
-            onHud: setHud,
+            onHud: sampleHud,
             onStats: setStats,
             onLoad: (p) => { if (!ctrl.signal.aborted) setStatus({ kind: 'loading', progress: p }) },
             onIntroDone: () => { if (!ctrl.signal.aborted) setOpening(false) },
@@ -996,7 +1003,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           crops,
           forest,
           builtUp,
-          onHud: setHud,
+          onHud: sampleHud,
           onStats: setStats,
           onLoad: (p) => { if (!ctrl.signal.aborted) setStatus({ kind: 'loading', progress: p }) },
           onIntroDone: () => { if (!ctrl.signal.aborted) setOpening(false) },
@@ -1059,7 +1066,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       releaseModels?.()
       worldRef.current = null
     }
-  }, [around, points, t, startKm, maxKm, pendingReady, qualityParam, geoTier, enhancedVegetation, biggestClimb, scenicWorld, startMParam, scenic, openWorld, navigation, worldPath, gpu.renderer, useV2, freeRide, publishClimbs, ride.coachOwner])
+  }, [around, points, t, startKm, maxKm, pendingReady, qualityParam, geoTier, enhancedVegetation, biggestClimb, scenicWorld, startMParam, scenic, openWorld, navigation, worldPath, gpu.renderer, useV2, freeRide, publishClimbs, sampleHud, ride.coachOwner])
   useEffect(() => {
     surfaceRef.current = surfaceStretches
     worldRef.current?.setSurface(surfaceStretches)
@@ -1163,7 +1170,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   // No TV shot while the race needs the rider: the ramp countdown, the last 5 km, a turn to pull,
   // an intermediate sprint or KOM line within 400 m (the scene adds the rider's own attacks)
   const rh = race.active ? race.hud : null
-  const tvBusy = counting || !!race.results || (!!rh && !rh.finished && (rh.kmToGo < 5 || rh.yourTurn || (!!rh.nextLine && rh.nextLine.km < 0.4)))
+  const tvBusy = counting || !!race.results || (!!rh && !rh.finished && (rh.kmToGo < 5 || (!!rh.nextLine && rh.nextLine.km < 0.4)))
   useEffect(() => { worldRef.current?.setTvBusy(tvBusy) }, [tvBusy, status.kind])
   // Match the HUD's selected sensor. A real zero is different from a
   // missing cadence reading. Neither changes resistance or race physics.
@@ -1320,6 +1327,8 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       pelotonCoasting: pa?.coasting ?? 0,
     }
   }
+  const shelter = hud && !paused && !hud.finished && hud.speedKmh > 1 ? Math.min(1, (1 - hud.draft) / (1 - PACK_DRAFT)) : 0
+  const draftCue = (raceActive || pacing) && <Wind size={14} aria-hidden="true" className="text-sky-200 motion-safe:transition-opacity duration-500" style={{ opacity: shelter }} />
   const sound = useAmbientSound({
     hud,
     riding,
@@ -1633,7 +1642,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
 
       {status.kind === 'ready' && race.hud && !race.results && !hudHidden && !broadcastShown && (
         <div className={`absolute ${racePanelPlace()} pointer-events-none`} data-testid="race-hud-place">
-          <RaceHud hud={race.hud} onSkip={race.skipTurn} onHop={race.hopWheel} roomy={broadcastRoomy}
+          <RaceHud hud={race.hud} onHop={race.hopWheel} roomy={broadcastRoomy}
             finishCamera={race.hud.kmToGo <= 1 && tvPick !== 'off' ? race.finishCamera : undefined} />
         </div>
       )}
@@ -1642,9 +1651,9 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           <RaceBroadcastOverlay broadcast={race.hud.broadcast} raceName={routeName || raceStage?.raceName || t('raceMode.broadcastTitle')}
             focusedGroup={race.focusedGroup} onFocusGroup={tvPick === 'off' ? undefined : focusRaceGroup}
             onClose={() => pickRaceViewMode('data')} card={race.hud.card} />
-          {(race.hud.yourTurn || race.hud.blown || (race.hud.hop && (race.hud.hop.left || race.hud.hop.right))) && (
+          {(race.hud.blown || (race.hud.hop && (race.hud.hop.left || race.hud.hop.right))) && (
             <div className="absolute right-3 top-28 sm:top-16">
-              <RaceHud hud={race.hud} onSkip={race.skipTurn} onHop={race.hopWheel} roomy={broadcastRoomy} folded onExpand={() => pickRaceViewMode('data')} />
+              <RaceHud hud={race.hud} onHop={race.hopWheel} roomy={broadcastRoomy} folded onExpand={() => pickRaceViewMode('data')} />
             </div>
           )}
         </div>
@@ -1832,9 +1841,9 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
             ) : null}
             right={<ControlsToggle open={trayOpen} onToggle={() => setTrayPick({ riding, open: !trayOpen })} controlsId={trayId} />}
             profile={route && hud && !openEnded ? <RideProfile track={route.track} atM={route.track.total - hud.toGoM} className={layout === 'portrait' ? 'h-7' : layout === 'tv' ? 'h-11' : 'h-8'} /> : null}
-            keys={trainerRide ? (trainerData && <TrainerKeys d={trainerData} size={KEY_SIZE[layout]} />) : hud && (
+            keys={trainerRide ? (trainerData && <TrainerKeys draftCue={draftCue} d={trainerData} size={KEY_SIZE[layout]} />) : hud && (
               <>
-                <KeyFig label={t('world3d.speedFig')}>
+                <KeyFig label={t('world3d.speedFig')} extra={draftCue}>
                   <div className={`${KEY_SIZE[layout]} font-bold leading-none`} data-testid="world3d-speed">{hud.speedKmh.toFixed(1)}<small className={UNIT}>km/h</small></div>
                 </KeyFig>
                 <KeyFig label={t('world3d.grade')}>

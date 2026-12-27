@@ -62,18 +62,18 @@ export function ClimbClock({ announce, points, marks, hud, scope, trainer, enabl
   const title = climb.name || t('world3d.climbRise', { m: Math.round(climb.gain) })
   return (
     <div data-testid="climb-clock" className={'pointer-events-none absolute left-3 top-16 z-[1] w-[min(56vw,15rem)] rounded-2xl bg-[#102528]/95 px-3 py-2 text-white shadow-lg sm:top-3' +
-      (record && finish ? ' lg:w-[26rem] lg:px-6 lg:py-5 lg:[&>div]:text-lg lg:[&_svg]:size-8 lg:[&_strong]:text-5xl lg:[&_span]:text-xl' : '')}>
+      (finish ? ' ring-1 ring-[#d3efb1]/60 motion-safe:animate-[summit_6s_ease-out_both]' : '')}>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-[#d3efb1]" role={finish ? 'status' : undefined}>
         {record ? <Trophy size={15} /> : <Mountain size={15} />}
         <span className="truncate">{record ? t('world3d.climbRecord') : title}</span>
         <span className="ml-auto shrink-0 text-[11px] text-white/80">{climb.avgGrad.toFixed(1)}%</span>
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-1 tabular-nums">
-        <strong className="text-xl">{time === null ? distance : clock(time)}</strong>
+        <strong className={finish ? 'text-2xl text-[#d3efb1]' : 'text-xl'}>{time === null ? distance : clock(time)}</strong>
         <span className="text-xs">{time === null ? t('world3d.climbAhead') : finish ? record ? title : t('world3d.climbComplete') : t('world3d.climbLeft', { distance })}</span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-1 text-[11px] font-medium tabular-nums text-white/80">
-        <span>{t(trainer ? 'world3d.climbBest' : 'world3d.climbPractice')} {best === null ? record && time !== null ? clock(time) : '—' : clock(best)}</span>
+        {(!finish || best !== null) && <span>{t(trainer ? 'world3d.climbBest' : 'world3d.climbPractice')} {best === null ? '—' : clock(best)}</span>}
         {delta !== null && <span className={delta <= 0 ? 'text-[#bdfa78]' : 'text-[#ffd59d]'}>{delta < 0 ? '−' : '+'}{clock(Math.abs(delta))}</span>}
         {!persistent && <span>{t('world3d.climbSession')}</span>}
       </div>

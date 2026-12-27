@@ -270,7 +270,6 @@ export interface GroupState {
   paceV: number
   pullerId: number
   pullUntil: number
-  pullSince: number
   lastAttackT: number
   lastAttackerId: number
   /** Time of the last catch in this group (counter-attacks) */
@@ -308,8 +307,6 @@ export interface RaceData {
   catchKm: number
   lines: LineState[]
   userId: number
-  /** Group id when the rotation asks the user to pull, else -1 */
-  userTurn: number
   decideAcc: number
   lastMotoT: number
   lastMotoD: number
@@ -326,8 +323,6 @@ export interface RaceData {
   bike?: MotoBike
   /** Time trials only */
   tt?: TTState
-  /** 0..1: how the bunch takes the user sitting in (a skipped turn costs some, a turn on the front earns it back) */
-  goodwill: number
   /** The wheel the user hopped onto (hopWheel), held while it is close ahead; absent or -1: the nearest wheel */
   userWheel?: number
   /** A weather change being eased in (setRaceWeather): from, to, its start and length, s */
@@ -381,8 +376,6 @@ export interface RaceFrame {
   riders: readonly RiderState[]
   groups: GroupView[]
   events: RaceEvent[]
-  /** Group id where the rotation asks the user to pull, -1 otherwise */
-  userTurn: number
   over: boolean
 }
 
@@ -470,9 +463,9 @@ export function createRace(config: RaceConfig, profile: ElevationSample[], seed:
     laziness: range(plan, 0.55, 1.1),
     catchKm: planCatch(plan, day) * k,
     lines: course.lines.map((l) => ({ id: l.id, kind: l.kind, at: l.at, category: l.category, crossed: [], reported: false })),
-    userId: field.riders.findIndex((r) => r.isUser), userTurn: -1, decideAcc: 0, lastMotoT: 0, lastMotoD: 0,
+    userId: field.riders.findIndex((r) => r.isUser), decideAcc: 0, lastMotoT: 0, lastMotoD: 0,
     flammeRouge: false, over: false, blownIds: [], attacks: 0,
-    nextMotoD: range(rng, MOTO_EVERY_M[0], MOTO_EVERY_M[1]), slate: null, goodwill: 1,
+    nextMotoD: range(rng, MOTO_EVERY_M[0], MOTO_EVERY_M[1]), slate: null,
     leadTrail: [0, 0],
   }
   if (config.adaptive && data.userId >= 0) data.adaptive = makeAdaptiveState(field.riders[data.userId].cp, config.learned)
@@ -554,7 +547,7 @@ function planCatch(rng: Rng, day: DayKind): number {
 }
 
 function newGroup(id: number, members: number[]): GroupState {
-  return { id, members, mode: 'peloton', pace: PACE_CALM, paceV: 10, pullerId: -1, pullUntil: 0, pullSince: 0, lastAttackT: -99, lastAttackerId: -1, caughtT: -99, chaseSince: -1 }
+  return { id, members, mode: 'peloton', pace: PACE_CALM, paceV: 10, pullerId: -1, pullUntil: 0, lastAttackT: -99, lastAttackerId: -1, caughtT: -99, chaseSince: -1 }
 }
 
 function attach(data: RaceData, course: Course): Race {
@@ -582,10 +575,9 @@ export function serializeRace(race: Race): string {
 export function restoreRace(json: string, profile: ElevationSample[]): Race {
   const data = JSON.parse(json) as RaceData
   if (data.version !== 1) throw new Error('unknown race save version')
-  // Saves from before the slate and the goodwill
+  // Saves from before the slate
   data.nextMotoD ??= MOTO_EVERY_M[0]
   data.slate ??= null
-  data.goodwill ??= 1
   return attach(data, buildCourse(profile, data.config.course))
 }
 
@@ -864,7 +856,7 @@ export function step(race: Race, dt: number, userPowerW = 0, userDistanceM?: num
 }
 
 function frame(race: Race, events: RaceEvent[]): RaceFrame {
-  return { t: race.data.t, riders: race.data.riders, groups: race.views, events, userTurn: race.data.userTurn, over: race.data.over }
+  return { t: race.data.t, riders: race.data.riders, groups: race.views, events, over: race.data.over }
 }
 
 function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[], userDistanceM?: number): void {
@@ -978,7 +970,8 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
     } else {
       switch (r.intent) {
         case 'attack':
-          want = r.attackW
+          // A sharper initial jump for punchy riders, then settle into the attack.
+          want = r.attackW * (1 + .05 * Math.min(1, TRAITS[p.personality].attack) * Math.max(0, 1 - (t - r.intentT) / 4))
           lat = outer * side
           break
         case 'sprint':
@@ -1009,6 +1002,10 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
           if (a && !a.finished) {
             const s = a.v + HOLD_K * 1.5 * (a.d - rowM - r.d)
             holdV = Math.max(a.v - 1, Math.min(a.v + 4, s))
+            // Less reactive riders hesitate briefly when a move goes.
+            if (r.intent === 'follow' && !p.rival && t - r.intentT < 1 - TRAITS[p.personality].follow) {
+              holdV = Math.min(holdV, r.v)
+            }
             lat = a.lat + lee
           } else want = r.bat.cp
           break
@@ -1142,10 +1139,6 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
       data.flammeRouge = true
       events.push({ type: 'flammeRouge', t })
     }
-  }
-  if (data.userTurn >= 0) {
-    const g = race.groupById.get(data.userTurn)
-    if (!g || g.pullerId !== data.userId) data.userTurn = -1
   }
 }
 
@@ -1622,18 +1615,13 @@ function rotate(race: Race): void {
     // Turns on the front
     const puller = g.pullerId >= 0 ? rs[g.pullerId] : null
     const pullerOk = puller && !puller.finished && puller.group === g.id && !puller.bat.blown && (batteryShare(puller.bat) > 0.12 || puller.intent === 'leadout')
-    const userSkipping = puller && puller.id === data.userId && t - g.pullSince > 10 && g.members[0] !== data.userId
-    if (!pullerOk || t >= g.pullUntil || userSkipping) {
+    const userFellBack = puller && puller.id === data.userId && g.members[0] !== data.userId
+    if (!pullerOk || t >= g.pullUntil || userFellBack) {
       if (puller && puller.intent === 'pull') {
         puller.intent = g.members.length > 1 ? 'swing' : 'sit'
         puller.intentT = t
       }
       choosePuller(race, g, r, km)
-    }
-    if (g.pullerId === data.userId) {
-      data.userTurn = g.id
-      // A turn taken on the front earns the bunch's goodwill back
-      if (g.members[0] === data.userId) data.goodwill = Math.min(1, data.goodwill + 0.01)
     }
     // The last climb of the day: the favourites' team-mates set a tempo for their leader (a share
     // of the best climbing leader's W/kg), however hard that is for the man on the front
@@ -1697,7 +1685,6 @@ function choosePuller(race: Race, g: GroupState, r: Rng, km: number): void {
     const only = g.members[0]
     g.pullerId = only
     g.pullUntil = t + 30
-    g.pullSince = t
     if (only !== data.userId && (rs[only].intent === 'sit' || rs[only].intent === 'swing' || rs[only].intent === 'moveUp')) rs[only].intent = 'pull'
     return
   }
@@ -1762,6 +1749,8 @@ function choosePuller(race: Race, g: GroupState, r: Rng, km: number): void {
       if (id === old && g.members.length > 1) continue
       const m = rs[id]
       if (id === data.userId) {
+        // Only lead voluntarily, by riding to the front.
+        if (g.members[0] !== id) continue
         chosen = id
         break
       }
@@ -1784,7 +1773,6 @@ function choosePuller(race: Race, g: GroupState, r: Rng, km: number): void {
   }
   g.pullerId = chosen
   g.pullUntil = t + turn
-  g.pullSince = t
   if (chosen >= 0 && chosen !== data.userId) {
     const m = rs[chosen]
     if (m.intent === 'sit' || m.intent === 'swing' || m.intent === 'moveUp') {
@@ -2031,9 +2019,6 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
     const stg = data.config.standing
     if (stg && gcGapOf(race, r.id) <= GC_MAN_S && race.day === 'flat') situation *= 0.05
     if (stg && stg.komTop.includes(r.id) && race.day !== 'flat' && progress < 0.4) situation *= 4
-    // A user who skips turns gets attacked: the bunch tries to shake off the passenger
-    const u = data.userId >= 0 ? data.riders[data.userId] : null
-    if (u && u.group === r.group && g.mode !== 'peloton') situation *= 1 + 2 * (1 - data.goodwill)
     const pAttack = BASE_ATTACK * race.tune.aggression * tr.attack * terrain * moment * situation * ((share - 0.6) / 0.4)
     if (chance(rng, pAttack)) {
       setIntent(r, 'attack', t)
@@ -2257,7 +2242,6 @@ function trains(race: Race): void {
     if (front >= 0 && g.pullerId !== data.userId) {
       g.pullerId = front
       g.pullUntil = t + 10
-      g.pullSince = t
     }
   }
 }
@@ -2319,22 +2303,6 @@ function moto(race: Race, dt: number, events: RaceEvent[]): void {
       data.slate = { t: data.t, d: leadD, groups: slate }
     },
   }, events)
-}
-
-/**
- * The user skips the turn on the front the rotation asked for: the next rider takes it, and
- * the bunch's goodwill drops (riders attack the passenger more readily). False when no turn
- * was asked
- */
-export function skipTurn(race: Race): boolean {
-  const data = race.data
-  const g = data.userTurn >= 0 ? race.groupById.get(data.userTurn) : null
-  if (!g || g.pullerId !== data.userId) return false
-  choosePuller(race, g, data.rng, kmToGo(race, data.riders[data.userId].d))
-  if (g.pullerId === data.userId) g.pullerId = -1
-  data.userTurn = -1
-  data.goodwill = Math.max(0, data.goodwill - 0.15)
-  return true
 }
 
 // ---- Results --------------------------------------------------------------------------

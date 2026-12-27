@@ -7,6 +7,7 @@ import type { ClimbMark } from '../../../packages/terrae-cycling/riding'
 import type { AmbientState } from './ambient-mix'
 
 export interface AmbientHud {
+  draft?: number
   speedKmh: number
   surfaceId: number
   distanceM: number
@@ -99,6 +100,7 @@ export function ambientStateFrom(i: AmbientInputs): AmbientState {
   return {
     riding: i.riding,
     speedKmh: speed,
+    draft: h?.draft ?? 1,
     powerW: i.powerW,
     surface: SURFACES[h?.surfaceId ?? 0] ?? 'asphalt',
     wet: m?.wet ?? false,

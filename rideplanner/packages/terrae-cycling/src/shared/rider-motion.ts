@@ -20,13 +20,18 @@ export function previewDistance(speed: number, lean: number) {
   return 3.2 + Math.min(3, speed * .19) + Math.min(2.2, Math.abs(lean) * 7)
 }
 
+// The normal chase lens tops out at 45 km/h. Ease out another two degrees downhill.
+export function descentFov(speed: number, grade: number) {
+  return 2 * Math.max(0, Math.min(1, (speed - 12.5) / 6)) * Math.max(0, Math.min(1, -grade / .05))
+}
+
 // World-distance phase prevents vibration on pause. Keep movement under
 // two centimetres, with no displacement of the rider or contact points.
 export function surfaceMotion(id: number, s: number, speed: number) {
   const road = SURFACES[id]
   const max = road === 'cobbles' ? .018 : road === 'paving' ? .011 :
     road === 'gravel' || road === 'path' ? .008 : 0
-  if (!max) return 0
+  if (!max) return road === 'asphalt' ? .005 * Math.max(0, Math.min(1, (speed - 12) / 6)) * Math.sin(s * .92) : 0
   return max * Math.min(1, speed / 5) * (.65 * Math.sin(s * 2.11) + .35 * Math.sin(s * 4.93))
 }
 

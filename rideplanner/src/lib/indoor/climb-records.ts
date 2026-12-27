@@ -136,7 +136,7 @@ export class ClimbRecords {
         }
         const split = { climb, time, best, record, finish: true, delta: best === null ? null : time - best,
           left: 0, persistent: this.persistent }
-        this.result = { until: now + 12000, split }
+        this.result = { until: now + 6000, split }
         this.attempt = undefined
       }
     }

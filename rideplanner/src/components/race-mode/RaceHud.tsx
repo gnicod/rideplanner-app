@@ -62,12 +62,11 @@ function readOpen(roomy: boolean): boolean {
  * The race panel (race mode). Folded (the default on phones): place, gap to the front, your
  * battery and the moto's first line, so the 3D view stays clear. A tap on the place row opens
  * the details: group and km to go, the next sprint or KOM, the draft, the whole slate and the
- * riders near you. "Your turn" with Skip and an empty battery show folded too: they ask for
- * action. Open by default on a TV or laptop (`roomy`); the rider's last choice is kept on the device
+ * riders near you. Open by default on a TV or laptop (`roomy`); the rider's last choice is kept on the device
  */
-export function RaceHud({ hud, finishCamera, onSkip, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onSkip?: () => void; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
+export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
   if (hud.tt) return <TTPanel hud={hud} tt={hud.tt} roomy={roomy} />
-  return <RoadPanel hud={hud} finishCamera={finishCamera} onSkip={onSkip} onHop={onHop} roomy={roomy} folded={folded} onExpand={onExpand} />
+  return <RoadPanel hud={hud} finishCamera={finishCamera} onHop={onHop} roomy={roomy} folded={folded} onExpand={onExpand} />
 }
 
 const signed = (s: number) => `${s < 0 ? '−' : '+'}${clockText(Math.abs(s))}`
@@ -108,7 +107,7 @@ function TTPanel({ hud, tt, roomy }: { hud: Hud; tt: NonNullable<Hud['tt']>; roo
   )
 }
 
-function RoadPanel({ hud, finishCamera, onSkip, onHop, roomy, folded, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onSkip?: () => void; onHop?: (dir: -1 | 1) => void; roomy: boolean; folded: boolean; onExpand?: () => void }) {
+function RoadPanel({ hud, finishCamera, onHop, roomy, folded, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onHop?: (dir: -1 | 1) => void; roomy: boolean; folded: boolean; onExpand?: () => void }) {
   const { t } = useTranslation()
   const [pick, setPick] = useState<{ roomy: boolean; open: boolean } | null>(null)
   // A resize across the TV threshold reads that screen's own choice. The broadcast overlay folds this panel.
@@ -142,7 +141,7 @@ function RoadPanel({ hud, finishCamera, onSkip, onHop, roomy, folded, onExpand }
       >
         <span className="text-[22px] font-bold leading-none" data-testid="race-position">{t('raceMode.place', { pos: hud.position, field: hud.field })}</span>
         <span className="min-w-0 flex-1 truncate text-[16px] font-semibold leading-none text-white" data-testid="race-gap">
-          {hud.gapToFrontS > 0 ? t('raceMode.behindFront', { gap: clockText(hud.gapToFrontS) }) : t('raceMode.inFront')}
+          {hud.gapToFrontS > 0 ? t('raceMode.behindFront', { gap: clockText(hud.gapToFrontS) }) : t(hud.position === 1 ? 'raceMode.inFront' : 'raceMode.frontGroup')}
         </span>
         <span className="sr-only">{t(open ? 'raceMode.hideDetails' : 'raceMode.showDetails')}</span>
         <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-white/80 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -168,13 +167,6 @@ function RoadPanel({ hud, finishCamera, onSkip, onHop, roomy, folded, onExpand }
         )}
         {open && <RaceGoals goals={hud.goals} />}
         {open && hud.slate && <Slate groups={hud.slate} />}
-
-        {hud.yourTurn && (
-          <div className="mt-1.5 flex items-center justify-between gap-2" data-testid="race-your-turn">
-            <p className="font-sans text-[14px] font-semibold leading-tight text-[#ffd34d]" role="status">{t('raceMode.yourTurn')}</p>
-            {onSkip && <button type="button" onClick={onSkip} className="pointer-events-auto shrink-0 min-h-11 px-3 rounded-lg bg-white/15 font-sans text-[14px] font-semibold hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white">{t('raceMode.skipTurn')}</button>}
-          </div>
-        )}
 
         {/* Folded on a phone the wheel hops wait in the details (their 44 px row doubled the panel); open on a TV */}
         {(open || roomy) && onHop && hud.hop && (hud.hop.left || hud.hop.right) && (
