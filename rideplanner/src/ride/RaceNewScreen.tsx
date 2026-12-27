@@ -1,13 +1,15 @@
 import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
 import { readPlayerTeam } from '../lib/race/player-team'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { apiClient } from '../services/api-client'
 import { scenicRoute } from './scenic-routes'
 import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
-import { WORLD_STAGE_RACES, worldStageRace } from './world-stage-races'
+import { regionalStages } from './regional-stages'
+import { formatDuration, riderFrom } from '../lib/ride-time'
+import { STAGE_RACE_DURATIONS, type StageRaceDuration, worldStageRace } from './world-stage-races'
 import { calendarEventBySlug, calendarEventId, calendarEventMix, calendarEventStages } from './calendar-courses'
 import { savedRouteData } from '../lib/saved-route'
 import { createStageRace } from '../lib/race/stage'
@@ -101,7 +103,10 @@ export default function RaceNewScreen({
   const calTour = calEvent
     ? { id: calendarEventId(calYear, calEvent.slug), name: `${calEvent.name} ${calYear}`, stages: calendarEventStages(calEvent) }
     : undefined
-  const tour = [...TOURS, ...WORLD_TOURS, ...WORLD_STAGE_RACES].find(item => item.id === tourId) ?? calTour
+  const region = WORLD_TOURS.find(item => item.id === tourId)
+  const [minutes, setMinutes] = useState<StageRaceDuration>(30)
+  const presetTour = TOURS.find(item => item.id === tourId) ?? globalTour ?? calTour
+  const tour = region ?? presetTour
   registerRaceStrings()
   const { t } = useTranslation()
   const { getToken, isAuthenticated } = useAuth()
@@ -114,9 +119,9 @@ export default function RaceNewScreen({
   const [routes, setRoutes] = useState<RouteSummary[] | null>(null)
   const [name, setName] = useState(() => tour?.name ?? (single ? single.title : presetTitle(preset)))
   const [kind, setKind] = useState<'one-day' | 'stage'>(() => (calEvent ? calEvent.kind : single ? 'one-day' : 'stage'))
-  const [picks, setPicks] = useState<RouteSummary[]>(() => tour?.stages.map(previewStage) ?? initialDefaults)
+  const [customPicks, setPicks] = useState<RouteSummary[]>(() => presetTour?.stages.map(stage => previewStage(stage)) ?? initialDefaults)
   // Each stage is a road stage or a time trial (stage 1 as a time trial: a prologue)
-  const [formats, setFormats] = useState<Array<'road' | 'itt'>>(() => tour?.stages.map(s => s.format) ?? initialFormats)
+  const [customFormats, setFormats] = useState<Array<'road' | 'itt'>>(() => presetTour?.stages.map(s => s.format) ?? initialFormats)
   const flip = (i: number) => setFormats((f) => f.map((x, k) => (k === i ? (x === 'itt' ? 'road' : 'itt') : x)))
   const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(20)
   const [difficulty, setDifficulty] = useState<RaceDifficulty>(DEFAULT_DIFFICULTY)
@@ -130,6 +135,19 @@ export default function RaceNewScreen({
   const ftpOk = ftpText === '' || (Number.isInteger(ftpN) && ftpN >= MIN_FTP_W && ftpN <= MAX_FTP_W)
   const adaptive = ftpText === ''
   const history = useRaceHistory(adaptive)
+  const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
+  const seedFtpW = adaptive || !ftpOk ? seedPower.ftpW : ftpN
+  const regional = useMemo(() => {
+    if (!region) return
+    const rider = riderFrom({ weightKg: user.kg, ftpW: seedFtpW }, { effort: 'race' })
+    const stages = regionalStages(region, minutes, rider)
+    return {
+      picks: stages.map(stage => previewStage(stage, rider)),
+      formats: stages.map(stage => stage.format),
+    }
+  }, [region, minutes, user.kg, seedFtpW])
+  const picks = regional?.picks ?? customPicks
+  const formats = regional?.formats ?? customFormats
 
   useEffect(() => {
     if (tour || !isAuthenticated) return
@@ -196,10 +214,8 @@ export default function RaceNewScreen({
         raceDateMs,
         ...(calEvent ? { calendarEventId: calendarEventId(calYear, calEvent.slug) } : {}),
       }
-      const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
-      const seedFtpW = adaptive ? seedPower.ftpW : ftpN
       const state = createStageRace({ size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
-      const raceName = name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
+      const raceName = region ? `${region.name} · ${picks.length} × ${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
       const { race } = await createRace({ clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
       navigate({ name: 'race', id: race.clientId })
@@ -219,8 +235,15 @@ export default function RaceNewScreen({
       <h1 className={TAB_TITLE + ' mt-1'}>{tour?.name ?? t('rideApp.newRaceTitle')}</h1>
 
       <div className="mt-5 flex flex-col gap-7">
+        {region && (
+          <Choice label={t('rideApp.stageLength')} value={minutes} options={STAGE_RACE_DURATIONS}
+            text={min => t('rideApp.scenicMinutes', { min })} onPick={setMinutes} testId="regional-duration" />
+        )}
         {tour ? (
           <p className="text-sm text-text-muted">
+            {region && <strong className="mb-1 block text-text-main tabular-nums" aria-live="polite">
+              {t('rideApp.stageCount', { count: picks.length })} · ~{formatDuration(minutes * picks.length * 60)} · +{picks.reduce((sum, stage) => sum + (stage.elevationGain ?? 0), 0)} m
+            </strong>}
             {globalTour
               ? `${t('rideApp.stageCount', { count: globalTour.stages.length })} · ${t('rideApp.scenicMinutes', { min: globalTour.targetMinutes })} · ${t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}`
               : t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}

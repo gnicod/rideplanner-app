@@ -1,3 +1,5 @@
+import { STAGE_RACE_DURATIONS } from './world-stage-races'
+import { REGIONAL_STAGE_COUNT } from './regional-stages'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Compass, Search, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -111,7 +113,7 @@ export function WorldLibrary() {
             <div className="p-5">
               <p className="mb-1 text-sm font-bold text-accent">{Math.round(100 * progress.covered / Math.max(progress.total, 1))}% {t('rideApp.hub.discovery')}</p>
               <h3 className="font-display text-3xl font-semibold leading-tight text-white sm:text-5xl">{tour.name}</h3>
-              <p className="mt-1 text-sm font-bold text-white">{t('rideApp.roadNetwork', { km: km.toFixed(1) })} · {t('rideApp.stageCount', { count: tour.stages.length })}</p>
+              <p className="mt-1 text-sm font-bold text-white">{t('rideApp.roadNetwork', { km: km.toFixed(1) })} · {t('rideApp.stageCount', { count: REGIONAL_STAGE_COUNT })} · {STAGE_RACE_DURATIONS.join(' / ')} min</p>
               <p className="mt-1 text-sm text-white/85">{t('rideApp.exploreRoads')}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <a href={hrefFor({ name: 'route', id: ride.id })} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 font-bold text-accent-foreground hover:bg-accent-hover">

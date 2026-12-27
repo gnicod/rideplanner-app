@@ -44,7 +44,12 @@ export const MAX_PROFILE_POINTS = 2000
 /** One stage: the planner route it was built from, and a snapshot so later route edits don't change the race */
 export class RaceStageDto {
   // Built-in stages are immutable course slugs, never database route lookups.
-  @ValidateIf((_, id) => typeof id !== 'string' || !/^(tour|world)-[a-z0-9][a-z0-9-]{0,95}$/i.test(id))
+  @ValidateIf((_, id) => {
+    if (typeof id !== 'string') return true
+    if (/^(tour|world)-[a-z0-9][a-z0-9-]{0,95}$/i.test(id)) return false
+    // Regional stages record the road and two sample indices for each leg.
+    return !/^world-[a-z]{1,32}-day[1-5]-path(\.[a-z0-9_-]{1,48}_\d{1,6}_\d{1,6}){1,64}$/i.test(id)
+  })
   @IsUUID()
   routeId: string
 

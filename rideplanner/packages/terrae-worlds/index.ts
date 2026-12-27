@@ -3,7 +3,7 @@ export { type LivingRegion, featuredRegions, livingPlan, type programmes } from 
 export { OPEN_WORLDS, compiledWorld } from './src/shared/open-world/registry'
 export { type Monument, signature, signatureLegs } from './src/shared/open-world/signature-routes'
 export { type Heading, type Leg, type Port, type Side, WorldGraph, cutLegs, legsToPoints, legsXZ } from './src/shared/open-world/world-graph'
-export { type CompiledWorld, STEP_M, routeLegs, routeOrigin, routePoints } from './src/shared/open-world/world-map'
+export { type CompiledWorld, STEP_M, itineraryId, routeLegs, routeOrigin, routePoints } from './src/shared/open-world/world-map'
 export { isCrossing, passes } from './src/shared/open-world/worlds/crossings'
 export { districtLake, districtWaterAt } from './src/shared/open-world/worlds/districts'
 export { type HighRoad, highRoads } from './src/shared/open-world/worlds/high-roads'

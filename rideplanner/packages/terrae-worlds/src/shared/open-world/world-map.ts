@@ -431,8 +431,34 @@ export interface RoutePointOut {
   distance: number
 }
 
+/** Persist a custom itinerary on the same sample grid as authored routes. */
+export function itineraryId(w: CompiledWorld, legs: readonly { road: string; s0: number; s1: number }[]): string {
+  return 'path.' + legs.map(({ road, s0, s1 }) => {
+    const last = w.roads.get(road)!.track.n - 1
+    const sample = (s: number) => Math.min(last, Math.round(s / STEP_M))
+    return [road, sample(s0), sample(s1)].join('_')
+  }).join('.')
+}
+
+function itineraryLegs(w: CompiledWorld, id: string) {
+  const legs = []
+  if (id.length > 4096) return []
+  let samples = 0
+  for (const part of id.slice(5).split('.')) {
+    const match = /^([a-z0-9_-]+)_(\d+)_(\d+)$/i.exec(part)
+    if (!match) return []
+    const [, road, a, b] = match
+    const track = w.roads.get(road)?.track
+    samples += Math.abs(+a - +b)
+    if (!track || Math.max(+a, +b) >= track.n || a === b || samples > 50000) return []
+    legs.push({ road, s0: +a * STEP_M, s1: +b * STEP_M })
+  }
+  return legs
+}
+
 // Riding and discovery must follow the same junction marks in either direction.
 export function routeLegs(w: CompiledWorld, routeId: string) {
+  if (routeId.startsWith('path.')) return itineraryLegs(w, routeId)
   if (routeId === 'signature') return signatureLegs(w)
   if (routeId === 'highroad') {
     const road = w.roads.get(routeId)
