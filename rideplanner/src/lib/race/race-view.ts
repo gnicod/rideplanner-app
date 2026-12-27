@@ -258,7 +258,7 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
       ? Math.sign(r.lat || 1) * 1.32 * Math.sin(Math.PI * check / 1.6) ** 2 : 0
     const strain = tt || r.finished || r.power < .8 * r.bat.cp ? 0 : Math.max(0, 1 - batteryShare(r.bat) / .3)
     const jumping = standing && r.intent === 'attack' && elapsed < 4
-    const cadence = sprinting ? 113 : r.bat.blown ? 68 : jumping ? 102 : standing ? 96 : 82 + r.id % 11 - 14 * strain
+    const cadence = tt || r.finished ? undefined : sprinting ? 113 : r.bat.blown ? 68 : jumping ? 102 : standing ? 96 : 82 + r.id % 11 - 14 * strain
     const group = groups.get(r.group)
     out.push({
       id: r.id,
