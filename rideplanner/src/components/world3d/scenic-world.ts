@@ -275,9 +275,7 @@ export function createScenicWorld(
     rider.group.position.set(rx, ry, rz)
     const rock = reducedMotion ? 0 : stroke.rock(state.crank)
     rider.group.rotation.set(state.lean + rock, Math.atan2(-tz, tx), pitch, 'YZX')
-    const roll = reducedMotion ? 0 : raceProps.rollM
-    if (roll) rider.group.translateX(roll)
-    rider.pose(state.crank, state.wheel - roll / .335, roll ? 0 : state.standK, undefined, state.v, reducedMotion ? undefined : stroke)
+    rider.pose(state.crank, state.wheel, state.standK, undefined, state.v, reducedMotion ? undefined : stroke, reducedMotion ? undefined : raceProps.coast)
   }
 
   const updateCamera = (dt: number) => {

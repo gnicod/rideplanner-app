@@ -75,9 +75,8 @@ export function createRideGame(d: RideGameDeps): RideGame {
       rig.rider.setJersey(rp?.userJersey ?? null, rp?.userKit)
       const ramp = race.rampAt(pose.s)
       if (ramp.lift > 0) rig.group.position.y += ramp.lift
-      if (rp?.shot === 'coast' && rp.rollM && !rig.reducedMotion) {
-        rig.group.translateX(rp.rollM)
-        rig.rider.pose(rig.crank, rig.wheel - rp.rollM / .335, 0)
+      if (rp?.shot === 'coast' && rp.coast && !rig.reducedMotion) {
+        rig.rider.pose(rig.crank, rig.wheel, rig.stroke.standing, undefined, pose.speed, rig.stroke, rp.coast)
         raceRider.copy(rig.group.position)
       }
       const take = view || saddle ? null : race.camera({

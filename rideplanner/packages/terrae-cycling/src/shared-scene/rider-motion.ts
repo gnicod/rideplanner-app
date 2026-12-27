@@ -12,6 +12,22 @@ const hand = new Vector3(),
   mouth = new Vector3()
 const { smoothstep, lerp } = MathUtils
 
+// Slow-motion runout on the short apron beyond the timing line. Integrate
+// the last pedal rate separately so freewheeling never restarts the cranks.
+export function finishMotion(seconds: number, won: boolean, rate: number) {
+  const t = Math.max(0, seconds)
+  const release = smoothstep(t, 0, 1.45)
+  return {
+    distance: .52 * t + 2.6 * (1 - Math.exp(-t * 1.65)),
+    crank: rate * (.48 * (1 - Math.exp(-t / .48)) + .065 * t),
+    release,
+    victory: won ? smoothstep(t, 1.35, 3.45) : 0,
+    pulse: won ? smoothstep(t, 3.45, 4) * Math.sin((t - 4) * 3.6) : 0,
+  }
+}
+
+type FinishMotion = ReturnType<typeof finishMotion>
+
 /** Each action runs on moving time. Start only on easier sections, finish
  * returning the bottle before leaving the saddle. The TT rig stays separate. */
 export class RiderMotion {
@@ -42,7 +58,7 @@ export class RiderMotion {
     return this.sipping < 5.7
   }
 
-  pose(body: Object3D, head: Object3D, bottle: Object3D, mount: { grip: Vector3; angle: number }, crank: number, standing: number, speed: number, stroke?: PedalStroke) {
+  pose(body: Object3D, head: Object3D, bottle: Object3D, mount: { grip: Vector3; angle: number }, crank: number, standing: number, speed: number, stroke?: PedalStroke, finish?: FinishMotion) {
     const reach = Math.min(this.sipping, 5.7 - this.sipping)
     const grasp = smoothstep(reach, 0, 0.78)
     const lift = smoothstep(reach, 0.79, 2.19)
@@ -52,13 +68,15 @@ export class RiderMotion {
     const breath = Math.sin(this.time * 2.35)
     // Pivot over the hip to reach the neck of the bottle. Keep the pelvis
     // aligned with the leg solver through the transition out of the saddle.
+    const relax = finish?.release ?? 0
+    const victory = finish?.victory ?? 0
     const effort = stroke?.effort ?? 0
-    const load = (stroke?.drive ?? 0) * (1 - grasp)
-    const sprint = smoothstep(stroke?.sprint ?? 0, 0, .88) * (1 - grasp)
-    const tuck = (stroke?.tuck ?? 0) * (1 - grasp) * (1 - standing)
+    const load = (stroke?.drive ?? 0) * (1 - grasp) * (1 - relax)
+    const sprint = smoothstep(stroke?.sprint ?? 0, 0, .88) * (1 - grasp) * (1 - relax)
+    const tuck = (stroke?.tuck ?? 0) * (1 - grasp) * (1 - relax) * (1 - standing)
     const transfer = Math.cos(crank + .18) * load
     const pump = Math.cos(2 * crank + .57) * load
-    const pitch = -.155 * standing - .307 * dip + .022 * tip + .008 * breath
+    const pitch = .105 * relax + .84 * victory + .016 * (finish?.pulse ?? 0) - .155 * standing - .307 * dip + .022 * tip + .008 * breath
       - .145 * tuck - .207 * sprint + (.004 * effort + .014 * standing) * pump
     const roll = transfer * (.013 * effort + .067 * standing)
     const twist = Math.cos(crank - .39) * load * (.024 * effort + .056 * standing)
@@ -72,7 +90,7 @@ export class RiderMotion {
     body.position.z += transfer * .05 * standing
     body.updateMatrix()
     head.rotation.set(-roll * .65, .61 * look * this.side - twist * .81,
-      .17 * tip - .12 * dip + .025 * breath + .117 * tuck + .095 * standing + .152 * sprint)
+      -.72 * victory + .17 * tip - .12 * dip + .025 * breath + .117 * tuck + .095 * standing + .152 * sprint)
     head.position.copy(neck)
     mouth.set(0.136, -0.005, 0).applyQuaternion(head.quaternion).add(neck).applyMatrix4(body.matrix)
     // From cage to mouth, clear the frame on the right, then tilt.
@@ -102,6 +120,7 @@ export function poseArm(
   lower: Mesh,
   between: (m: Mesh, a: Vector3, b: Vector3) => void,
   sprint = 0,
+  finish?: FinishMotion,
 ) {
   shoulder.copy(ROAD_SHOULDER).setZ(0.188 * side).applyMatrix4(body.matrix)
   // Slide one hand at a time around the bend from the hood into
@@ -114,6 +133,14 @@ export function poseArm(
   if (side > 0 && grip > 0) {
     hand.lerp(bottle.position, grip)
     hand.z += 0.031 * grip + 0.094 * grip * (1 - grip)
+  }
+  if (finish?.victory) {
+    // Sweep out past the face, then extend into a V with soft elbows.
+    const k = finish.victory
+    const arc = Math.sin(Math.PI * k)
+    hand.x = lerp(hand.x, shoulder.x + .06, k) + .13 * arc
+    hand.y = lerp(hand.y, shoulder.y + .49 + .031 * finish.pulse, k)
+    hand.z = lerp(hand.z, shoulder.z + .295 * side, k) + .21 * arc * side
   }
   along.subVectors(hand, shoulder)
   const length = along.length()

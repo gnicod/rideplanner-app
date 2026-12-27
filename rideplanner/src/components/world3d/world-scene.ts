@@ -1274,9 +1274,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const riderY = tyres?.y ?? riderSurfaceY(track, state.s, pitch) + lift
     rider.group.position.set(x, riderY, z)
     rider.group.rotation.set(state.lean + sway, Math.atan2(-tz, tx), tyres?.pitch ?? pitch, 'YZX')
-    const roll = reducedMotion ? 0 : raceProps.rollM
-    if (roll) rider.group.translateX(roll)
-    rider.pose(state.crank, state.wheel - roll / .335, roll ? 0 : state.standK, gestures, state.v, reducedMotion ? undefined : stroke)
+    rider.pose(state.crank, state.wheel, state.standK, gestures, state.v, reducedMotion ? undefined : stroke, reducedMotion ? undefined : raceProps.coast)
     if (landscape && 'aimLamp' in landscape) landscape.aimLamp(aimLamp)
   }
 

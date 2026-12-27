@@ -740,10 +740,13 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
     // Arms: the winner holds the flowers up, the others hold them in front
     const up = pos === 1
     for (const side of [-1, 1]) {
-      const hand = up && side > 0 ? at(0.05, 0.28, 1.75) : at(0.22, side * 0.16, 1.02)
-      k.bar(at(0, side * 0.24, 1.3), hand, 0.07, 0.07, kit)
+      const hand = up ? at(0.05, side * 0.54, 1.78) : at(0.22, side * 0.16, 1.02)
+      const elbow = up ? at(0.06, side * 0.43, 1.51) : at(0.09, side * 0.26, 1.06)
+      k.bar(at(0, side * 0.22, 1.3), elbow, 0.07, 0.07, kit)
+      k.bar(elbow, hand, 0.055, 0.055, POD.skin)
+      box(hand, 0.06, 0.06, 0.06, POD.skin)
     }
-    const hand = up ? at(0.05, 0.28, 1.75) : at(0.24, 0.16, 1.02)
+    const hand = up ? at(0.05, 0.54, 1.78) : at(0.24, 0.16, 1.02)
     k.bar(hand, v(hand.x, hand.y + 0.32, hand.z), 0.03, 0.03, POD.stem)
     for (let f = 0; f < 5; f++) {
       const a = (f / 5) * Math.PI * 2
@@ -918,7 +921,7 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
 
 type Vec = { x: number; y: number; z: number }
 export interface RacePropsScene {
-  rollM: number
+  coast: RaceProps['coast']
   camera(s: number, rider: Vec, pos: Vec, look: Vec, drag: Parameters<typeof orbit>[3], aspect: number, still: boolean): ReturnType<typeof orbit> | null
   /** Once a frame: the props now (null: none), seconds since the last frame, reduced motion */
   update(props: RaceProps | null, dt: number, cam: THREE.Vector3, still: boolean, riderM?: number): void
@@ -1315,7 +1318,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       words = w
       written = ''
     },
-    rollM: 0,
+    coast: undefined,
     camera(s, rider, pos, look, drag, aspect, still) {
       const now = performance.now()
       const elapsed = (now - since) / 1000
@@ -1336,16 +1339,16 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       const k = grid ? 1 - ease(elapsed / 2.8) : ease((elapsed - 1.4) / 2.8)
       if (!k) return null
       const [tx, tz] = tangentAt(track, s, 5)
-      const back = grid ? 9 : 2.8 - 3.5 * ease((elapsed - 3) / 5)
-      const side = grid ? 1.5 : -3.4
+      const back = grid ? 9 : 2.8 - 5.3 * ease((elapsed - 2) / 5)
+      const side = grid ? 1.5 : -3.6
       const x = rider.x - tx * back - tz * side
       const z = rider.z - tz * back + tx * side
       const y = Math.max(rider.y + (grid ? 4 : 1.35), groundY(x, z) + 1.2)
-      const target = { x: rider.x, y: rider.y + 1, z: rider.z }
+      const target = { x: rider.x, y: rider.y + 1 + (this.coast?.won ? .21 * k : 0), z: rider.z }
       return { pos: mix(pos, { x, y, z }, k), look: mix(look, target, k) }
     },
     update(props, dt, cam, still, riderM) {
-      this.rollM = props?.shot === 'coast' ? props.rollM ?? 0 : 0
+      this.coast = props?.shot === 'coast' ? props.coast : undefined
       if (props?.shot !== shot) {
         shot = props?.shot
         since = performance.now()
