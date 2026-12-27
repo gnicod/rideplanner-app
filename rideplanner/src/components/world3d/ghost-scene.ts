@@ -10,7 +10,7 @@ import type { GhostKind, GhostPosition } from '../../lib/world3d/ghost-riders'
 import { easeGhost, ghostInWindow, ghostMarker, ghostPose, MARKER_BAND, RACER_DRAW_M, racerPose, type GhostMarker, type RacerPosition } from '../../lib/world3d/ghost-riders'
 import { tangentAt, type Track } from '@terrae/engine/routes'
 import { COURSE_MAGENTA, FX, riderSheen, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
-import { lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
+import { seatedHeadGeometry, lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
 import { PedalStroke } from '../../../packages/terrae-cycling/riding'
 import { RiderMotion, type RiderKit, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
 
@@ -289,7 +289,9 @@ export interface RacerScene {
 }
 
 export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = hiPoly ? 12 : 8, playerKit?: RiderKit): RacerScene {
-  const bodyGeo = lightRiderGeometry()
+  const bodyGeo = lightRiderGeometry(true)
+  const headGeo = seatedHeadGeometry()
+  const headTurn = new THREE.Matrix4()
   const nearLimit = Math.min(max, closeCount)
   const batches = new Map<string, ReturnType<typeof buildNearRacers>>()
   // The mesh rig is shared, but breathing and load transfer belong to each racer.
@@ -305,10 +307,11 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   const bodyMat = riderSheen(tintWhiteOnly(toon({ vertexColors: true }, true)))
   const legMat = toon({ vertexColors: true })
   const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, max)
+  const heads = new THREE.InstancedMesh(headGeo, bodyMat, max)
   const standingBodies = new THREE.InstancedMesh(standingGeo, bodyMat, max)
   const thighs = new THREE.InstancedMesh(thighGeo, legMat, max * 2)
   const shins = new THREE.InstancedMesh(shinGeo, legMat, max * 2)
-  const lightParts = [bodies, standingBodies, thighs, shins]
+  const lightParts = [bodies, heads, standingBodies, thighs, shins]
   for (const m of lightParts) {
     m.count = 0
     m.frustumCulled = false
@@ -317,6 +320,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
     scene.add(m)
   }
   bodies.setColorAt(0, new THREE.Color('#ffffff'))
+  heads.setColorAt(0, new THREE.Color('#ffffff'))
   standingBodies.setColorAt(0, new THREE.Color('#ffffff'))
   const colours = new Map<string, THREE.Color>()
   const colourOf = (hex: string) => {
@@ -360,7 +364,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           const v = r.speedMs ?? (before !== undefined && dt > 0 ? Math.max(0, (r.distanceM - before) / dt) : 0)
           // Waiting in the start house: the cranks level, ready to push off
           let a = r.still ? Math.PI * 0.08 : crank.get(r.id) ?? r.id * 0.7
-          const rate = !tt ? 83 + 5 * Math.sin(r.id * 2.7) : 88
+          const rate = r.cadence ?? (!tt ? 83 + 5 * Math.sin(r.id * 2.7) : 88)
           if (!still && !r.still) a -= (Math.max(0, Math.min(1, v / 3)) * rate / 60) * Math.PI * 2 * dt
           crank.set(r.id, a)
           const at = racerPose(track, r.distanceM, r.lane)
@@ -400,7 +404,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             const { motion, stroke } = body
             const elapsed = still || r.still ? 0 : dt
             // Cosmetic effort only. Preserve the simulator's standing and sprint decisions.
-            motion.step(elapsed, false)
+            motion.step(elapsed, false, still ? 0 : r.glance)
             stroke.cadence = rate
             stroke.advance(elapsed, v, Math.tan(at.pitch), r.sprinting ? 500 : stand ? 370 : 185, !stand)
             E.set(lean + (still || tt ? 0 : stroke.rock(a)), at.yaw, r.pitch ?? at.pitch, 'YZX')
@@ -417,6 +421,11 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           } else {
             bodies.setMatrixAt(kSeated, M)
             bodies.setColorAt(kSeated, col)
+            if (!tt) {
+              headTurn.makeRotationY(still ? 0 : r.glance ?? 0).setPosition(0.432, 1.452, 0)
+              heads.setMatrixAt(kSeated, headTurn.premultiply(M))
+              heads.setColorAt(kSeated, col)
+            }
             kSeated++
           }
           const activeHip = stand ? STANDING_HIP : hipAt
@@ -435,6 +444,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           k++
         }
       }
+      heads.count = tt ? 0 : kSeated
       bodies.count = kSeated
       standingBodies.count = kStand
       thighs.count = k * 2
@@ -454,15 +464,16 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       tt = on
       if (on && !ttGeo) ttGeo = lightTTRiderGeometry(hiPoly ? 1.6 : 0.6)
       bodies.geometry = on && ttGeo ? ttGeo : bodyGeo
-      if (on) standingBodies.count = 0
+      if (on) heads.count = standingBodies.count = 0
       hipAt = on ? TT_FRAME.HIP : HIP
     },
     dispose() {
-      for (const m of [bodies, standingBodies, thighs, shins]) {
+      for (const m of lightParts) {
         scene.remove(m)
         m.dispose()
       }
       for (const batch of batches.values()) batch.dispose()
+      headGeo.dispose()
       bodyGeo.dispose()
       standingGeo.dispose()
       ttGeo?.dispose()

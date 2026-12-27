@@ -38,7 +38,10 @@ export class RiderMotion {
   private turning = Infinity
   private side = 1
 
-  step(dt: number, easy: boolean) {
+  private glance = 0
+
+  step(dt: number, easy: boolean, glance = 0) {
+    this.glance = glance
     this.time += dt
     this.sipping += dt
     this.turning += dt
@@ -89,7 +92,7 @@ export class RiderMotion {
     body.position.y += standing * (RAISED_HIP.y - SEATED_HIP.y + .009 * pump)
     body.position.z += transfer * .05 * standing
     body.updateMatrix()
-    head.rotation.set(-roll * .65, .61 * look * this.side - twist * .81,
+    head.rotation.set(-roll * .65, this.glance + .61 * look * this.side - twist * .81,
       -.72 * victory + .17 * tip - .12 * dip + .025 * breath + .117 * tuck + .095 * standing + .152 * sprint)
     head.position.copy(neck)
     mouth.set(0.136, -0.005, 0).applyQuaternion(head.quaternion).add(neck).applyMatrix4(body.matrix)

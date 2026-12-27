@@ -105,7 +105,7 @@ function pillionPose(pose: MotoPose): THREE.Matrix4 | null {
  * pillion turned to the road with the slate up. Same parts in the same order: pose 1 is the
  * morph target of pose 0
  */
-export function motoGeometry(pose: MotoPose = 0, seg = 1): THREE.BufferGeometry {
+export function motoGeometry(pose: MotoPose = 0, seg = 1, marshal = false): THREE.BufferGeometry {
   // Segment counts times `seg` (Epic: the high-poly moto)
   const n = (k: number) => Math.max(3, Math.round(k * seg))
   const k = new Kit()
@@ -161,6 +161,10 @@ export function motoGeometry(pose: MotoPose = 0, seg = 1): THREE.BufferGeometry 
   k.bar(v(-0.14, 1.0, 0), v(0.08, 1.46, 0), 0.38, 0.26, MOTO.jacket)
   k.add(new THREE.SphereGeometry(0.15, n(10), n(8)), new THREE.Matrix4().setPosition(0.14, 1.6, 0), MOTO.helmetA)
   k.box(0.26, 1.6, 0, 0.06, 0.08, 0.2, MOTO.visor)
+  if (marshal) {
+    k.box(-0.74, 1.08, 0, 0.46, 0.32, 0.58, MOTO.vest)
+    return k.geometry()
+  }
   // The pillion, sitting backwards, in a high-vis vest, holding the board up for the riders behind
   k.xf = pillionPose(pose)
   for (const side of [-1, 1]) {
@@ -1007,6 +1011,27 @@ export function raceCoverage(
   fan.box(0.06, 1.81, 0, 0.48, 0.12, 0.39, hiVis)
   for (const s of [-1, 1]) fan.bar(v(0, 1.34, 0.18 * s), v(0.23, 1.94, 0.39 * s), 0.1, 0.12, skin)
   const runner = mesh(fan, 'race-runner')
+  const marshal = new THREE.Mesh(motoGeometry(0, 1, true), material)
+  marshal.name = 'race-marshal'
+  root.add(marshal)
+  // Two small groups at the press point. Give each a different reaction delay.
+  const supporters = [-1, 1].map(side => {
+    const people = new Kit()
+    const arms = new Kit()
+    for (const z of [-0.85, 0, 0.85]) {
+      const shirt = z === 0 ? hiVis : side > 0 ? glass : white
+      people.box(0, 1.08, z, 0.32, 0.62, 0.42, shirt).box(0, 1.55, z, 0.28, 0.32, 0.3, skin)
+      for (const e of [-1, 1]) {
+        people.box(0, 0.39, z + e * 0.11, 0.17, 0.8, 0.16, dark)
+        arms.bar(v(0, 0, z + e * 0.19), v(0.08, 0.62, z + e * 0.34), 0.09, 0.1, skin)
+      }
+    }
+    const group = mesh(people, 'race-supporters')
+    const wave = mesh(arms, 'race-cheer')
+    group.add(wave)
+    wave.position.y = 1.32
+    return { side, group, wave }
+  })
   const legs = [-1, 1].map((side) => {
     const leg = mesh(new Kit().box(0, -0.45, 0, 0.16, 0.98, 0.17, dark), 'race-runner-leg')
     leg.position.set(0, 0.84, side * 0.13)
@@ -1031,6 +1056,28 @@ export function raceCoverage(
         m.visible = at > 0 && at < finish && (above > 0 || !Number.isFinite(base) || Math.abs(base - p.y) < 1.9)
         m.position.set(x, Math.max(p.y - 0.36, base) + above, z)
         m.rotation.y = Math.atan2(-tz, tx)
+      }
+      // Pass on the outside of the bunch, away from the timing bike and finish chute.
+      const pass = ((s + 900) % 2600 - 1300) * 0.58
+      const at = s + pass
+      marshal.visible = false
+      if (!props.tt && Math.abs(pass) < 280 && at < finish - 240 &&
+          (!props.moto || Math.abs(props.moto.distanceM - at) > 10)) {
+        const p = trackAt(track, at)
+        const [tx, tz] = tangentAt(track, at, 4)
+        const lane = -2.52 * laneSide()
+        marshal.position.set(p.x - tz * lane, p.y + 0.04, p.z + tx * lane)
+        marshal.rotation.set(0, Math.atan2(-tz, tx), Math.atan(gradeAt(track, at)), 'YZX')
+        marshal.visible = at > 0
+      }
+      for (const { side, group, wave } of supporters) {
+        const at = mark + side * 7
+        group.visible = false
+        if (Math.abs(s - at) > 140) continue
+        place(group, at, side * (finish - at < BARRIER_M ? 5.85 : 4.1), 0)
+        group.rotation.y += side * Math.PI / 2
+        const cheer = Math.max(0, Math.min(1, (28 - Math.abs(s - at + 6)) / 18))
+        wave.rotation.z = still ? -0.5 : -2.85 + cheer * (2.43 + 0.32 * Math.sin(time * 6 + side))
       }
       photographer.visible = runner.visible = false
       if (Math.abs(mark - s) < 212) {
@@ -1241,7 +1288,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       const s = Math.max(0, Math.min(track.total, c.distanceM))
       const p = trackAt(track, s)
       const [tx, tz] = tangentAt(track, s, 4)
-      const lane = c.lane * laneSide()
+      const lane = (c.lane + 0.22 * Math.sin(s / 31 + k * 2)) * laneSide()
       const x = p.x - tz * lane
       const z = p.z + tx * lane
       // Keep roof bikes clear of the moving camera as it passes the convoy.

@@ -121,8 +121,21 @@ function roadBikeChassisParts(): Array<[Tpl, string]> {
   return parts
 }
 
+function seatedHeadParts(): Array<[Tpl, string]> {
+  return [
+    [tpl(new THREE.IcosahedronGeometry(0.102, 0), at(0.464, 1.5, 0, 1.04, 1, 0.94)), '#e0ae8c'],
+    [poseT(new THREE.SphereGeometry(0.128, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.56), 0.452, 1.524, 0, 0, 0, -0.22, 1.44, 0.88, 1.03), '#ffffff'],
+    [poseT(new THREE.ConeGeometry(0.085, 0.14, 5, 1, true), 0.328, 1.545, 0, 0, 0, 1.42, 0.65, 1, 0.96), '#ffffff'],
+    [poseT(new THREE.BoxGeometry(0.042, 0.04, 0.196), 0.564, 1.502, 0, 0, 0, -0.14), '#1b2634'],
+  ]
+}
+
+export function seatedHeadGeometry(): THREE.BufferGeometry {
+  return merged(seatedHeadParts()).translate(-0.432, -1.452, 0)
+}
+
 /** A stylized low-poly rider and aero road bike (~750 triangles): pure white (#ffffff) parts take the team kit colour */
-export function lightRiderGeometry(): THREE.BufferGeometry {
+export function lightRiderGeometry(separateHead = false): THREE.BufferGeometry {
   const dark = '#24272d'
   const waist = new THREE.Vector3().lerpVectors(HIP, SH, 0.38)
   const parts: Array<[Tpl, string]> = [
@@ -133,10 +146,7 @@ export function lightRiderGeometry(): THREE.BufferGeometry {
     [poseT(new THREE.BoxGeometry(0.145, 0.05, 0.205), HIP.x + 0.062, HIP.y + 0.145, 0, 0, 0, 0.67), '#ffffff'],
     [tpl(new THREE.IcosahedronGeometry(0.142, 0), at(HIP.x, HIP.y, 0, 1.08, 0.91, 1.16)), '#1b1e24'],
     [tube(SH, v3(0.432, 1.452, 0), 0.054, 1, 1, 0.048), '#e0ae8c'],
-    [tpl(new THREE.IcosahedronGeometry(0.102, 0), at(0.464, 1.5, 0, 1.04, 1, 0.94)), '#e0ae8c'],
-    [poseT(new THREE.SphereGeometry(0.128, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.56), 0.452, 1.524, 0, 0, 0, -0.22, 1.44, 0.88, 1.03), '#ffffff'],
-    [poseT(new THREE.ConeGeometry(0.085, 0.14, 5, 1, true), 0.328, 1.545, 0, 0, 0, 1.42, 0.65, 1, 0.96), '#ffffff'],
-    [poseT(new THREE.BoxGeometry(0.042, 0.04, 0.196), 0.564, 1.502, 0, 0, 0, -0.14), '#1b2634'],
+    ...(separateHead ? [] : seatedHeadParts()),
   ]
   for (const z of [-1, 1]) {
     const s = v3(SH.x, SH.y, 0.188 * z)

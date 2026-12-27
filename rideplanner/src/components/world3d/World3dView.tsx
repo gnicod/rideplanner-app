@@ -1633,7 +1633,8 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
 
       {status.kind === 'ready' && race.hud && !race.results && !hudHidden && !broadcastShown && (
         <div className={`absolute ${racePanelPlace()} pointer-events-none`} data-testid="race-hud-place">
-          <RaceHud hud={race.hud} onSkip={race.skipTurn} onHop={race.hopWheel} roomy={broadcastRoomy} />
+          <RaceHud hud={race.hud} onSkip={race.skipTurn} onHop={race.hopWheel} roomy={broadcastRoomy}
+            finishCamera={race.hud.kmToGo <= 1 && tvPick !== 'off' ? race.finishCamera : undefined} />
         </div>
       )}
       {broadcastShown && race.hud?.broadcast && (

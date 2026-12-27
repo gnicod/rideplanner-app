@@ -48,6 +48,7 @@ export interface NearRider {
   battery: number
   /** Metres ahead of the user (negative = behind) */
   deltaM: number
+  action?: 'attacking' | 'fading' | 'closing' | 'pulling'
   rosterId?: string
   nationality?: string
   ucrRank?: number
@@ -155,6 +156,10 @@ export function raceHud(race: Race): RaceHud | null {
       colour: teamColour(race, r.id),
       battery: batteryShare(r.bat),
       deltaM: delta,
+      action: r.intent === 'attack' ? 'attacking'
+        : r.bat.blown || r.intent === 'recover' ? 'fading'
+        : Math.abs(delta) > 3 && Math.sign(delta) * (u.v - r.v) > 0.6 ? 'closing'
+        : r.intent === 'pull' ? 'pulling' : undefined,
       ...(p.rosterId ? { rosterId: p.rosterId } : {}),
       ...(p.nationality ? { nationality: p.nationality } : {}),
       ...(ucrRank !== undefined ? { ucrRank } : {}),
@@ -231,7 +236,15 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
     if (r.id === data.userId) continue
     // A time trial: a rider still in the start house is not on the road yet
     if (tt && data.t < (tt.startT[r.id] ?? 0)) continue
-    const lane = Math.max(LANE_MIN, Math.min(LANE_MAX, RIDER_LANE_M + (r.lat - userLat)))
+    // When the user moves left the whole bunch used to stack at the right
+    // kerb. Compress the outer file while keeping the user's wheel fixed.
+    const delta = r.lat - userLat
+    const room = delta > 0 ? LANE_MAX - RIDER_LANE_M : RIDER_LANE_M - LANE_MIN
+    const edge = room * 0.6
+    const excess = Math.max(0, Math.abs(delta) - edge)
+    const lane = tt ? Math.max(LANE_MIN, Math.min(LANE_MAX, RIDER_LANE_M + delta))
+      : RIDER_LANE_M + Math.sign(delta) * (Math.min(edge, Math.abs(delta))
+      + (room - edge) * (1 - Math.exp(-excess / (room - edge))))
     const grade = tt || r.finished ? 0 : courseGradeAt(race.course, Math.max(0, r.d))
     const sprinting = !tt && !r.finished && r.intent === 'sprint'
     const standing = !tt && !r.finished && (
@@ -240,11 +253,19 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
       || (r.intent === 'bridge' && data.t - r.intentT < 12)
       || (grade >= 0.075 && r.power > r.bat.cp * 0.95 && Math.floor((data.t + r.id * 5) / 12) % 3 === 0)
     )
+    // Check over the inside shoulder when handing off a turn, or when
+    // another rider jumps out of the group. No changes to draft or physics.
+    const elapsed = data.t - r.intentT
+    const check = r.intent === 'swing' ? elapsed : r.intent === 'follow' ? elapsed - 0.25 : -1
+    const glance = check > 0 && check < 1.6 && !standing
+      ? Math.sign(r.lat || 1) * 1.32 * Math.sin(Math.PI * check / 1.6) ** 2 : 0
+    const cadence = tt || r.finished ? undefined : sprinting ? 113 : r.bat.blown ? 68 : standing ? 96 : 82 + r.id % 11
     const group = groups.get(r.group)
     out.push({
       id: r.id,
       distanceM: r.d + offsetM,
       lane,
+      ...(!tt && !r.finished ? { glance, cadence } : {}),
       ...racerAppearance(race, r.id),
       speedMs: r.v,
       ...(standing ? { standing: true } : {}),

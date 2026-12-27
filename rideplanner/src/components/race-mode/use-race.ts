@@ -108,6 +108,7 @@ export interface RaceMode {
   hud: RaceHud | null
   /** The broadcast row whose group the helicopter should frame, null for automatic framing. */
   focusedGroup: number | null
+  finishCamera: { armed: boolean; toggle: () => void }
   focusGroup(id: number | null): void
   results: ResultLine[] | null
   /** The difficulty of this race: the stage race's, else the setup's */
@@ -183,6 +184,9 @@ export function useRace(
   const [results, setResults] = useState<ResultLine[] | null>(null)
   const raceRef = useRef<Race | null>(null)
   const [focusedGroup, setFocusedGroup] = useState<number | null>(null)
+  const [armed, setArmed] = useState(false)
+  const finishCamera = useRef(false)
+  finishCamera.current = armed
   const focusGroupRef = useRef<number | null>(null)
   // The finished race, for the podium props and the results
   const doneRef = useRef<Race | null>(null)
@@ -311,6 +315,7 @@ export function useRace(
         }
       }
       const stream = racerPositions(r, offsetRef.current, positions.current, focusGroupRef.current)
+      if (finishCamera.current && stream.length && !r.data.tt) stream[0].finishCameraM = offsetRef.current + r.course.length
       if (tv.current && stream.length && focused === null) {
         stream[0].cameraCue = approachingRaceLine(r.course.lines, usS - offsetRef.current)
           ? { title: 'lineApproach' }
@@ -321,6 +326,7 @@ export function useRace(
   }, [race, results, say, finish, t])
 
   const start = useCallback((profile: ElevationSample[], offsetM: number, world?: RaceWorld) => {
+    setArmed(false)
     const s = setupRef.current
     const u = userRef.current
     const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
@@ -441,6 +447,7 @@ export function useRace(
     countdown,
     launch: () => setCountdown(c => c === 'grid' ? 3 : c),
     hud,
+    finishCamera: { armed, toggle: () => setArmed(v => !v) },
     focusedGroup,
     focusGroup: (id) => {
       focusGroupRef.current = id

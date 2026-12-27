@@ -14,6 +14,7 @@ import type { TvHud } from '../../../packages/terrae-cycling'
 import { bearingAt, type FlyoverRoute } from '../../lib/flyover-camera'
 import type { Vec3 } from '@terrae/engine/environment'
 import { damp, easeOut, frameSkyline, lerp, lerpVec, sightBlocked, skylineAngle } from '../../lib/world3d/camera-rig'
+import { MotoMotion } from '../../lib/world3d/moto-motion'
 import { racerPose, type RaceRacerPosition } from '../../lib/world3d/ghost-riders'
 import { findHairpins } from '../../lib/world3d/hairpins'
 import type { Summit, Stretch } from '@terrae/engine/landscape'
@@ -420,6 +421,14 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
       director.cancel(clock)
       return false
     }
+    // Keep the grid shot and workout pacers on the original shoulder camera.
+    if (p.kind === 'moto' && f.s >= 40 && f.racers?.some(r => r.raceGroup || r.cadence !== undefined)) {
+      const grade = gradeAt(d.track, f.s)
+      const nearby = f.racers.some(r => !r.still && Math.abs(r.distanceM - f.s) < 10)
+      p.moto = grade <= -0.035 ? 'rear' : grade >= 0.06 ? 'climb' : nearby ? 'side'
+        : f.racers.every(r => r.distanceM < f.s) ? 'solo' : 'front'
+      p.motion = new MotoMotion(f.v)
+    }
     plan = p
     liftY = 0
     liftFresh = true
@@ -501,13 +510,14 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
         if (f.riding && !f.held) {
           // A single cut on a new race story. Respect camera opt-out, manual interrupts and safe placement.
           const cue = f.racers?.[0]?.cameraCue
-          const holdMoto = cue?.title === 'lineApproach'
+          const finish = f.racers?.[0]?.finishCameraM
+          const holdMoto = cue?.title === 'lineApproach' || (finish !== undefined && finish - f.s <= f.v * 4)
           if (!director.shot || holdMoto) autoGroup = undefined
           const changed = cue && (cue.title !== lastCue?.title || cue.group !== lastCue?.group)
           let deferred = director.pick === 'always' && !!changed && !holdMoto && clock < nextCut && clock >= director.quietUntil
           if (!holdMoto && changed && (!director.shot || director.pick === 'always') && clock >= Math.max(nextCut, director.quietUntil)) {
             const kind = cue.group != null && !f.low ? 'heli-track'
-              : cue.title === 'profile' || cue.title === 'climb' ? 'drone-reveal'
+              : cue.title === 'profile' ? 'drone-reveal' : cue.title === 'climb' ? 'moto'
               : cue.title === 'sprint' ? 'moto' : cue.title === 'summit' ? 'drone-reveal'
               : cue.title === 'rider' || cue.title === 'attack' ? 'moto' : null
             const action = kind && raceCueAction(director.shot, kind, clock, cue.group !== autoGroup)
@@ -572,6 +582,20 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           const span = Math.min(34, sub.spread)
           framedSpread = framedSpread === undefined || f.still ? span
             : framedSpread + (span - framedSpread) * damp(1.6, f.dt)
+          const finish = f.racers[0]?.finishCameraM
+          if (moto && finish !== undefined && !f.still && finish - f.s <= f.v * 4 && !plan.finishAnchor) {
+            const point = trackAt(d.track, finish - 3)
+            const [dx, dz] = tangentAt(d.track, finish - 3, 8)
+            const x = point.x - dz * plan.side * 2.85
+            const z = point.z + dx * plan.side * 2.85
+            plan.finishAnchor = { x, y: Math.max(point.y, d.groundY(x, z)) + 1.5, z }
+          }
+          if (plan.motion && !f.still && !REVIEW) {
+            const [ax, az] = tangentAt(d.track, s - 4)
+            const [bx, bz] = tangentAt(d.track, s + 8)
+            const turn = Math.atan2(ax * bz - az * bx, ax * bx + az * bz) / 12
+            plan.motion.step(f.dt, f.s, f.v, turn, f.racers)
+          }
           const pose = raceTrackingPose(plan, {
             spreadM: framedSpread,
             k, tSec: clock - shot.t0, subject: at, dir: [Math.cos(yaw), Math.sin(yaw)],
