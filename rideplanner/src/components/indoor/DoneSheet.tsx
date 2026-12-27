@@ -13,6 +13,7 @@ import type { WorkoutResult } from './use-erg-workout'
 import type { RideRecord } from '../../lib/indoor/recorder'
 import type { SaveStatus, TokenGetter } from '../../lib/indoor/ride-sync'
 import { sensorRecording } from '../../lib/indoor/ride-sync'
+import { FtpPrompt } from './FtpPrompt'
 import { StravaButton } from './StravaButton'
 
 export interface DoneActions {
@@ -123,6 +124,7 @@ export function DoneSheet({ ride, points, ghosts, a, previousMode }: { ride: Rid
           </button>
         </header>
         <div className="flex-1 overflow-y-auto px-4 pb-4 flex flex-col gap-4">
+          {!a.workout && !ride.coach?.race && !ride.coach?.workout && <FtpPrompt key={ride.id} ride={ride} />}
           {highlight && <div className="flex items-center gap-3 rounded-xl bg-accent-soft p-3" data-testid="ride-highlight">
             <Trophy className="shrink-0 text-accent" size={24} aria-hidden="true" />
             <div>

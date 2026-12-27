@@ -5,7 +5,8 @@ import type { RaceDifficulty } from '../../lib/race/difficulty'
 import type { ResultLine } from '../../lib/race/race-view'
 import { localRaces } from '../../lib/race/race-local'
 import { buildRiderFiche, readUcrWindow, type RiderFiche } from '../../lib/race/ucr'
-import type { FtpOutcome } from './use-race'
+import type { RideRecord } from '../../lib/indoor/recorder'
+import { FtpPrompt } from '../indoor/FtpPrompt'
 import { BroadcastCard } from './RaceBroadcast'
 import { RaceGoals } from './RaceGoals'
 import { ResultsTable } from './ResultsTable'
@@ -18,18 +19,14 @@ export function RaceResults({
   onClose,
   closeLabel,
   difficulty,
-  ftpOutcome,
-  onKeepAutomatic,
-  onSaveFtp,
+  recording,
 }: {
   broadcast?: boolean
   lines: ResultLine[]
   onClose: () => void
   closeLabel?: string
   difficulty?: RaceDifficulty
-  ftpOutcome?: FtpOutcome | null
-  onKeepAutomatic?: () => void
-  onSaveFtp?: () => void
+  recording?: RideRecord
 }) {
   const { t } = useTranslation()
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -87,40 +84,7 @@ export function RaceResults({
         {me && me.finished && <p className="px-4 pb-1 text-[16px] font-semibold" data-testid="race-your-place">{t('raceMode.yourPlace', { position: me.position, field: lines.length })}</p>}
         <div className="px-4"><RaceGoals goals={me?.goals} /></div>
         {difficulty && <p className="px-4 pb-2 text-[14px] text-text-muted" data-testid="race-results-difficulty">{t('raceMode.difficultyIs', { name: t(`raceMode.${difficulty}`) })}</p>}
-        {ftpOutcome?.kind === 'tooShort' && (
-          <p className="mx-4 mb-2 rounded-xl border border-border bg-bg-card px-3 py-2 text-[14px] text-text-muted" data-testid="race-results-ftp-short">
-            {t('raceMode.ftpTooShort')}
-          </p>
-        )}
-        {ftpOutcome?.kind === 'calculated' && (
-          <div className="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-bg-card px-3 py-2" data-testid="race-results-ftp">
-            <p className="min-w-0 flex-1 text-[14px] font-medium text-text-main">
-              {ftpOutcome.saveState === 'suggested' && t('raceMode.estimated', { ftp: ftpOutcome.ftpW, races: ftpOutcome.count, confidence: t(`raceMode.confidence_${ftpOutcome.confidence}`) })}
-              {ftpOutcome.saveState === 'automatic' && t('raceMode.automatic')}
-              {ftpOutcome.saveState === 'saving' && t('raceMode.ftpCalculatedSaving', { ftp: ftpOutcome.ftpW, wkg: ftpOutcome.wkg.toFixed(1) })}
-              {ftpOutcome.saveState === 'saved' && t('raceMode.ftpCalculatedSaved', { ftp: ftpOutcome.ftpW, wkg: ftpOutcome.wkg.toFixed(1) })}
-              {ftpOutcome.saveState === 'local' && t('raceMode.ftpCalculatedLocal', { ftp: ftpOutcome.ftpW, wkg: ftpOutcome.wkg.toFixed(1) })}
-              {ftpOutcome.saveState === 'error' && t('raceMode.ftpCalculatedError', { ftp: ftpOutcome.ftpW })}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {ftpOutcome.saveState === 'error' && onSaveFtp && (
-                <button type="button" onClick={onSaveFtp} className="min-h-9 rounded-lg border border-border-strong px-2.5 text-[13px] font-semibold hover:bg-bg-sunken focus-visible:outline-2 focus-visible:outline-accent" data-testid="race-results-ftp-retry">
-                  {t('raceMode.ftpRetrySave')}
-                </button>
-              )}
-              {ftpOutcome.saveState === 'suggested' && (
-                <>
-                  <button type="button" onClick={onSaveFtp} className="min-h-11 rounded-lg bg-accent px-3 text-[13px] font-semibold text-accent-foreground" data-testid="race-results-ftp-save">
-                    {t('raceMode.useEstimate')}
-                  </button>
-                  <button type="button" onClick={onKeepAutomatic} className="min-h-11 rounded-lg border border-border-strong px-3 text-[13px] font-semibold" data-testid="race-results-ftp-keep-empty">
-                    {t('raceMode.keepAutomatic')}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
+        {me?.finished && recording && <div className="px-4 empty:hidden mb-2"><FtpPrompt key={recording.id} ride={recording} race /></div>}
         <div className="flex-1 min-h-32 overflow-y-auto px-2 pb-4">
           <ResultsTable lines={lines} onSelectRider={setSelectedRider} />
         </div>
