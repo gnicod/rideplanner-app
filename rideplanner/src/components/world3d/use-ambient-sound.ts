@@ -51,6 +51,7 @@ export interface AmbientSound {
   /** Layers making sound now, space separated (tests and review) */
   layers: string
   /** Play a Race Radio walkie-talkie cue (and optional spoken DS voice) */
+  playSignal(go: boolean): void
   playRadio(kind: RadioCueKind, text?: string): void
 }
 
@@ -145,5 +146,6 @@ export function useAmbientSound(i: AmbientSoundInput): AmbientSound {
     if (text) speakRaceRadio(text, langRef.current || 'en', kind !== 'info')
   }, [])
 
-  return { started, layers, playRadio }
+  const playSignal = useCallback((go: boolean) => engineRef.current?.playSignal(go), [])
+  return { started, layers, playRadio, playSignal }
 }

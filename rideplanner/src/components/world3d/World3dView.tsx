@@ -87,6 +87,7 @@ import { RaceHud } from '../race-mode/RaceHud'
 import { RaceErgBar } from '../race-mode/RaceErgBar'
 import { useRaceErg } from '../race-mode/use-race-erg'
 import { RaceBroadcastOverlay } from '../race-mode/RaceBroadcast'
+import { RaceSequence, useRaceSequence } from '../race-mode/RaceSequence'
 import { RaceResults } from '../race-mode/RaceResults'
 import { racePanelPlace, roomyView, useViewSize } from '../race-mode/panel-place'
 import { profileFromTrack } from '../../lib/race/race-view'
@@ -1155,13 +1156,14 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     tvRef.current = tvPick
     worldRef.current?.setTv(engineTvPick(tvPick))
   }, [tvPick, status.kind])
-  // A time trial's start ramp: the world holds still through the countdown, then goes
-  const counting = race.countdown !== null
+  const sequence = useRaceSequence(race, ride, paused, status.kind === 'ready' && !opening && !waitingGround, points)
+  const counting = sequence.holding
+  const onAir = (counting || !!race.results) && !ride.endAsk && !ride.setupOpen
   useEffect(() => { worldRef.current?.setPaused(paused || counting) }, [paused, counting, status.kind])
   // No TV shot while the race needs the rider: the ramp countdown, the last 5 km, a turn to pull,
   // an intermediate sprint or KOM line within 400 m (the scene adds the rider's own attacks)
   const rh = race.active ? race.hud : null
-  const tvBusy = counting || (!!rh && !rh.finished && (rh.kmToGo < 5 || rh.yourTurn || (!!rh.nextLine && rh.nextLine.km < 0.4)))
+  const tvBusy = counting || !!race.results || (!!rh && !rh.finished && (rh.kmToGo < 5 || rh.yourTurn || (!!rh.nextLine && rh.nextLine.km < 0.4)))
   useEffect(() => { worldRef.current?.setTvBusy(tvBusy) }, [tvBusy, status.kind])
   // Match the HUD's selected sensor. A real zero is different from a
   // missing cadence reading. Neither changes resistance or race physics.
@@ -1199,6 +1201,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     // A race replaces the ghosts: the field is the race (and the trainer HUD's chip row goes to the race panel)
     ride.session.setGhosts([])
   }, [riding, raceWanted, route, ride.session])
+  const showField = raceActive || (!!race.results && !sequence.podium)
   // Use the shared peloton provider in both renderers, including scenic
   // stages. Read the current track each frame so a turn keeps our pacer.
   const workout = ride.workout.active
@@ -1209,7 +1212,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     const world = worldRef.current
     if (!world) return
     if (!pacing || !route) {
-      world.setRacers(raceActive ? race.provider : null)
+      world.setRacers(showField ? race.provider : null)
       return
     }
     const pacer = new WorkoutPacer(pacing === 'group')
@@ -1234,17 +1237,26 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       world.setRacers(null)
       applyDraft(1)
     }
-  }, [raceActive, race.provider, status.kind, ride.session, pacing, route])
+  }, [showField, race.provider, status.kind, ride.session, pacing, route])
   // The race's props (moto and slate, finish, banners, podium): during the race and after it (the podium)
   const raceWords = useMemo(() => ({ break: t('raceMode.breakGroup'), chase: t('raceMode.chaseGroup'), peloton: t('raceMode.pelotonGroup'), gruppetto: t('raceMode.gruppettoGroup') }), [t])
-  const raceProps = race.props
+  const raceProps = () => {
+    const props = race.props()
+    if (!props) return null
+    if (counting) props.shot = 'grid'
+    if (race.results) {
+      props.shot = sequence.podium ? (sequence.phase === 'results' ? 'results' : 'podium') : 'coast'
+      if (!sequence.podium) props.podium = null
+    }
+    return props
+  }
   // The podium stays once the race is over, until the 3D view closes or a new race starts; the
   // camera goes round it until "Back to the ride" (and again on "View podium")
   const [podiumHold, setPodiumHold] = useState(false)
   const [podiumView, setPodiumView] = useState(true)
   const raceDone = !!race.results
   const raceErg = useRaceErg({
-    raceActive,
+    raceActive: raceActive && !counting,
     raceFinished: raceDone,
     baseFtpW: race.resolvedFtpW ?? race.user.ftpW,
     format: race.stage?.config.format ?? race.setup.format,
@@ -1302,6 +1314,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       motoM: rp.moto?.distanceM ?? null,
       carM,
       done: raceDone,
+      grid: counting,
       komM,
       peloton: pa?.density ?? 0,
       pelotonCoasting: pa?.coasting ?? 0,
@@ -1321,6 +1334,9 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     race: soundRace,
   })
   radioCueRef.current = sound.playRadio
+  useEffect(() => {
+    if (typeof race.countdown === 'number') sound.playSignal(race.countdown === 0)
+  }, [race.countdown, sound.playSignal])
   const soundSettings = useSoundSettings()
   useEffect(() => {
     worldRef.current?.setRaceProps(raceOn ? raceProps : null, raceWords)
@@ -1437,7 +1453,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       if (e.key === 'Escape' && sourcesOpenRef.current) { setSourcesOpen(false); focusSourcesLink() }
       else if (e.key === 'Escape' && lightOpenRef.current) setLightOpen(false)
       else if (e.key === 'Escape') onClose()
-      else if (e.key === ' ' && (e.target as HTMLElement | null)?.tagName !== 'INPUT') {
+      else if (e.key === ' ' && !raceRef.current.countdown && !raceRef.current.results && (e.target as HTMLElement | null)?.tagName !== 'INPUT') {
         e.preventDefault()
         setPaused((p) => !p)
       } else if ((freeRideRef.current || aroundTurn.current) && !e.altKey && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) {
@@ -1471,6 +1487,13 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   // Toasts sit above the bottom column (strip and tray), not over the numbers: the planner's
   // --map-bottom-inset on phones, --ride-bottom-inset on a laptop (Toast.tsx)
   const ready = status.kind === 'ready'
+  const continueRide = () => {
+    setPodiumView(false)
+    race.closeResults(true)
+    ride.session.setPaused(false)
+    if (hud?.finished) restart()
+    setPaused(false)
+  }
   const broadcastRoomy = roomyView(viewSize.width, viewSize.height)
   const broadcastShown = ready && !!race.hud?.broadcast && raceViewMode === 'tv' && !race.results && !hudHidden
   // Camera shots continue in TV mode; their transient captions yield to the broadcast stack.
@@ -1496,7 +1519,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   }, [ready, broadcastShown])
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('world3d.title')} data-testid="world3d-view" data-camera={hud?.looking ? 'look' : cam} data-hud={hudHidden ? 'hidden' : 'shown'} data-look-pitch={hud?.looking ? hud.lookPitch.toFixed(2) : undefined} data-tv={tvShot ? tvShot.kind : undefined} onPointerDownCapture={tvShot ? (event) => {
+    <div role="dialog" aria-modal="true" aria-label={t('world3d.title')} data-testid="world3d-view" data-race-air={onAir} data-camera={hud?.looking ? 'look' : cam} data-hud={hudHidden ? 'hidden' : 'shown'} data-look-pitch={hud?.looking ? hud.lookPitch.toFixed(2) : undefined} data-tv={tvShot ? tvShot.kind : undefined} onPointerDownCapture={tvShot ? (event) => {
       if (tvPick !== 'always' || stageRef.current?.contains(event.target as Node)) worldRef.current?.tvInterrupt()
     } : undefined} onClickCapture={hudHidden ? () => setHudHidden(false) : undefined} className={`fixed inset-0 z-[60] bg-scrim overflow-hidden select-none [&>*:not([data-keep])]:transition-opacity [&>*:not([data-keep])]:duration-700 ${opening ? '[&>*:not([data-keep])]:opacity-0 [&>*:not([data-keep])]:pointer-events-none' : ''}`} data-opening={opening ? 'true' : 'false'} data-sound={!sound.started ? 'off' : soundSettings.muted ? 'muted' : 'on'} data-sound-layers={sound.started ? sound.layers : undefined}>
       {riding && !ride.done && companion !== 'disabled' && ((ride.coachOwner && ride.coachOwner !== DEVICE) || companion !== 'off') && <Suspense fallback={null}>
@@ -1608,14 +1631,6 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         </div>
       )}
 
-      {status.kind === 'ready' && race.countdown !== null && (
-        <div className="absolute inset-x-0 top-[34%] flex justify-center pointer-events-none" role="status" aria-live="assertive">
-          <div className="rounded-2xl bg-[rgba(14,17,23,0.62)] px-8 py-4 text-center text-[#f6f7fa]" data-testid="tt-countdown">
-            <div className="text-[13px] uppercase tracking-[0.1em] text-white/70">{t('raceMode.ttOnRamp')}</div>
-            <div className="font-display text-[64px] font-bold leading-none tabular-nums">{race.countdown > 0 ? race.countdown : t('raceMode.ttGo')}</div>
-          </div>
-        </div>
-      )}
       {status.kind === 'ready' && race.hud && !race.results && !hudHidden && !broadcastShown && (
         <div className={`absolute ${racePanelPlace()} pointer-events-none`} data-testid="race-hud-place">
           <RaceHud hud={race.hud} onSkip={race.skipTurn} onHop={race.hopWheel} roomy={broadcastRoomy} />
@@ -1673,7 +1688,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         </div>
       )}
 
-      {!hudHidden && (
+      {!hudHidden && !race.results && (
         <>
           <button
             type="button"
@@ -1685,7 +1700,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           >
             <X size={20} aria-hidden="true" />
           </button>
-          {status.kind === 'ready' && !cleanMode && (
+          {status.kind === 'ready' && !cleanMode && !counting && (
             <button
               type="button"
               data-keep
@@ -1899,10 +1914,15 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       {status.kind === 'ready' && !cleanMode && (
         <IndoorOverlay announce={notices.announce} ride={ride} fig={hud} points={ridePoints} hudHidden={hudHidden} openEnded={openEnded} noGhosts={!!around || offPlan || !!workout} racing={raceWanted || raceActive} simulatedPower={power} setupExtra={race.enabled && !around ? <RaceSetup race={race} /> : undefined} />
       )}
-      {status.kind === 'ready' && race.results && <RaceResults broadcast={raceViewMode === 'tv' && !race.hud?.tt && !hudHidden} lines={race.results} difficulty={race.difficulty} recording={ride.session.recorder?.ride} onClose={() => {
-        if (raceStage && trainerRide) ride.finishStage()
+      {ready && !ride.endAsk && !ride.setupOpen && (race.countdown !== null || race.results) && (
+        <RaceSequence race={race} ride={ride} title={loaderFacts.title} stage={loaderFacts.eyebrow ?? null}
+          km={loaderFacts.km} gain={loaderGain} sequence={sequence} onContinue={continueRide} />
+      )}
+      {ready && race.results && sequence.phase === 'results' && <RaceResults lines={race.results} difficulty={race.difficulty} recording={ride.session.recorder?.ride} onClose={() => {
+        if (!raceStage) return continueRide()
+        if (trainerRide) ride.finishStage()
         race.closeResults()
-      }} closeLabel={raceStage ? t('raceMode.backToRace') : undefined} />}
+      }} closeLabel={raceStage ? t('raceMode.backToRace') : t('raceMode.continueRide')} />}
       {status.kind === 'ready' && podiumHold && !race.results && (
         <div className="absolute left-3 top-[4.5rem] pointer-events-none">
           <button type="button" onClick={() => setPodiumView((v) => !v)} className={`${PANEL} pointer-events-auto px-4 py-2 text-[15px] font-semibold`} data-testid="world3d-podium-toggle">

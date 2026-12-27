@@ -865,7 +865,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
   }
   /** The podium view: a slow turn around it (none under reduced motion), the free-look drag on top */
-  let podiumYaw = 0
   let lastSdt = 0
   // Cyclists on our road and cars on the live chunks' side roads
   const startS = Math.max(0, Math.min(track.total - 1, opts.startM ?? 0))
@@ -1275,7 +1274,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const riderY = tyres?.y ?? riderSurfaceY(track, state.s, pitch) + lift
     rider.group.position.set(x, riderY, z)
     rider.group.rotation.set(state.lean + sway, Math.atan2(-tz, tx), tyres?.pitch ?? pitch, 'YZX')
-    rider.pose(state.crank, state.wheel, state.standK, gestures, state.v, reducedMotion ? undefined : stroke)
+    const roll = reducedMotion ? 0 : raceProps.rollM
+    if (roll) rider.group.translateX(roll)
+    rider.pose(state.crank, state.wheel - roll / .335, roll ? 0 : state.standK, gestures, state.v, reducedMotion ? undefined : stroke)
     if (landscape && 'aimLamp' in landscape) landscape.aimLamp(aimLamp)
   }
 
@@ -1397,16 +1398,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const pf = raceProps.podiumFocus()
     const podiumTag = pf ? 'view' : raceProps.hasPodium() ? 'on' : ''
     if (canvas.dataset.podium !== podiumTag) canvas.dataset.podium = podiumTag
-    if (pf) {
-      if (!reducedMotion) podiumYaw += dt * 0.12
-      const az = Math.atan2(pf.fz, pf.fx) + Math.sin(podiumYaw) * 0.6
-      const base = { x: pf.x + Math.cos(az) * 9, y: pf.y + 1.6, z: pf.z + Math.sin(az) * 9 }
-      const o = orbit({ x: pf.x, y: pf.y, z: pf.z }, base, { x: pf.x, y: pf.y - 0.3, z: pf.z }, look)
-      lookPos.set(o.pos.x, Math.max(o.pos.y, groundY(o.pos.x, o.pos.z) + 1.2), o.pos.z)
-      lookTarget.set(o.look.x, o.look.y, o.look.z)
-      outPos = lookPos
-      outLook = lookTarget
-    }
     if (review.cam) {
       camPos.copy(review.cam.pos)
       camLook.copy(review.cam.look)
@@ -1445,11 +1436,16 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     if (rising.length) tickRise(performance.now())
     // A TV shot (tv-camera.ts) takes the camera: cut in, a short blend back, a tap cuts back at once
+    const shot = raceProps.camera(state.s, R, outPos, outLook, look, camera.aspect, reducedMotion)
+    if (shot) {
+      outPos = lookPos.set(shot.pos.x, shot.pos.y, shot.pos.z)
+      outLook = lookTarget.set(shot.look.x, shot.look.y, shot.look.z)
+    }
     const tvPose = tv.frame({
-      dt, s: state.s, v: state.v, rider: R, riding: !state.paused && !state.finished && !waiting, held: isLooking(look) || !!pf || !!review.cam || swoopT0 !== null,
+      dt, s: state.s, v: state.v, rider: R, riding: !state.paused && !state.finished && !waiting, held: isLooking(look) || !!shot || !!review.cam || swoopT0 !== null,
       low: det.tier === 'low', still: reducedMotion, aspect: camera.aspect, racers: tvRacers, powerW: state.power, riderPos: outPos, riderLook: outLook, riderFov: fov,
     })
-    if (tvPose) {
+    if (tvPose && !shot) {
       camera.position.set(tvPose.pos.x, tvPose.pos.y, tvPose.pos.z)
       camera.lookAt(tvPose.look.x, tvPose.look.y, tvPose.look.z)
       if (camera.fov !== tvPose.fov || camera.near !== tvPose.near) {

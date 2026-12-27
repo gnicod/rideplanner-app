@@ -37,6 +37,7 @@ export interface AmbientInputs {
     motoM: number | null
     carM: number | null
     done: boolean
+    grid?: boolean
     komM?: readonly number[]
     peloton?: number
     pelotonCoasting?: number
@@ -119,7 +120,7 @@ export function ambientStateFrom(i: AmbientInputs): AmbientState {
     tunnel: h?.tunnel ?? false,
     crowd: crowd.level,
     supporter: h?.finished ? undefined : h?.supporter,
-    roadsideCrowd: h?.finished ? 0 : h?.roadsideCrowd ?? 0,
+    roadsideCrowd: i.race?.done ? 1 : i.race?.grid ? .22 : h?.finished ? 0 : h?.roadsideCrowd ?? 0,
     crowdRace: crowd.race,
     motoGapM: i.race && i.race.motoM !== null ? i.race.motoM - s : null,
     carGapM: i.race && i.race.carM !== null ? i.race.carM - s : null,

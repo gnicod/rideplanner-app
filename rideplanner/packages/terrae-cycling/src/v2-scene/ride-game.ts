@@ -70,11 +70,16 @@ export function createRideGame(d: RideGameDeps): RideGame {
         dt, s: pose.s, v: pose.speed, track, riding: !state.paused && !hud.finished, held: rig.looking || view || saddle, paused: state.paused,
         finished: hud.finished, aspect: camera.aspect, powerW: input.power, riderPos: raceRider.set(hud.x, hud.altitudeM, hud.z), camPos: camera.position, camLook: raceLook.copy(camera.getWorldDirection(camFwd)).multiplyScalar(30).add(camera.position), fov: camera.fov,
       })
-      state.countdown = rp?.tt?.countdown != null
+      state.countdown = (rp?.tt?.countdown ?? 0) > 0
       rig.rider.setTT(!!rp?.tt)
       rig.rider.setJersey(rp?.userJersey ?? null, rp?.userKit)
       const ramp = race.rampAt(pose.s)
       if (ramp.lift > 0) rig.group.position.y += ramp.lift
+      if (rp?.shot === 'coast' && rp.rollM && !rig.reducedMotion) {
+        rig.group.translateX(rp.rollM)
+        rig.rider.pose(rig.crank, rig.wheel - rp.rollM / .335, 0)
+        raceRider.copy(rig.group.position)
+      }
       const take = view || saddle ? null : race.camera({
         dt, s: pose.s, v: pose.speed, track, riding: !state.paused && !hud.finished, held: rig.looking, paused: state.paused, finished: hud.finished, aspect: camera.aspect,
         powerW: input.power, riderPos: raceRider, camPos: camera.position, camLook: raceLook, fov: camera.fov,

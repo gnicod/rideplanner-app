@@ -1,6 +1,8 @@
 import type { RaceProps as EngineRaceProps } from '@terrae/engine/contracts'
 
 export interface RaceProps extends EngineRaceProps {
+  rollM?: number
+  shot?: 'grid' | 'coast' | 'podium' | 'results'
   userKit?: { primary: string; secondary: string }
 }
 export type RacePropsProvider = () => RaceProps | null

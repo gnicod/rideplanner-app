@@ -10,7 +10,7 @@ import { raceTraffic } from '../world3d/race-traffic'
 import * as THREE from 'three'
 import type { RoutePoint } from '@terrae/engine/core'
 import { type Track, gradeAt, trackAt } from '@terrae/engine/routes'
-import { RIDER_LANE_M, laneSide, setDrivingSide, biomeAt, idleLook, orbit } from '@terrae/engine/environment'
+import { RIDER_LANE_M, laneSide, setDrivingSide, biomeAt, idleLook } from '@terrae/engine/environment'
 import { applyDrivingSide, sideOverride, RouteSigns, TownChip, type CellSignData } from '@terrae/engine/network'
 import { climbCategory, signPoints, type ClimbMark } from '../../../packages/terrae-cycling/riding'
 import { findHairpins, fitCount } from '../../lib/world3d/hairpins'
@@ -77,7 +77,6 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
   let words: SlateWords | undefined
   let ttNow: TTProp | null = null
   let tvRacers: readonly RacerPosition[] | null = null
-  let podiumYaw = 0
   let signClearance = 0
   const ttRacers: RacerPosition[] = []
   const look0 = idleLook()
@@ -321,7 +320,7 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
       ghosts.update(ghostProvider ? ghostProvider(f.s) as readonly GhostPosition[] | null : null, f.s, f.dt, still)
       if (d.canvas.dataset.ghosts !== ghosts.kinds()) d.canvas.dataset.ghosts = ghosts.kinds()
       racers.setTT(!!ttNow)
-      let now = racerProvider ? racerProvider(f.s, f.dt * 1) : null
+      let now = racerProvider ? racerProvider(f.s, f.paused ? 0 : f.dt) : null
       if (ttNow && now !== undefined) {
         const tt = ttNow
         ttRacers.length = 0
@@ -358,23 +357,15 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
       return p
     },
     camera(f) {
-      // Race over: the camera goes round the podium
-      const pf = props?.podiumFocus()
-      if (pf) {
-        if (!d.reducedMotion) podiumYaw += f.dt * 0.12
-        const az = Math.atan2(pf.fz, pf.fx) + Math.sin(podiumYaw) * 0.6
-        const base = { x: pf.x + Math.cos(az) * 9, y: pf.y + 1.6, z: pf.z + Math.sin(az) * 9 }
-        const o = orbit({ x: pf.x, y: pf.y, z: pf.z }, base, { x: pf.x, y: pf.y - 0.3, z: pf.z }, look0)
-        const gy = d.groundY(o.pos.x, o.pos.z)
-        return { kind: 'podium', pose: { pos: { x: o.pos.x, y: Math.max(o.pos.y, gy + 1.2), z: o.pos.z }, look: o.look, fov: f.fov, near: 0.3 } }
-      }
+      const shot = props?.camera(f.s, f.riderPos, f.camPos, f.camLook, look0, f.aspect, d.reducedMotion)
+      if (shot) return { kind: 'podium', pose: { ...shot, fov: f.fov, near: .3 } }
       const pose = tv.frame({
         dt: f.dt,
         s: f.s,
         v: f.v,
         rider: f.riderPos,
         riding: f.riding,
-        held: f.held || !!pf,
+        held: f.held,
         low: d.low,
         still: d.reducedMotion,
         aspect: f.aspect,

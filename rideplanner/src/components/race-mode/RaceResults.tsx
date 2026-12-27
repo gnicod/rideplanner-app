@@ -7,21 +7,18 @@ import { localRaces } from '../../lib/race/race-local'
 import { buildRiderFiche, readUcrWindow, type RiderFiche } from '../../lib/race/ucr'
 import type { RideRecord } from '../../lib/indoor/recorder'
 import { FtpPrompt } from '../indoor/FtpPrompt'
-import { BroadcastCard } from './RaceBroadcast'
 import { RaceGoals } from './RaceGoals'
 import { ResultsTable } from './ResultsTable'
 import { RiderFicheView } from './RiderFicheView'
 
 /** The results sheet (race mode): finish order, gaps (same time for a group), points and KOM points */
 export function RaceResults({
-  broadcast = false,
   lines,
   onClose,
   closeLabel,
   difficulty,
   recording,
 }: {
-  broadcast?: boolean
   lines: ResultLine[]
   onClose: () => void
   closeLabel?: string
@@ -30,7 +27,6 @@ export function RaceResults({
 }) {
   const { t } = useTranslation()
   const titleRef = useRef<HTMLHeadingElement>(null)
-  const [recap, setRecap] = useState(broadcast && lines[0]?.finished ? 2 : 0)
   const [selectedRider, setSelectedRider] = useState<string | null>(null)
   const [fiche, setFiche] = useState<RiderFiche | null>(null)
   useEffect(() => {
@@ -48,33 +44,20 @@ export function RaceResults({
     return () => { live = false }
   }, [selectedRider, t])
   useEffect(() => {
-    if (!recap) { titleRef.current?.focus(); return }
-    const timer = window.setTimeout(() => setRecap(recap - 1), 4500)
-    return () => window.clearTimeout(timer)
-  }, [recap])
-  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
       if (selectedRider) setSelectedRider(null)
-      else if (recap) setRecap(0)
       else onClose()
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [onClose, recap, selectedRider])
-  if (recap) return (
-    <div className="tv-air z-20">
-      <BroadcastCard key={recap} card={recap === 2
-        ? { title: 'winner', headline: lines[0].name, detail: lines[0].time }
-        : { title: 'results', rows: lines.filter(l => l.finished).slice(0, 3).map(l => ({ name: l.name, value: l.gap || l.time })) }} />
-      <button type="button" className="pointer-events-auto bg-black/80 px-4 py-3" onClick={() => setRecap(0)}>{t('raceMode.tv.results')} →</button>
-    </div>
-  )
+  }, [onClose, selectedRider])
+  useEffect(() => { titleRef.current?.focus() }, [])
   const me = lines.find((l) => l.isUser)
   return (
-    <div className="absolute inset-0 z-20 sm:grid sm:place-items-center sm:bg-scrim/50 sm:p-6">
-      <section role="dialog" aria-modal="true" aria-labelledby="race-results-title" data-testid="race-results" className="relative flex flex-col overflow-y-auto h-full w-full bg-bg-main text-text-main sm:h-auto sm:max-h-[90vh] sm:w-[520px] sm:rounded-2xl sm:shadow-2xl">
+    <div className="race-results absolute inset-0 z-20 sm:grid sm:items-center sm:justify-items-end sm:p-5">
+      <section role="dialog" aria-modal="true" aria-labelledby="race-results-title" data-testid="race-results" className="relative flex flex-col overflow-y-auto h-full w-full bg-bg-main text-text-main sm:h-auto sm:max-h-[90vh] sm:w-[min(48vw,520px)] sm:rounded-2xl sm:shadow-2xl">
         <header className="flex items-center justify-between gap-2 px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-2">
           <h2 id="race-results-title" ref={titleRef} tabIndex={-1} className="font-display text-[22px] font-semibold outline-none">{t('raceMode.results')}</h2>
           <button type="button" onClick={onClose} aria-label={t('raceMode.close')} title={t('raceMode.close')} className="w-11 h-11 grid place-items-center rounded-lg hover:bg-bg-sunken focus-visible:outline-2 focus-visible:outline-accent">

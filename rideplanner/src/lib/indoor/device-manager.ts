@@ -25,6 +25,8 @@ export type ConnectTarget = DeviceKind | 'sensor'
 export type TrainerControl = 'pending' | 'ok' | 'refused'
 
 export interface DeviceView {
+  powerAt?: number
+  cadenceAt?: number
   kind: DeviceKind
   name: string | null
   link: LinkState
@@ -92,6 +94,8 @@ export const STALL_MS = 10_000
 const STREAMING: DeviceKind[] = ['trainer', 'hr']
 
 interface Slot {
+  powerAt?: number
+  cadenceAt?: number
   analytics: ConnectionAnalytics
   kind: DeviceKind
   device: BtDevice | null
@@ -600,6 +604,7 @@ export class DeviceManager {
   private clearData(slot: Slot): void {
     slot.bike = null
     slot.bpm = undefined
+    slot.powerAt = slot.cadenceAt = undefined
     slot.powerW = undefined
     slot.rpm = undefined
     slot.powerSeen = false
@@ -628,6 +633,8 @@ export class DeviceManager {
       const pkt = parseIndoorBikeData(view)
       slot.bike = mergeBikeData(slot.bike, pkt)
       const w = cleanPower(pkt.powerW)
+      if (pkt.cadenceRpm !== undefined) slot.cadenceAt = now
+      if (w !== undefined) slot.powerAt = now
       if (w !== undefined && w > 0) slot.powerSeen = true
       if (w !== undefined && !this.connected('power')) this.opts.onPower?.(w, now)
     } else if (slot.kind === 'hr') {
@@ -638,12 +645,15 @@ export class DeviceManager {
     } else if (slot.kind === 'power') {
       const p = parseCyclingPower(view)
       if (!p) return
+      slot.powerAt = now
+      if (p.crank) slot.cadenceAt = now
       slot.powerW = p.powerW
       if (p.powerW > 0) slot.powerSeen = true
       if (p.crank) slot.rpm = slot.meter.push(p.crank, now)
       this.opts.onPower?.(p.powerW, now)
     } else {
       const c = parseCsc(view)
+      if (c?.crank) slot.cadenceAt = now
       if (c?.crank) slot.rpm = slot.meter.push(c.crank, now)
     }
     this.changed()
@@ -687,6 +697,8 @@ export class DeviceManager {
     if (slot.kind === 'trainer' && slot.control) v.control = slot.control
     if (slot.kind === 'trainer' && slot.range) v.range = slot.range
     if (slot.link.status !== 'connected') return v
+    if (slot.powerAt !== undefined) v.powerAt = slot.powerAt
+    if (slot.cadenceAt !== undefined) v.cadenceAt = slot.cadenceAt
     if (slot.powerSeen) v.powerSeen = true
     if (slot.kind === 'trainer') {
       const w = cleanPower(slot.bike?.powerW)
