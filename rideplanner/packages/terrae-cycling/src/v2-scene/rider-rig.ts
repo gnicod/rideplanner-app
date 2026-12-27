@@ -1,4 +1,4 @@
-import { PedalStroke, previewDistance, surfaceMotion } from '../shared/rider-motion'
+import { PedalStroke, descentFov, previewDistance, surfaceMotion } from '../shared/rider-motion'
 import { aimChase, CHASE_BACK_M, CHASE_UP_M, chaseFov } from '@terrae/engine/scene-kit'
 // World v2 rider rig (job J7): the rider figure, the cameras and the look-around, copied from the v1 world
 // (world-scene.ts placeRider / updateCamera) so the two worlds ride the same. It reads the OVERLAY track
@@ -242,7 +242,8 @@ export class RiderRig {
     this.camInit = true
     this.camPos.lerp(this.want, k)
     if (!inTube) this.clearBank(R)
-    const fov = this.cam === 'chase' ? chaseFov(pose.speed) : 58 + Math.max(0, Math.min(1, (pose.speed * 3.6 - 20) / 25)) * 8
+    const extra = this.reducedMotion || inTube ? 0 : descentFov(pose.speed, pose.grade)
+    const fov = this.cam === 'chase' ? chaseFov(pose.speed) + extra : 58 + Math.max(0, Math.min(1, (pose.speed * 3.6 - 20) / 25)) * 8
     if (this.cam === 'chase') aimChase(this.camPos, R, fov, this.camLook)
     else this.camLook.lerp(this.wantLook, k)
     // Free look: orbit the normal view around the rider, kept apart from camPos so the normal view's smoothing

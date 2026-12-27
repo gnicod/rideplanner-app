@@ -33,5 +33,5 @@ export {
   stepSpeed,
 } from './src/shared/ride-speed'
 export { RIDER_PAINT, RIM_DEPTH_MM, ROAD_FRAMES, TT_SLOTS, RIDER_SLOTS, type RiderEquipment, type RiderPiece, type RiderSlot, type RiderTone } from './src/shared/rider-equipment'
-export { PedalStroke, previewDistance, surfaceMotion } from './src/shared/rider-motion'
+export { PedalStroke, descentFov, previewDistance, surfaceMotion } from './src/shared/rider-motion'
 export { ONCOMING_LANE_M, SAME_LANE_M } from './src/shared/ambient-riders'

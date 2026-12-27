@@ -14,6 +14,8 @@ export type { GhostKind, GhostPosition, GhostMarker } from '../../../packages/te
 export interface RacerAppearance {
   glance?: number
   cadence?: number
+  strain?: number
+  jumping?: boolean
   teammate?: boolean
   teamJersey?: { primary: string; secondary: string }
   jersey?: Jersey

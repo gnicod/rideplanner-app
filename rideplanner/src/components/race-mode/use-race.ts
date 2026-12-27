@@ -7,7 +7,7 @@ import type { StageRaceState } from '../../lib/race/stage'
 import { flagOn } from '../../config/flags'
 import type { ElevationSample } from '../../lib/climbs'
 import type { RacerPosition, RaceRacerPosition } from '../../lib/world3d/ghost-riders'
-import { createRace, estimatedRaceFtp, fastForwardToUserStart, hopWheel, runToEnd, setRaceSurface, setRaceWeather, skipTurn, step, userPhysics, type Race, type RaceConfig } from '../../lib/race/race'
+import { createRace, estimatedRaceFtp, fastForwardToUserStart, hopWheel, runToEnd, setRaceSurface, setRaceWeather, step, userPhysics, type Race, type RaceConfig } from '../../lib/race/race'
 import type { RaceWeather } from '../../lib/race/wind'
 import type { RaceFormat } from '../../lib/race/itt'
 import { raceProps, ttProp, type RaceProps } from '../../lib/race/props'
@@ -124,8 +124,6 @@ export interface RaceMode {
   provider: ((usS: number, simDt: number) => readonly RacerPosition[] | null) | null
   /** The user's watts now (the power the world rides on) */
   setPower(w: number): void
-  /** "Skip turn": the rotation asked the user to pull */
-  skipTurn(): void
   /** Hop onto the wheel on the left (-1) or right (1) */
   hopWheel(dir: -1 | 1): void
   /** The world's weather changed (live update or a new pick): the running race eases into it */
@@ -209,7 +207,6 @@ export function useRace(
   useEffect(() => { onDraftRef.current = onDraft })
   const onRadioRef = useRef(onRadio)
   useEffect(() => { onRadioRef.current = onRadio })
-  const prevYourTurnRef = useRef(false)
   const userRef = useRef(user)
   useEffect(() => { userRef.current = user })
   const setupRef = useRef(setup)
@@ -244,7 +241,6 @@ export function useRace(
     if (stageRef.current) stageRef.current.onFinish(r)
     else if (builtRef.current) oneDayRef.current?.(r, builtRef.current.config, builtRef.current.seed)
     setResults(lines)
-    prevYourTurnRef.current = false
     setHud(raceHud(r))
     director.current = null
     raceRef.current = null
@@ -291,8 +287,6 @@ export function useRace(
       if (now - hudAt.current >= HUD_EVERY_MS) {
         hudAt.current = now
         const nextHud = raceHud(r)
-        if (nextHud?.yourTurn && !prevYourTurnRef.current) onRadioRef.current?.('urgent', t('raceMode.yourTurn'))
-        prevYourTurnRef.current = !!nextHud?.yourTurn
         cameraCue.current = undefined
         if (!tv.current) director.current = null
         if (tv.current && nextHud?.broadcast) {
@@ -395,7 +389,6 @@ export function useRace(
     setFocusedGroup(null)
     draftRef.current = 1
     setResults(null)
-    prevYourTurnRef.current = false
     const initial = raceHud(r)
     if (tv.current && initial?.broadcast) {
       director.current = createTvDirector(r, st?.standingsState)
@@ -419,7 +412,6 @@ export function useRace(
     setRace(null)
     focusGroupRef.current = null
     setFocusedGroup(null)
-    prevYourTurnRef.current = false
     setHud(null)
     if (draftRef.current !== 1 || racingSentRef.current) {
       draftRef.current = 1
@@ -473,12 +465,6 @@ export function useRace(
     hopWheel: (dir) => {
       const r = raceRef.current
       if (r && hopWheel(r, dir)) setHud(raceHud(r))
-    },
-    skipTurn: () => {
-      const r = raceRef.current
-      if (!r || !skipTurn(r)) return
-      setHud(raceHud(r))
-      useRouteStore.getState().addToast(t('raceMode.skipped'), 'info')
     },
     props: () => {
       const r = raceRef.current ?? doneRef.current

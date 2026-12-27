@@ -81,7 +81,7 @@ function Distances({ d }: { d: HudData }) {
  * the ROAD grade, with an amber bar on the grade when the trainer is capped. `size` is the
  * layout's figure size
  */
-export function TrainerKeys({ d, size }: { d: HudData; size: string }) {
+export function TrainerKeys({ d, size, draftCue }: { d: HudData; size: string; draftCue?: React.ReactNode }) {
   const { t } = useTranslation()
   const note = gradeNote(d, t)
   return (
@@ -89,7 +89,7 @@ export function TrainerKeys({ d, size }: { d: HudData; size: string }) {
       <KeyFig label={t('indoor.power')} extra={d.erg !== null ? <span data-testid="indoor-erg-target">→ {d.erg} W</span> : <span>3 s</span>}>
         <div className={`${size} font-bold leading-none`} data-testid="indoor-power">{d.power3s === null ? '–' : Math.round(d.power3s)}<small className={UNIT}>W</small></div>
       </KeyFig>
-      <KeyFig label={t('world3d.speedFig')}>
+      <KeyFig label={t('world3d.speedFig')} extra={draftCue}>
         <div className={`${size} font-bold leading-none`} data-testid="indoor-speed">{d.fig.speedKmh.toFixed(1)}<small className={UNIT}>km/h</small></div>
       </KeyFig>
       <KeyFig label={t('indoor.grade')} capped={!!note?.capped}>

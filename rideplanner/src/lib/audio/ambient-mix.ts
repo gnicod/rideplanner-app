@@ -12,6 +12,7 @@ import { LAYERS, type LayerId, type SoundSettings } from './sound-settings'
 export interface AmbientState {
   /** The ride is on (a trainer or the slider is moving the rider); false in the get-ready preview */
   riding: boolean
+  draft?: number
   speedKmh: number
   powerW: number
   surface: Surface
@@ -130,13 +131,13 @@ export function mixFor(s: AmbientState, set: SoundSettings): Mix {
   const night = clamp(s.night, 0, 1)
 
   // Wind: the air over the rider (speed plus the headwind) plus a little of the weather's own gusts
-  const air = Math.max(0, v + s.headwindKmh) + 0.3 * s.windKmh * (s.wood ? 0.7 : 1)
+  const air = Math.max(0, v + s.headwindKmh) * (1 - .25 * (1 - (s.draft ?? 1))) + 0.3 * s.windKmh * (s.wood ? 0.7 : 1)
   // Trees and façades cut the high-frequency rush. Retain the tyre
   // layer when sheltered so the change of road still reads clearly.
   const shelter = s.wood ? .72 : s.built ? .84 : 1
   const wind = {
     gain: clamp(0.5 * Math.pow(air / 55, 1.15), 0, 0.7) * (snowing ? 0.75 : 1) * open * shelter * vol('wind'),
-    cutoff: clamp(250 + 55 * air * shelter, 250, 3400),
+    cutoff: clamp(250 + 55 * air * shelter, 250, 3400) + 450 * smooth(55, 75, air * shelter),
   }
 
   // Tyres: the road surface, louder with speed; cobbles rumble with the stones, wet asphalt hisses

@@ -74,8 +74,6 @@ export interface RaceHud {
   draft: number
   near: NearRider[]
   finished: boolean
-  /** The rotation asks the user to pull */
-  yourTurn: boolean
   /** The next intermediate sprint or KOM summit ahead of the user */
   nextLine: { kind: 'sprint' | 'kom'; category?: string; km: number } | null
   /** The moto's slate while it is up */
@@ -182,7 +180,6 @@ export function raceHud(race: Race): RaceHud | null {
     draft: u.draft,
     near: near.slice(0, NEAR_MAX),
     finished: u.finished,
-    yourTurn: data.userTurn >= 0,
     nextLine: nextLineFor(race),
     slate: slateNow(race),
     broadcast: raceBroadcast(race),
@@ -259,13 +256,15 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
     const check = r.intent === 'swing' ? elapsed : r.intent === 'follow' ? elapsed - 0.25 : -1
     const glance = check > 0 && check < 1.6 && !standing
       ? Math.sign(r.lat || 1) * 1.32 * Math.sin(Math.PI * check / 1.6) ** 2 : 0
-    const cadence = tt || r.finished ? undefined : sprinting ? 113 : r.bat.blown ? 68 : standing ? 96 : 82 + r.id % 11
+    const strain = tt || r.finished || r.power < .8 * r.bat.cp ? 0 : Math.max(0, 1 - batteryShare(r.bat) / .3)
+    const jumping = standing && r.intent === 'attack' && elapsed < 4
+    const cadence = tt || r.finished ? undefined : sprinting ? 113 : r.bat.blown ? 68 : jumping ? 102 : standing ? 96 : 82 + r.id % 11 - 14 * strain
     const group = groups.get(r.group)
     out.push({
       id: r.id,
       distanceM: r.d + offsetM,
       lane,
-      ...(!tt && !r.finished ? { glance, cadence } : {}),
+      ...(!tt && !r.finished ? { glance, cadence, strain, jumping } : {}),
       ...racerAppearance(race, r.id),
       speedMs: r.v,
       ...(standing ? { standing: true } : {}),

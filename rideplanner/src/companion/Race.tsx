@@ -48,7 +48,7 @@ export function Race({ race }: { race: RaceHud }) {
         </div>)}
       </div>}
       <div className="flex items-center gap-2 font-semibold text-accent"><Icon size={20} />
-        {race.finished ? 'Finished' : race.yourTurn ? 'Your turn to pull' : nextLine ?
+        {race.finished ? 'Finished' : nextLine ?
           (nextLine.kind === 'kom' ? 'KOM' : 'Sprint') + ' in ' + nextLine.km.toFixed(1) + ' km' : 'Next up · Finish'}
       </div>
     </>}

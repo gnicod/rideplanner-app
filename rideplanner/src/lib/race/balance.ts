@@ -147,7 +147,7 @@ export function smartUserPower(race: Race): number {
   const g = gi >= 0 ? data.groups[gi] : null
   const k = g ? g.members.indexOf(u.id) : -1
   if (g && k === 0 && g.members.length > 1) {
-    if (data.userTurn === g.id) return Math.min(cap, u.bat.cp * g.pace)
+    if (g.pullerId === u.id) return Math.min(cap, u.bat.cp * g.pace)
     // Not my turn: ease and let the bunch come by, back into the shelter
     return Math.min(cap, steadyPower(Math.max(1, g.paceV - 1.2), grade, me))
   }
@@ -173,7 +173,7 @@ export function smartUserPower(race: Race): number {
   const s = Math.max(1, Math.min(15, ahead.v + moveUp + Math.min(2.5, 0.2 * (ahead.d - 2.2 - u.d))))
   let need = steadyPower(s, grade, me)
   // Near the front of a big group without a turn to take: drift back into the shelter
-  if (g && k > 0 && k < 3 && g.members.length > 6 && data.userTurn !== g.id && toGo > 2000) need = steadyPower(Math.max(1, s - 0.5), grade, me)
+  if (g && k > 0 && k < 3 && g.members.length > 6 && g.pullerId !== u.id && toGo > 2000) need = steadyPower(Math.max(1, s - 0.5), grade, me)
   // In a gruppetto, never dawdle: ride at least close to threshold
   if (g && g.mode === 'gruppetto' && toGo > 1000) need = Math.max(need, u.bat.cp * 0.92)
   if (climbing) {

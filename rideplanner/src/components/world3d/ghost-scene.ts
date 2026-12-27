@@ -380,7 +380,8 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           }
           leanMap.set(r.id, lean)
           const stand = !tt && !!r.standing && !r.still
-          const sway = stand && !still ? Math.sin(a) * (r.sprinting ? 0.13 : 0.085) : 0
+          const fatigueRock = stand ? 0 : .022 * (r.strain ?? 0) * Math.sin(a)
+          const sway = still ? 0 : stand ? Math.sin(a) * (r.sprinting ? .13 : r.jumping ? .105 : .085) : fatigueRock
           // On the start ramp (a time trial): up on the deck, down the slope
           E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
           M.compose(V.set(at.x, at.y + (r.lift ?? 0), at.z), Qt.setFromEuler(E), S.set(1, 1, 1))
@@ -407,7 +408,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             motion.step(elapsed, false, still ? 0 : r.glance)
             stroke.cadence = rate
             stroke.advance(elapsed, v, Math.tan(at.pitch), r.sprinting ? 500 : stand ? 370 : 185, !stand)
-            E.set(lean + (still || tt ? 0 : stroke.rock(a)), at.yaw, r.pitch ?? at.pitch, 'YZX')
+            E.set(lean + (still || tt ? 0 : stroke.rock(a) + fatigueRock), at.yaw, r.pitch ?? at.pitch, 'YZX')
             M.makeRotationFromEuler(E).setPosition(at.x, at.y + (r.lift ?? 0), at.z)
             batch.draw(M, col, colourOf(r.secondary ?? r.colour), a, -r.distanceM / .34,
               still ? Number(stand) : stroke.standing, v, tt, motion, stroke)
