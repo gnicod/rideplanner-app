@@ -23,6 +23,9 @@ async function bootstrap() {
   // Gzip JSON and binary answers over 1 KB (level 4), not the PNG terrain tiles: compression.config.ts
   app.use(responseCompression())
 
+  // The anonymous OAuth and MCP endpoints never need a ride track upload.
+  app.use('/v1/mcp', require('express').json({ limit: '32kb' }),
+    require('express').urlencoded({ limit: '16kb', extended: false }))
   // Increase JSON body size limit
   app.use(require('express').json({ limit: '50mb' }))
   app.use(require('express').urlencoded({ limit: '50mb', extended: true }))
@@ -31,6 +34,10 @@ async function bootstrap() {
   const allowedOrigins = (
     process.env.CORS_ORIGIN || 'http://localhost:5173'
   ).split(',')
+  app.use('/v1/mcp', (req, res, next) => {
+    if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) return res.sendStatus(403)
+    next()
+  })
   app.enableCors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin)) {

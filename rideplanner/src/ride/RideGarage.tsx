@@ -1,3 +1,4 @@
+import RemoteMcp from './RemoteMcp'
 import { mcpCopy, mcpGuide } from './mcp-copy'
 import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
 import { FIELD } from '../components/ui/styles'
@@ -97,6 +98,7 @@ export default function RideGarage({ page }: { page: Section }) {
       {legacy && <DeviceHistory guest={!isAuthenticated} />}
       {page === 'connections' && <section className={CARD + ' space-y-3 p-4'} data-testid="mcp-settings">
         <h2 className={H2}>Ride MCP</h2>
+        {accountsEnabled && <RemoteMcp key={user?.sub} />}
         <p className={HINT}>{mcp.hint}</p>
         <div className="flex flex-wrap items-center gap-4">
           <a className={BUTTON_SECONDARY} href="./?mcp=1" target="_blank" rel="noopener noreferrer">{mcp.open}</a>

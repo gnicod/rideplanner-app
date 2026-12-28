@@ -1,3 +1,5 @@
+import { OAuthController } from './mcp/oauth.controller'
+import { McpController } from './mcp/mcp.controller'
 import { CompanionTickets } from './companion-account'
 import { Module } from '@nestjs/common'
 import { HostedGuard } from './auth/guards/hosted.guard'
@@ -74,7 +76,7 @@ import { RideTelemetryModule } from './ride-telemetry/ride-telemetry.module'
     // After ConfigModule: reads SAY_THE_RIDE_ENABLED once .env is loaded. Off by default
     SayTheRideModule.register(),
   ],
-  controllers: [CompanionTickets],
+  controllers: [CompanionTickets, OAuthController, McpController],
   providers: [{ provide: APP_GUARD, useClass: HostedGuard }, { provide: APP_FILTER, useClass: SentryGlobalFilter }],
 })
 export class AppModule {}

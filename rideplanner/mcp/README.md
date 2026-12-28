@@ -1,5 +1,15 @@
 # Ride MCP
 
+## Remote access
+
+In a Streamable HTTP client supporting OAuth with dynamic registration and PKCE, add `https://rideplanner.app/mcp`. Start the connection in the client. Sign in to Ride, check the return domain and approve read access. Enable plan edits only for a trusted assistant. If the client requests explicit scopes, include both `ride:read` and `ride:write` for editing. A read-only grant cannot be upgraded by refreshing it.
+
+You can close Ride. Go to [Rider → Connected apps](https://rideplanner.app/ride/#/connections) to copy the address or revoke a grant. Grants last up to 90 days. Access tokens last one hour and refresh tokens rotate.
+
+The remote tools use synced activities, power, account race standings and training plans. Try “Compare my last two weeks, then preview a plan for Monday, Wednesday and Friday with 20, 30 and 45 minutes.” Check the preview before saving. Ride still adapts automatic workouts on the device. Local-only UCR, unsynced rides and third-party integrations require the local connection.
+
+## Local access
+
 Install Node 20 or newer, Git and a local MCP client. The following commands install just the server for Codex on macOS or Linux. Other stdio clients can launch `node` with the absolute path to `mcp/server.mjs` as the argument.
 
 ```sh
@@ -11,7 +21,7 @@ npm ci --prefix mcp --omit=dev
 codex mcp add ride -- node "$PWD/mcp/server.mjs"
 ```
 
-Open a new Codex session and ask “What’s my form and where am I in UCR?” The first tool call provides a URL and a single-use code valid for five minutes. Open the link or choose **Rider → Connected apps → Connect Ride MCP** in your Ride browser profile, paste the code, then click Connect. Keep the tab open and retry the request. Disconnect or close the tab to end access.
+Open a new Codex session and ask “What’s my form and where am I in UCR?” The first tool call provides a URL and a single-use code valid for five minutes. Open the link or choose **Rider → Connected apps → Connect locally** in your Ride browser profile, paste the code, then click Connect. Keep the tab open and retry the request. Disconnect or close the tab to end access.
 
 The default URL is https://rideplanner.app/ride/?mcp=1. The hosted frontend must include Ride MCP, and the backend must accept weekday durations before saving them. If you see the ordinary home screen, check the deployed frontend version. Sign in before pairing to use your account. Run `ride_connection` to verify the profile and permissions. For a different installation running this version of Ride, set the server’s `RIDE_URL` to that installation’s Ride URL. The browser must run on the same machine as the server and allow a loopback WebSocket. The server checks the browser origin. Device data belongs to that browser profile and origin. A local development site cannot see races on the hosted site. Account requests use Ride’s existing browser session.
 
