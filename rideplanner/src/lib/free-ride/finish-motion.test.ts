@@ -26,3 +26,13 @@ it('lifts both hands above the head only for the winner', () => {
     }
   }
 })
+
+it('stages the winner, teammate and spent rider independently', () => {
+  expect(finishMotion(0, true, 12).salute).toBe(0)
+  expect(finishMotion(1.4, true, 12).salute).toBe(1)
+  expect(finishMotion(1.4, false, 12, true).salute).toBeLessThan(.5)
+  expect(finishMotion(2, false, 12, true)).toMatchObject({ victory: 0, salute: 1, spent: 0 })
+  expect(finishMotion(5, false, 12, true).salute).toBe(0)
+  expect(finishMotion(3, false, 12)).toMatchObject({ victory: 0, salute: 0, spent: 1 })
+  expect(finishMotion(7, false, 12).spent).toBeLessThan(.5)
+})

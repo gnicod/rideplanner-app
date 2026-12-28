@@ -19,12 +19,12 @@ it('has a recording for every race event and language', () => {
         urls.add(url)
       }
     }
-    for (const key of ['fight', 'launch', 'victory'] as const) {
+    for (const key of ['fight', 'launch', 'victory', 'clear', 'split', 'cover', 'shelter', 'helper', 'teamWin'] as const) {
       const url = transmission({ language, key, variant: 0 })
       expect(url).toContain(`/${language.slice(0, 2)}-${key}`)
       urls.add(url)
     }
-    expect(urls.size).toBe(24)
+    expect(urls.size).toBe(30)
   }
 })
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
+import type { RacerAppearance } from '../../lib/world3d/ghost-riders'
 import type { PedalStroke } from '../../../packages/terrae-cycling/riding'
 import { makeRider, type RiderKit, type RiderMotion } from '../../../packages/terrae-cycling/riders'
 
@@ -33,9 +34,9 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
         mesh.visible = false
       }
     },
-    draw(matrix: THREE.Matrix4, colour: THREE.Color, equipment: THREE.Color, crank: number, wheel: number, standing: number, speed: number, tt: boolean, motion: RiderMotion, stroke: PedalStroke) {
+    draw(matrix: THREE.Matrix4, colour: THREE.Color, equipment: THREE.Color, crank: number, wheel: number, standing: number, speed: number, tt: boolean, motion: RiderMotion, stroke: PedalStroke, reaction?: RacerAppearance['reaction']) {
       rider.setTT(tt)
-      rider.pose(crank, wheel, standing, motion, speed, stroke)
+      rider.pose(crank, wheel, standing, motion, speed, stroke, reaction && { ...reaction, poseOnly: true })
       rider.group.updateMatrixWorld(true)
       rider.group.traverseVisible(source => {
         if (!(source instanceof THREE.Mesh)) return

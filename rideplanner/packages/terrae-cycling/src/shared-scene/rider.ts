@@ -467,11 +467,14 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     mesh.scale.set(1, len, 1)
   }
   const pose = (crank: number, wheelA: number, standK = 0, motion = idle, speed = 0, stroke?: PedalStroke, coast?: RaceProps['coast']) => {
-    const finish = coast && finishMotion(coast.seconds, coast.won && !ttOn, stroke?.rate ?? 0)
+    const finish = coast && finishMotion(coast.seconds, coast.won && !ttOn, stroke?.rate ?? 0, coast.teamWin && !ttOn)
     if (finish) {
-      g.translateX(finish.distance)
-      wheelA -= finish.distance / .335
-      crank -= finish.crank
+      // Near racers share one instanced rig and already have world-space runout.
+      if (!coast?.poseOnly) {
+        g.translateX(finish.distance)
+        wheelA -= finish.distance / .335
+        crank -= finish.crank
+      }
       standK *= 1 - finish.release
     }
     cr.rotation.z = crank

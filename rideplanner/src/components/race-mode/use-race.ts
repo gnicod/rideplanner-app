@@ -1,3 +1,4 @@
+import { Director, readMove } from '../../lib/race/director'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { finaleCall } from '../../lib/race/finale-call'
 import { readPlayerTeam } from '../../lib/race/player-team'
@@ -205,10 +206,11 @@ export function useRace(
   const vmaxRef = useRef(0)
   const hudAt = useRef(0)
   const launchUntil = useRef(0)
+  const tactics = useRef(new Director())
   const radioAt = useRef(0)
   // The headless finish changes every rider's distance. Keep the last visible
   // bunch for the roll through the arch, independent of the final standings.
-  const roll = useRef<{ at: number; field: RacerPosition[] } | null>(null)
+  const roll = useRef<{ at: number; field: RacerPosition[]; winner: number; team: number; line: number } | null>(null)
   const positions = useRef<RaceRacerPosition[]>([])
   const [countdown, setCountdown] = useState<StartSignal>(null)
   const countdownRef = useRef<StartSignal>(null)
@@ -228,7 +230,12 @@ export function useRace(
     for (const event of events) {
       // The race event is for the leader. Our director follows the player's wheel.
       if (event.type === 'flammeRouge' || event.type === 'finish') continue
-      if (event.type === 'attack' && event.group !== r.data.riders[r.data.userId].group) continue
+      if (event.type === 'attack') {
+        const { field, userId, riders } = r.data
+        if (event.group !== riders[userId].group || field.riders[event.rider].team === field.riders[userId].team) continue
+        const plan = readMove(r)
+        if (plan === 'cover' || plan === 'shelter' || plan === 'helper') continue
+      }
       const line = radioFor(r, event)
       if (!line || (!line.you && now - radioAt.current < RADIO_EVERY_MS)) continue
       if (!selected || line.you) selected = line
@@ -247,13 +254,16 @@ export function useRace(
     // The user is over the line: the rest of the field rides in at once (headless, 1 s steps)
     const field = positions.current.slice()
     runToEnd(r, 0)
-    roll.current = { at: performance.now(), field }
     doneRef.current = r
     const lines = resultLines(r)
     const me = lines.find(line => line.isUser)
+    const winner = lines.find(line => line.finished && line.position === 1)?.id ?? -1
+    const team = r.data.tt || winner < 0 ? -1 : r.data.field.riders[winner].team
+    roll.current = { at: performance.now(), field, winner, team, line: offsetRef.current + r.course.length }
+    const teamWin = team >= 0 && team === r.data.field.riders[r.data.userId].team
     // A provisional first across the line can change in a time trial or photo finish.
     if (me?.finished) onRadioRef.current?.('urgent', {
-      key: me.position === 1 ? 'victory' : 'finish', variant: 0, language: i18n.language,
+      key: me.position === 1 ? 'victory' : teamWin ? 'teamWin' : 'finish', variant: 0, language: i18n.language,
     })
     const calc = r.data.adaptive ? estimatedRaceFtp(r) : null
     if (me?.finished && raceOwner.current === currentOwner()) rememberRace(r, me.position, calc ?? 0)
@@ -279,7 +289,14 @@ export function useRace(
         const finish = roll.current
         if (!finish) return null
         const elapsed = (performance.now() - finish.at) / 1000
-        return finish.field.map(p => ({ ...p, distanceM: p.distanceM + (p.speedMs ?? 0) * (1 - Math.exp(-elapsed)) }))
+        return finish.field.map(p => {
+          const speed = p.speedMs ?? 0
+          const distanceM = p.distanceM + speed * (1 - Math.exp(-elapsed))
+          if (finish.team < 0 || distanceM < finish.line) return { ...p, distanceM }
+          const crossed = p.distanceM >= finish.line ? 0 : -Math.log1p(-(finish.line - p.distanceM) / speed)
+          const team = doneRef.current?.data.field.riders[p.id]?.team
+          return { ...p, distanceM, reaction: { seconds: elapsed - crossed, won: p.id === finish.winner, teamWin: team === finish.team } }
+        })
       }
       // On the start ramp: nobody moves until the go
       if (simDt > 0 && !countdownRef.current) {
@@ -293,7 +310,15 @@ export function useRace(
           radioAt.current = Date.now()
           if (cue === 'launch') launchUntil.current = radioAt.current + 2800
           onRadioRef.current?.('urgent', { key: cue, variant: 0, language: i18n.language })
-        } else if (!rider.finished && f.events.length && Date.now() >= launchUntil.current) say(r, f.events)
+        } else if (!rider.finished && Date.now() >= launchUntil.current) {
+          if (f.events.length) say(r, f.events)
+          const now = Date.now()
+          const advice = remaining > 250 && tactics.current.update(r, now - radioAt.current >= 6000)
+          if (advice) {
+            radioAt.current = now
+            onRadioRef.current?.('info', { key: advice, variant: 0, language: i18n.language })
+          }
+        }
         // The user's air (draft × wind) and speed cap (a wet descent), for the world's physics
         const phys = userPhysics(r)
         const draft = phys.cdaK
@@ -413,6 +438,7 @@ export function useRace(
     countdownRef.current = 'grid'
     setCountdown('grid')
     offsetRef.current = offsetM
+    tactics.current = new Director()
     radioAt.current = launchUntil.current = 0
     raceRef.current = r
     doneRef.current = null
@@ -508,7 +534,8 @@ export function useRace(
       if (roll.current && results) {
         // Visual travel only. The route and recorder end at the timing line.
         const t = (performance.now() - roll.current.at) / 1000
-        p.coast = { seconds: t, won: results.some(l => l.isUser && l.finished && l.position === 1) }
+        p.coast = { seconds: t, won: roll.current.winner === r.data.userId,
+          teamWin: roll.current.team >= 0 && roll.current.team === r.data.field.riders[r.data.userId].team }
       }
       return p
     },

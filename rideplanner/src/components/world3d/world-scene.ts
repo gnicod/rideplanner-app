@@ -1892,7 +1892,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     ghosts.update(ghostProvider ? ghostProvider(state.s) : null, state.s, dt, reducedMotion || state.paused || state.finished)
     if (canvas.dataset.ghosts !== ghosts.kinds()) canvas.dataset.ghosts = ghosts.kinds()
     racers.setTT(!!ttNow)
-    racers.update(racersNow, state.s, dt, reducedMotion || state.paused || state.finished)
+    racers.update(racersNow, state.s, dt, reducedMotion || state.paused || state.finished, !reducedMotion)
     if (canvas.dataset.racers !== String(racers.count())) canvas.dataset.racers = String(racers.count())
     const cyclists = traffic.cyclistsOn() ? 'on' : 'off'
     if (canvas.dataset.cyclists !== cyclists) canvas.dataset.cyclists = cyclists
