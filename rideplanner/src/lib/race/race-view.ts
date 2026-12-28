@@ -1,3 +1,4 @@
+import { worldKit } from './championships'
 // What the race shows: the HUD race panel, the riders for the 3D world, the race-radio lines
 // and the results sheet. Pure (no React, no three.js), read from a Race.
 
@@ -144,7 +145,7 @@ export function ttHud(race: Race): TTHud | null {
 /** The colour a rider wears: a leader's jersey, else the team kit */
 function kitColour(race: Race, id: number): string {
   const j = race.data.config.jerseys?.[id]
-  return j ? JERSEY_COLOURS[j] : teamColour(race, id)
+  return j ? JERSEY_COLOURS[j] : worldKit(race.data.config, race.data.field.riders[id]) === 'rainbow' ? '#ffffff' : teamColour(race, id)
 }
 
 function teamColour(race: Race, id: number): string {

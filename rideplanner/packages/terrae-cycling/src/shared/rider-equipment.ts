@@ -16,7 +16,7 @@ export const RIDER_PAINT = {
   orchid: '#ab74ed',
 }
 export type RiderTone = keyof typeof RIDER_PAINT
-export type RiderPiece = { variant: number; tone?: RiderTone; geometry?: 'level' | 'compact' }
+export type RiderPiece = { variant: number; tone?: RiderTone; rainbow?: boolean; geometry?: 'level' | 'compact' }
 export type RiderEquipment = Partial<Record<RiderSlot, RiderPiece>>
 
 // Append only. The locker saves the index, including for the original five frames.

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { apiClient } from '../services/api-client'
 import { scenicRoute } from './scenic-routes'
-import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
+import { TOURS, WORLD_TOURS, championshipCourse, previewStage, tourCourse } from './scenic-tours'
 import { QUICK_MINUTES, quickCourses } from './quick-race'
 import { lastWorld } from './world-selection'
 import { FIELD } from '../components/ui/styles'
@@ -16,7 +16,10 @@ import { STAGE_RACE_DURATIONS, type StageRaceDuration, worldStageRace } from './
 import { calendarEventBySlug, calendarEventId, calendarEventMix, calendarEventStages } from './calendar-courses'
 import { savedRouteData } from '../lib/saved-route'
 import { createStageRace } from '../lib/race/stage'
-import { currentSeasonYear } from '../lib/race/season-roster'
+import { parseWorldEvent, worldEvent, worldWords } from './world-championship'
+import { readSchedule } from '../lib/race/championship-schedule'
+import { championships } from '../lib/race/championships'
+import { NATIONALITIES, type NationalityCode, currentSeasonYear } from '../lib/race/season-roster'
 import { MAX_STAGES, profilePairs } from '../lib/race/stage-race'
 import { localRaces, previousOpponents } from '../lib/race/race-local'
 import { createRace } from '../lib/race/race-sync'
@@ -104,10 +107,14 @@ export default function RaceNewScreen({
   calendarYear?: number
 }) {
   const globalTour = worldStageRace(tourId)
-  const calEvent = calendarEventBySlug(calendar)
+  const { i18n } = useTranslation()
+  const worlds = !tourId && !scenic && !preset ? parseWorldEvent(calendar) : undefined
+  const words = worldWords(i18n.language)
+  const [country, setCountry] = useState<NationalityCode>(i18n.language.startsWith('es') ? 'ES' : 'FR')
+  const calEvent = worlds ? worldEvent(worlds, i18n.language) : calendarEventBySlug(calendar)
   const calYear = calendarYear ?? currentSeasonYear()
   const calTour = calEvent
-    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: calendarEventStages(calEvent) }
+    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: worlds ? [] : calendarEventStages(calEvent) }
     : undefined
   const region = WORLD_TOURS.find(item => item.id === tourId)
   const [first, setFirst] = useState(() => WORLD_TOURS.indexOf(lastWorld()))
@@ -132,7 +139,7 @@ export default function RaceNewScreen({
   // Each stage is a road stage or a time trial (stage 1 as a time trial: a prologue)
   const [customFormats, setFormats] = useState<Array<'road' | 'itt'>>(() => presetTour?.stages.map(s => s.format) ?? initialFormats)
   const flip = (i: number) => setFormats((f) => f.map((x, k) => (k === i ? (x === 'itt' ? 'road' : 'itt') : x)))
-  const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(20)
+  const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(worlds ? 40 : 20)
   const [difficulty, setDifficulty] = useState<RaceDifficulty>(DEFAULT_DIFFICULTY)
   const [mix, setMix] = useState<PersonalityMix>(() => (calEvent ? calendarEventMix(calEvent.terrain) : 'balanced'))
   const [teammates, setTeammates] = useState<(typeof TEAMMATES)[number]>(0)
@@ -146,17 +153,20 @@ export default function RaceNewScreen({
   const history = useRaceHistory(adaptive)
   const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
   const seedFtpW = adaptive || !ftpOk ? seedPower.ftpW : ftpN
-  const regional = useMemo(() => {
-    if (!region) return
+  const edition = worlds?.edition
+  const discipline = worlds?.discipline
+  const timed = useMemo(() => {
+    if (!region && !(edition && discipline)) return
     const rider = riderFrom({ weightKg: user.kg, ftpW: seedFtpW }, { effort: 'race' })
-    const stages = regionalStages(region, minutes, rider)
+    const stages = region ? regionalStages(region, minutes, rider)
+      : [championshipCourse(edition!, discipline!, minutes, rider)]
     return {
       picks: stages.map(stage => previewStage(stage, rider)),
       formats: stages.map(stage => stage.format),
     }
-  }, [region, minutes, user.kg, seedFtpW])
-  const picks = regional?.picks ?? customPicks
-  const formats = regional?.formats ?? customFormats
+  }, [region, edition, discipline, minutes, user.kg, seedFtpW])
+  const picks = timed?.picks ?? customPicks
+  const formats = timed?.formats ?? customFormats
 
   useEffect(() => {
     if (tour || !isAuthenticated) return
@@ -202,6 +212,12 @@ export default function RaceNewScreen({
     if (picks.length < min || !ftpOk || busy) return
     setBusy(true)
     try {
+      const races = await localRaces()
+      const current = championships(races, readSchedule())
+      if (worlds && (!current.eligible || current.next.edition !== worlds.edition || current.next.discipline !== worlds.discipline)) {
+        navigate(current.active ? { name: 'race', id: current.active.clientId } : { name: 'home', page: 'races' })
+        return
+      }
       const stages: RaceStageRef[] = []
       for (const r of picks) {
         const scenicId = scenicIdFromRouteId(r.id)
@@ -232,12 +248,14 @@ export default function RaceNewScreen({
         seed,
         seasonYear,
         raceDateMs,
+        ...(worlds ? { championship: current.next } : {}),
         ...(calEvent ? { calendarEventId: calendarEventId(calYear, calEvent.slug) } : {}),
       }
-      const state = createStageRace({ previousOpponents: previousOpponents(await localRaces()), size, difficulty: 'amateur', tier: difficulty, mix, teammates, playerTeam: readPlayerTeam(), adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
+      const state = createStageRace({ ...(worlds ? { worldField: { country, discipline: worlds.discipline, defender: current[worlds.discipline]?.winner } } : { playerTeam: readPlayerTeam() }),
+        previousOpponents: previousOpponents(races), size, difficulty: 'amateur', tier: difficulty, mix, teammates, adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
       const raceName = region ? `${region.name} · ${picks.length} × ${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
-      const { race } = await createRace({ clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
+      const { race } = await createRace({ clientId: worlds ? 'worlds-' + clientId : clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
       navigate({ name: 'race', id: race.clientId })
     } catch {
       useRouteStore.getState().addToast(t('rideApp.createFailed'), 'error')
@@ -255,11 +273,11 @@ export default function RaceNewScreen({
       <h1 className={TAB_TITLE + ' mt-1'}>{tour?.name ?? t('rideApp.newRaceTitle')}</h1>
 
       <div className="mt-5 flex flex-col gap-7">
-        {region && (
+        {(region || worlds) && (
           <Choice label={t('rideApp.stageLength')} value={minutes} options={STAGE_RACE_DURATIONS}
-            text={min => t('rideApp.scenicMinutes', { min })} onPick={setMinutes} testId="regional-duration" />
+            text={min => t('rideApp.scenicMinutes', { min })} onPick={setMinutes} testId={worlds ? "championship-duration" : "regional-duration"} />
         )}
-        {tour ? (
+        {worlds ? null : tour ? (
           <p className="text-sm text-text-muted">
             {region && <strong className="mb-1 block text-text-main tabular-nums" aria-live="polite">
               {t('rideApp.stageCount', { count: picks.length })} · ~{formatDuration(minutes * picks.length * 60)} · +{picks.reduce((sum, stage) => sum + (stage.elevationGain ?? 0), 0)} m
@@ -325,7 +343,7 @@ export default function RaceNewScreen({
                         <>
                           {' · '}+{r.elevationGain} m
                           {r.durationMin ? ` · ${t('rideApp.scenicMinutes', { min: r.durationMin })}` : ''}
-                          {' · '}{t(formats[i] === 'itt' ? (i === 0 ? 'raceMode.prologue' : 'raceMode.stageItt') : 'raceMode.stageRoad')}
+                          {' · '}{t(formats[i] === 'itt' ? (i === 0 && kind === 'stage' ? 'raceMode.prologue' : 'raceMode.stageItt') : 'raceMode.stageRoad')}
                         </>
                       )}
                     </span>
@@ -405,13 +423,17 @@ export default function RaceNewScreen({
 
         <section className="flex flex-col gap-4" aria-labelledby="race-new-field">
           <h2 id="race-new-field" className={H3}>{t('rideApp.fieldSection')}</h2>
-          <Choice label={t('raceMode.riders')} value={size} options={FIELD_SIZES} text={(v) => String(v)} onPick={setSize} testId="race-new-size" />
+          {worlds ? <label className="grid gap-2 font-semibold">{words.country}
+            <select className={FIELD} value={country} onChange={e => setCountry(e.target.value as NationalityCode)}>
+              {Object.values(NATIONALITIES).map(n => <option key={n.code} value={n.code}>{n.flag} {n.uci}</option>)}
+            </select>
+            <span className="text-sm text-text-muted">{words.field}</span>
+          </label> : <Choice label={t('raceMode.riders')} value={size} options={FIELD_SIZES} text={(v) => String(v)} onPick={setSize} testId="race-new-size" />}
           <DifficultyChoice value={difficulty} onPick={setDifficulty} testId="race-new-difficulty" />
           <details className="space-y-3">
             <summary className="cursor-pointer py-3 font-semibold text-accent">{t('rideApp.hub.advanced')}</summary>
-            <Choice label={t('raceMode.field')} value={mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={setMix} testId="race-new-mix" />
-            <Choice label={t('raceMode.teammates')} value={teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={setTeammates} testId="race-new-teammates" />
-            <PlayerTeamEditor />
+            {!worlds && <><Choice label={t('raceMode.field')} value={mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={setMix} testId="race-new-mix" />
+            <Choice label={t('raceMode.teammates')} value={teammates} options={TEAMMATES} text={(v) => (v === 0 ? t('raceMode.solo') : String(v))} onPick={setTeammates} testId="race-new-teammates" /><PlayerTeamEditor /></>}
             <RaceFtpField value={ftpText} onChange={setFtpOverride} profileFtpW={user.profileFtpW} ftpOk={ftpOk} testIdPrefix="race-new" />
             <p className="text-[14px] leading-snug text-text-muted" data-testid="race-new-built-around">
               {!ftpOk

@@ -3,7 +3,7 @@ import { OPEN_WORLDS, compiledWorld, routeLegs, routeOrigin } from '../../packag
 import { riderFrom } from '../lib/ride-time'
 import { regionalStages } from './regional-stages'
 import { scenicRoute } from './scenic-routes'
-import { WORLD_TOURS, tourCourse } from './scenic-tours'
+import { WORLD_TOURS, championshipCourse, tourCourse } from './scenic-tours'
 import { STAGE_RACE_DURATIONS, stageMinutes } from './world-stage-races'
 import { hrefFor, parseHash } from './use-hash-route'
 
@@ -47,4 +47,17 @@ describe('regional stage races', () => {
       }
     }
   })
+})
+
+it.each(STAGE_RACE_DURATIONS)('sets both championship finishes for a %i minute ride', minutes => {
+  for (const ftpW of [110, 340]) {
+    const rider = riderFrom({ ftpW, weightKg: 75 }, { effort: 'race' })
+    for (const discipline of ['itt', 'road'] as const) {
+      const course = championshipCourse(1, discipline, minutes, rider)
+      expect(course.format).toBe(discipline)
+      expect(tourCourse(course.id)).toBe(course)
+      expect(Math.abs(stageMinutes(scenicRoute(course).elevationData, rider) - minutes)).toBeLessThan(0.25)
+      expect(championshipCourse(2, discipline, minutes, rider).world?.id).not.toBe(course.world?.id)
+    }
+  }
 })

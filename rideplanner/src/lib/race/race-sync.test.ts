@@ -94,6 +94,19 @@ describe('race sync', () => {
     expect(posts(calls)).toEqual(['/races', ...input.stages.map((_, i) => '/races/remote/stages/' + (i + 1) + '/result')])
   })
 
+  it('queues an offline championship with its result on an authored course', async () => {
+    const input = newRace()
+    const championship = { edition: 1, discipline: 'itt', ordinaryCount: 8 }
+    const { race } = await createRace({ ...input, kind: 'one-day', config: { championship },
+      stages: [{ ...input.stages[0], format: 'itt', routeId: 'tour-chalain' }],
+      state: createStageRace(input.state.config, 1, 7) }, noToken)
+    await addStageResult(race.clientId, results(race.state), {}, noToken)
+    const f = mockFetch(url => url.endsWith('/races') ? json({id:'worlds'}) : json({}))
+    expect(await flushRaceQueue(token)).toBe(1)
+    expect(posts(f)).toEqual(['/races','/races/worlds/stages/1/result'])
+    expect(JSON.parse(String(f.mock.calls[0][1]!.body)).config.championship).toEqual(championship)
+  })
+
   it('the wire format: no lines, a DNF has time 0 and no NaN', () => {
     const w = toWire(results(state0()))
     expect(w).not.toHaveProperty('lines')

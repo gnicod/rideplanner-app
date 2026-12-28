@@ -72,7 +72,7 @@ export function createRideGame(d: RideGameDeps): RideGame {
       })
       state.countdown = (rp?.tt?.countdown ?? 0) > 0
       rig.rider.setTT(!!rp?.tt)
-      rig.rider.setJersey(rp?.userJersey ?? null, rp?.userKit)
+      rig.rider.setJersey(rp?.userJersey ?? null, rp?.userKit, rp)
       const ramp = race.rampAt(pose.s)
       if (ramp.lift > 0) rig.group.position.y += ramp.lift
       if (rp?.shot === 'coast' && rp.coast && !rig.reducedMotion) {

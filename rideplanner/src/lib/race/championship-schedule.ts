@@ -1,0 +1,35 @@
+import { scopedKey } from '../access'
+
+export interface ChampionshipSchedule {
+  mode: 'races' | 'days' | 'monthly'
+  races: number
+  days: number
+}
+
+export const DEFAULT_SCHEDULE: ChampionshipSchedule = { mode: 'races', races: 8, days: 7 }
+export const MAX_INTERVAL = 9999
+const key = () => scopedKey('ride:championship-schedule')
+
+export function readSchedule(): ChampionshipSchedule {
+  try {
+    const value = JSON.parse(localStorage.getItem(key()) ?? 'null')
+    if (value && ['races', 'days', 'monthly'].includes(value.mode)
+      && Number.isInteger(value.races) && value.races >= 0 && value.races <= MAX_INTERVAL
+      && Number.isInteger(value.days) && value.days >= 1 && value.days <= MAX_INTERVAL) return value
+  } catch { /* Storage may be disabled or corrupt. */ }
+  return DEFAULT_SCHEDULE
+}
+
+export function saveSchedule(schedule: ChampionshipSchedule) {
+  try {
+    localStorage.setItem(key(), JSON.stringify(schedule))
+    return true
+  } catch { return false }
+}
+
+// Count local calendar days, including 23- and 25-hour days at DST changes.
+export function nextOpening(schedule: ChampionshipSchedule, completedAt: number) {
+  const date = new Date(completedAt)
+  if (schedule.mode === 'monthly') return new Date(date.getFullYear(), date.getMonth() + 1, 1)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + schedule.days)
+}

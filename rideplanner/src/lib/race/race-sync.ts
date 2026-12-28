@@ -164,7 +164,9 @@ export async function syncRace(race: LocalRace, getToken: TokenGetter): Promise<
           status = retryable(got.status) ? 'saveQueued' : 'savedLocal'
           break
         }
-        race.state = ((await got.json()) as AccountRaceDetail).state
+        const remote = (await got.json()) as AccountRaceDetail
+        race.state = remote.state
+        if (remote.results) race.stageResults = remote.results.sort((a,b) => a.stage - b.stage).map(r => r.results)
         race.pending = []
       } else {
         status = retryable(res.status) ? 'saveQueued' : 'savedLocal'
@@ -212,6 +214,7 @@ export async function addStageResult(
   if (!race || race.state.done >= race.state.stages) return null
   const stage = race.state.done + 1
   race.state = applyStageResults(race.state, res as RaceResults, opts.effortH)
+  if (race.state.done === race.stages.length) race.completedAt = Date.now()
   const wire = toWire(res)
   race.pending.push({ stage, results: wire, ...(opts.rideId ? { rideId: opts.rideId } : {}), ...(opts.effortH ? { effortH: opts.effortH } : {}) })
   race.stageResults = [...(race.stageResults ?? []).slice(0, stage - 1), wire]

@@ -76,3 +76,18 @@ it('keeps time trial paint and models independent from road equipment', () => {
     frame: road, ttFrame: tt, ttWheels: tt, ttBars: tt, ttHelmet: tt,
   })
 })
+
+it('applies rainbow paint independently and restores the underlying colours on expiry', () => {
+  const data = new Map<string,string>()
+  const device = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value) },
+  }
+  const paint = { variant: 0, tone: 'ocean' as const, rainbow: true }
+  expect(equipPiece(device, 'helmet', paint)).toBe(false)
+  for (const slot of ['frame','helmet','shoes','ttFrame'] as const) expect(equipPiece(device, slot, paint, true)).toBe(true)
+  for (const slot of ['frame','helmet','shoes','ttFrame'] as const) {
+    expect(savedKit(device, true)?.equipment?.[slot]).toEqual(paint)
+    expect(savedKit(device)?.equipment?.[slot]).toEqual({ variant: 0, tone: 'ocean' })
+  }
+})

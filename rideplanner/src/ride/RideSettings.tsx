@@ -1,3 +1,4 @@
+import { ChampionshipSettings } from './ChampionshipSettings'
 import { SwitchIndicator } from '../components/ui/SwitchIndicator'
 import { useState } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
@@ -87,6 +88,7 @@ export function RideSettings() {
           <ChevronRight size={20} className="shrink-0 text-text-muted" aria-hidden="true" />
         </a>
       </div>
+      <ChampionshipSettings />
       {BETA_FEATURES.length > 0 && (
         <div className="mt-9" data-testid="ride-beta">
           <h3 className="flex items-center gap-2 text-[15px] font-semibold">

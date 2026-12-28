@@ -62,11 +62,11 @@ export async function listRaces(getToken: TokenGetter, loggedIn: boolean): Promi
 }
 
 /** The race to show: the device's copy, else the account's, copied to the device */
-export async function loadRace(clientId: string, getToken: TokenGetter): Promise<LocalRace | null> {
+export async function loadRace(clientId: string, getToken: TokenGetter, remoteId?: string): Promise<LocalRace | null> {
   const local = await getLocalRace(clientId)
   const owner = currentOwner()
   if (local && (local.upload !== 'done' || !local.accountId)) return local
-  const id = local?.accountId ?? (await accountRaces(getToken))?.find(a => a.clientId === clientId)?.id
+  const id = local?.accountId ?? remoteId ?? (await accountRaces(getToken))?.find(a => a.clientId === clientId)?.id
   if (!id || owner !== currentOwner()) return null
   const detail = await accountRace(id, getToken)
   if (owner !== currentOwner()) return null
@@ -84,6 +84,7 @@ export async function loadRace(clientId: string, getToken: TokenGetter): Promise
     pending: [],
     stageResults: detail.results.sort((a, b) => a.stage - b.stage).map((r) => r.results),
     upload: 'done',
+    completedAt: Date.parse(detail.results.at(-1)?.at ?? detail.updatedAt),
     updatedAt: Date.now(),
   }
   await saveLocalRace(race)
@@ -140,4 +141,17 @@ export function useStoredRace(clientId: string, getToken: TokenGetter, version =
     return () => { live = false }
   }, [clientId, getToken, version])
   return state
+}
+
+// A title won on another device must apply even before opening its race page.
+export async function restoreChampionships(getToken: TokenGetter) {
+  const owner = currentOwner()
+  const list = await accountRaces(getToken)
+  for (const line of list ?? []) {
+    if (!line.clientId.startsWith('worlds-')) continue
+    const local = await getLocalRace(line.clientId)
+    if (owner !== currentOwner()) return
+    if (local && local.state.done >= line.summary.done) continue
+    if (await loadRace(line.clientId, getToken, line.id)) window.dispatchEvent(new Event('championship-restored'))
+  }
 }

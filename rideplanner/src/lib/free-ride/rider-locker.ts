@@ -90,6 +90,7 @@ function validPiece(slot: RiderSlot, piece: unknown): piece is RiderPiece {
   return (
     typeof piece.variant === 'number' && Number.isInteger(piece.variant) &&
     piece.variant >= 0 && piece.variant < COLLECTION[slot].length &&
+    (!('rainbow' in piece) || piece.rainbow === undefined || typeof piece.rainbow === 'boolean') &&
     (!('geometry' in piece) || piece.geometry === undefined || piece.geometry === 'level' || piece.geometry === 'compact') &&
     (!('tone' in piece) ||
       piece.tone === undefined ||
@@ -99,7 +100,7 @@ function validPiece(slot: RiderSlot, piece: unknown): piece is RiderPiece {
 
 export const paintNames = Object.keys(RIDER_PAINT) as RiderTone[]
 
-export function wornEquipment(device: Device): RiderEquipment {
+export function wornEquipment(device: Device, champion = false): RiderEquipment {
   const result: RiderEquipment = {}
   try {
     const raw = device?.getItem(scopedKey(WORN))
@@ -110,7 +111,7 @@ export function wornEquipment(device: Device): RiderEquipment {
     for (const slot of RIDER_SLOTS) {
       const piece = (saved as Record<string, unknown>)[slot]
       if (!validPiece(slot, piece)) continue
-      result[slot] = { variant: piece.variant, tone: piece.tone, ...(slot === 'frame' && piece.geometry ? { geometry: piece.geometry } : {}) }
+      result[slot] = { variant: piece.variant, tone: piece.tone, ...(champion && piece.rainbow ? { rainbow: true } : {}), ...(slot === 'frame' && piece.geometry ? { geometry: piece.geometry } : {}) }
       need = Math.max(need, COLLECTION[slot][piece.variant].km)
     }
     const progress = exploredMetres(device, need)
@@ -124,14 +125,14 @@ export function wornEquipment(device: Device): RiderEquipment {
   return result
 }
 
-export function equipPiece(device: Device, slot: RiderSlot, piece: RiderPiece) {
-  if (!device || !RIDER_SLOTS.includes(slot) || !validPiece(slot, piece)) return false
+export function equipPiece(device: Device, slot: RiderSlot, piece: RiderPiece, champion = false) {
+  if (!device || !RIDER_SLOTS.includes(slot) || !validPiece(slot, piece) || (piece.rainbow && !champion)) return false
   const required = COLLECTION[slot][piece.variant].km
   if (exploredMetres(device, required) < required * 1000) return false
   try {
-    const worn = wornEquipment(device)
-    if (!piece.variant && !piece.tone && !(slot === 'frame' && piece.geometry)) delete worn[slot]
-    else worn[slot] = { variant: piece.variant, tone: piece.tone, ...(slot === 'frame' && piece.geometry ? { geometry: piece.geometry } : {}) }
+    const worn = wornEquipment(device, champion)
+    if (!piece.variant && !piece.tone && !piece.rainbow && !(slot === 'frame' && piece.geometry)) delete worn[slot]
+    else worn[slot] = { variant: piece.variant, tone: piece.tone, ...(piece.rainbow ? { rainbow: true } : {}), ...(slot === 'frame' && piece.geometry ? { geometry: piece.geometry } : {}) }
     savePreference(device, scopedKey(WORN), JSON.stringify(worn))
     return true
   } catch {

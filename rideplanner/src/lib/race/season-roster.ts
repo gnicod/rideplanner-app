@@ -567,6 +567,42 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
     })
   }
 
+  if (cfg.worldField && cfg.user) {
+    const { country, discipline, defender } = cfg.worldField
+    const colours: Record<NationalityCode, string> = {
+      FR: '#2448ad', IT: '#0098db', ES: '#db2128', BE: '#78cdf0', NL: '#ff6900',
+      DK: '#af142e', DE: '#27282c', CH: '#fa3436', GB: '#192652', CO: '#ffcd00', NO: '#a30a49',
+    }
+    const score = (p: SeasonRider) => discipline === 'itt'
+      ? p.ratings.flat * .6 + p.ratings.endurance * .4 : p.ratings.overall
+    const candidates = roster.riders.slice().sort((a,b) =>
+      Number(b.rosterId === defender) - Number(a.rosterId === defender) || score(b) - score(a))
+    const nations = new Map<NationalityCode, Team>()
+    teams.length = 0
+    function nationalTeam(code: NationalityCode, leaderId: number) {
+      let team = nations.get(code)
+      if (!team) {
+        const { flag, uci } = NATIONALITIES[code]
+        team = { id: teams.length, name: flag + ' ' + uci, leaderId, isUser: code === country,
+          kit: { primary: colours[code], secondary: '#ffffff' } }
+        nations.set(code, team)
+        teams.push(team)
+      }
+      return team
+    }
+    nationalTeam(country, 0)
+    riders[0].nationality = country
+    riders[0].teamCode = NATIONALITIES[country].uci
+    for (const sr of candidates.slice(0, size - 1)) {
+      const team = nationalTeam(sr.nationality, riders.length)
+      const p = instantiateRider(sr, riders.length, team.id, cfg, spec, r, evalDateMs)
+      p.teamCode = NATIONALITIES[sr.nationality].uci
+      p.role = p.id === team.leaderId ? 'leader' : team.isUser ? 'domestique' : 'free'
+      riders.push(p)
+    }
+    return { riders, teams }
+  }
+
   const mates = cfg.user ? Math.max(0, Math.min(4, Math.round(cfg.teammates ?? 0))) : 0
   for (let m = 0; m < mates && riders.length < size; m++) {
     const sr = roster.userMates[m]

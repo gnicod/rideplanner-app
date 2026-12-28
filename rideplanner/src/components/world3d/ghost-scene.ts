@@ -12,7 +12,7 @@ import { tangentAt, type Track } from '@terrae/engine/routes'
 import { COURSE_MAGENTA, FX, riderSheen, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
 import { seatedHeadGeometry, lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
 import { PedalStroke } from '../../../packages/terrae-cycling/riding'
-import { RiderMotion, type RiderKit, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
+import { rainbowBand, torsoBand, timeTrialCuff, RiderMotion, type RiderKit, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
 
 const VERT = `
 attribute float aBone;
@@ -343,10 +343,36 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
     const len = DIR.length()
     return L.compose(V.addVectors(a, b).multiplyScalar(0.5), Qt.setFromUnitVectors(UP, DIR.normalize()), S.set(1, len, 1))
   }
+  // The main peloton stays instanced. Only decorated riders need these
+  // extra meshes, shared across every rider in the same pose.
+  const bands = new Map<string, THREE.InstancedMesh>()
+  const wear = (pose: string, side: number, hip: THREE.Vector3, sh: THREE.Vector3) => {
+    const key = pose + ':' + side
+    let mesh = bands.get(key)
+    if (!mesh) {
+      const sleeve = () => {
+        const s = sh.clone()
+        s.z = .188 * side
+        const [x,y] = ik2(s.x,s.y,.642,.895,.3,.29,-1)
+        const elbow = new THREE.Vector3(x,y,.226 * side)
+        return rainbowBand(s.clone().lerp(elbow,.65),s.lerp(elbow,.44),.052,.055)
+      }
+      const geo = !side ? torsoBand(hip,sh) : tt ? timeTrialCuff(side) : sleeve()
+      mesh = new THREE.InstancedMesh(geo,legMat,max)
+      mesh.count = 0
+      mesh.frustumCulled = false
+      bands.set(key,mesh)
+      scene.add(mesh)
+    }
+    mesh.setMatrixAt(mesh.count++, M)
+    mesh.instanceMatrix.needsUpdate = true
+  }
+  const raised = new THREE.Vector3(.45,1.42,0)
   let drawn = 0
   return {
     update(racers, usS, dt, still) {
       let k = 0
+      for (const mesh of bands.values()) mesh.count = 0
       for (const batch of batches.values()) batch.reset()
       let detailed = 0
       let kSeated = 0
@@ -385,15 +411,16 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           // On the start ramp (a time trial): up on the deck, down the slope
           E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
           M.compose(V.set(at.x, at.y + (r.lift ?? 0), at.z), Qt.setFromEuler(E), S.set(1, 1, 1))
-          const kit = r.teamJersey
+          const kit = r.worldKit ? { body: r.colour, band: r.secondary ?? r.colour } : r.teamJersey
             ? { ...playerKit, body: r.teamJersey.primary, band: r.teamJersey.secondary }
             : r.teammate ? playerKit : undefined
           const col = colourOf(kit && !r.jersey ? kit.body : r.colour)
           if (closest.includes(r)) {
-            const key = kit ? [kit.body, kit.band, r.jersey].join('/') : 'opponents'
+            const key = kit ? [kit.body, kit.band, r.jersey, r.worldKit].join('/') : 'opponents'
             let batch = batches.get(key)
             if (!batch) {
               batch = buildNearRacers(scene, toon, nearLimit, hiPoly, kit)
+              if (r.worldKit) batch.setJersey(null, undefined, { userWorldKit: r.worldKit })
               if (kit && r.jersey) batch.setJersey(r.jersey)
               batches.set(key, batch)
             }
@@ -435,6 +462,13 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             kSeated++
           }
           const activeHip = stand ? STANDING_HIP : hipAt
+          if (r.worldKit) {
+            const shoulder = tt ? TT_FRAME.SH : stand ? raised : RIDER_FRAME.SH
+            const pose = tt ? 'tt' : stand ? 'raised' : 'seated'
+            if (r.worldKit === 'rainbow') wear(pose,0,activeHip,shoulder)
+            wear(pose,-1,activeHip,shoulder)
+            wear(pose,1,activeHip,shoulder)
+          }
           W.copy(M)
           for (const sd of [-1, 1]) {
             const ca = a + (sd > 0 ? 0 : Math.PI)
@@ -477,6 +511,11 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       for (const m of lightParts) {
         scene.remove(m)
         m.dispose()
+      }
+      for (const mesh of bands.values()) {
+        scene.remove(mesh)
+        mesh.geometry.dispose()
+        mesh.dispose()
       }
       for (const batch of batches.values()) batch.dispose()
       headGeo.dispose()

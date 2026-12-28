@@ -58,6 +58,7 @@ export interface LocalRace {
   stageResults?: StageResultsWire[]
   /** queued: something waits for the account; done: in step with it; unset: kept on this device only */
   upload?: 'queued' | 'done'
+  completedAt?: number
   updatedAt: number
 }
 

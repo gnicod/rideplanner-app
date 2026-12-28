@@ -36,7 +36,7 @@ import { findHairpins } from '../../lib/world3d/hairpins'
 import { DEFAULT_TV_PICK } from '../../lib/world3d/tv-director'
 import { buildClimbSigns } from './climb-signs-scene'
 import { buildGhosts, buildRacers } from './ghost-scene'
-import { buildRaceProps } from './race-props-scene'
+import { buildRaceProps, type RacePropsProvider } from './race-props-scene'
 import { createDuelView } from './duel-view'
 import { createTvCamera } from './tv-camera'
 import type { CameraMode, GhostProvider, RacerProvider, WorldHandle, WorldOptions } from './world-scene'
@@ -189,7 +189,7 @@ export function createScenicWorld(
   let ghostProvider: GhostProvider | null = null
   const setRaceTraffic = raceTraffic(scene)
   let racerProvider: RacerProvider | null = null
-  let racePropsProvider: Parameters<WorldHandle['setRaceProps']>[0] = null
+  let racePropsProvider: RacePropsProvider | null = null
 
   const state = {
     s: Math.max(0, Math.min(track.total - 1, opts.startM ?? 0)),
@@ -494,6 +494,9 @@ export function createScenicWorld(
 
     placeRider(dt)
     const props = racePropsProvider?.() ?? null
+    rider.setTT(!!props?.tt)
+    rider.setJersey(props?.userJersey ?? null, props?.userKit, props)
+    racers.setTT(!!props?.tt)
     updateCamera(dt, !!props?.tt)
 
     ghosts.update(ghostProvider ? ghostProvider(state.s) : null, state.s, simDt, reducedMotion)

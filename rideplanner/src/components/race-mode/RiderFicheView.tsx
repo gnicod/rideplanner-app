@@ -1,3 +1,4 @@
+import { TitleHistory } from '../../ride/WorldChampionships'
 import { Calendar, ChevronRight, Flame, Shield, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Jersey } from '../../lib/race/jerseys'
@@ -136,6 +137,7 @@ export function RiderFicheView({
 
   return (
     <div className="flex flex-col gap-4" data-testid="rider-fiche">
+      <TitleHistory id={fiche.rosterId} />
       {/* Identity card */}
       <section className={`${CARD} overflow-hidden`}>
         <div

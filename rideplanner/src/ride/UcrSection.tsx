@@ -1,3 +1,5 @@
+import { Rainbow } from './WorldChampionships'
+import { championships } from '../lib/race/championships'
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Search, Trophy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +31,7 @@ export default function UcrSection({ board }: { board: BoardTab }) {
   const { t } = useTranslation()
   const [races, setRaces] = useState<LocalRace[] | null>(null)
   const summary = useMemo(() => races && computeUcrStandings(races, { userName: t('raceMode.you') }), [races, t])
+  const champions = useMemo(() => championships(races ?? []), [races])
   const user = summary?.user
   const history = useMemo(() => user && races ? riderRaceHistory(user, races) : [], [user, races])
   const [filter, setFilter] = useState<Filter>('all')
@@ -186,6 +189,8 @@ export default function UcrSection({ board }: { board: BoardTab }) {
                             <span className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate font-semibold text-text-main hover:text-accent">
                                 {r.isUser ? t('raceMode.you') : r.name}
+                                {champions.road?.winner === r.rosterId && <><Rainbow size={20}/> RR</>}
+                                {champions.itt?.winner === r.rosterId && <><Rainbow size={20}/> TT</>}
                               </span>
                               {!r.isUser && <span className="shrink-0 text-[12px]" aria-hidden="true">{nat.flag}</span>}
                               {!r.isUser && r.form.hotStreak && (

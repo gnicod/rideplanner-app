@@ -128,13 +128,14 @@ export function riderStudio(canvas: HTMLCanvasElement) {
   canvas.addEventListener('pointerdown', grab)
   canvas.addEventListener('pointermove', move)
   return {
-    equip(kit: RiderKit, timeTrial = false) {
+    equip(kit: RiderKit, timeTrial = false, userWorldKit?: 'rainbow' | 'cuffs') {
       if (rider) {
         scene.remove(rider.group)
         rider.dispose()
       }
       rider = makeRider(makeToon(), 1, kit)
       rider.setTT(timeTrial)
+      rider.setJersey(null, undefined, { userWorldKit })
       rider.group.traverse((obj) => {
         if (obj instanceof T.Mesh && obj.material instanceof T.MeshLambertMaterial) obj.castShadow = true
       })
