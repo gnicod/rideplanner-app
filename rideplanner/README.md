@@ -4,6 +4,8 @@ See the [design system](DESIGN.md) for shared UI components, navigation and visu
 
 Run commands from this directory. Use npm ci with the committed lockfiles. The root Compose files provide an alternative to installing Node locally.
 
+See [Ride MCP](mcp/README.md) to connect a local assistant to your training plan and races.
+
 ## Static site
 
 Run npm run build:static and serve dist at the root of an HTTPS origin. For a local preview run npm run preview -- --port 5173 --strictPort. The planner uses / and the cycling PWA uses /ride/. Use localhost or HTTPS for the service worker and supported Bluetooth devices.

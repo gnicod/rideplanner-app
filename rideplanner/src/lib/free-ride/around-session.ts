@@ -4,7 +4,7 @@ import { localDate } from '../indoor/workout'
 
 /** The key the around-the-world ride reads its queued workout from */
 export const AROUND_ROUTE_ID = 'around'
-export const AROUND_MINUTES = [30, 45, 60, 90] as const
+export const AROUND_MINUTES = [20, 30, 45, 60, 90] as const
 /** Endurance pace for a time goal, as a share of FTP */
 const TIME_PACE = 0.65
 /** A gentle pacer when the rider has no FTP yet */

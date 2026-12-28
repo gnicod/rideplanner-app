@@ -1,0 +1,138 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/client'
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import WebSocket from 'ws'
+import { once } from 'node:events'
+
+async function open(t) {
+  const client = new Client({ name: 'test', version: '1' })
+  await client.connect(new StdioClientTransport({ env: { RIDE_URL: process.env.RIDE_TEST_URL ?? 'http://localhost:5173/ride/' }, command: process.execPath, args: [fileURLToPath(new URL('./server.mjs', import.meta.url))] }))
+  t.after(() => client.close())
+  assert.equal((await client.listTools()).tools.length, 34)
+  const { prompts } = await client.listPrompts()
+  assert.equal(prompts.length, 4)
+  for (const { name } of prompts) assert.equal((await client.getPrompt({ name })).messages[0].role, 'user')
+  return async (name, args = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    return response.structuredContent ?? { error: response.content[0].text }
+  }
+}
+
+test('pairing rejects invalid codes and forwards only validated requests', async t => {
+  const call = await open(t)
+  const { code, url } = await call('ride_get_week')
+  const connect = async token => {
+    const socket = new WebSocket('ws://127.0.0.1:' + code.split('-')[0], { origin: new URL(url).origin })
+    await once(socket, 'open')
+    socket.send(JSON.stringify({ code: token }))
+    return socket
+  }
+  await once(await connect('wrong'), 'close')
+  const socket = await connect(code)
+  t.after(() => socket.close())
+  await once(socket, 'message')
+  assert.ok((await call('ride_update_workout', { date: 'invalid', intensity: 'off' })).error)
+  const result = call('ride_update_workout', { date: '2030-01-01', intensity: 'off' })
+  const msg = JSON.parse((await once(socket, 'message'))[0])
+  assert.equal(msg.args.save, false)
+  socket.send(JSON.stringify({ id: msg.id, result: { saved: false } }))
+  assert.deepEqual(await result, { saved: false })
+})
+
+test('device profile through Ride and stdio', { skip: !process.env.RIDE_E2E }, async t => {
+  const { chromium } = await import('../e2e/node_modules/playwright/index.mjs')
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.on('pageerror', console.error)
+  const call = await open(t)
+  const { code, url } = await call('ride_get_form')
+  await page.goto(new URL("./#/connections", url).href)
+  await page.getByTestId("mcp-settings").getByRole("link", { name: "Connect Ride MCP" }).waitFor()
+  await page.goto(url)
+  await page.getByLabel('Pairing code').fill(code)
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.getByText(/^Connected/).waitFor()
+  const goal = { goal: 'ftp', minutes: 45, rides: 3, days: [0, 2, 4] }
+  assert.match((await call('ride_plan_week', { ...goal, save: true })).error, /Read-only/)
+  await page.getByRole('button', { name: 'Disconnect' }).click()
+  await page.getByLabel('Pairing code').waitFor()
+  await page.getByLabel('Pairing code').fill((await call('ride_get_week')).code)
+  await page.getByLabel('Allow edits').check()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.getByText(/^Connected/).waitFor()
+  assert.equal((await call('ride_connection')).profile, 'device')
+  assert.equal((await call('ride_get_classification')).rank, null)
+  for (const name of ['ride_activities','ride_zone_totals','ride_load_trend','ride_power_curve']) {
+    assert.equal((await call(name)).coverage.rideCount, 0)
+  }
+  assert.ok((await call('ride_activity_details', { activityId: 'missing' })).error)
+  assert.equal((await call('ride_race_list')).total, 0)
+  assert.ok((await call('ride_stage_results', { raceId: 'missing', stage: 1 })).error)
+  assert.equal((await call('ride_ftp_review')).races, 0)
+  assert.equal((await call('ride_journey')).journey, null)
+  assert.ok((await call('ride_championships')).next)
+  assert.ok((await call('ride_team_standings')).teams)
+  const { items } = await call('ride_leaderboard')
+  assert.ok((await call('ride_rider_profile', { rosterId: items[0].rosterId })).name)
+  assert.ok((await call('ride_worlds')).worlds.some(w => w.world === 'norway'))
+  assert.ok((await call('ride_find_routes', { world: 'norway' })).total > 0)
+  assert.equal((await call('ride_passport', { world: 'norway' })).world, 'norway')
+  assert.equal((await call('ride_list_workouts', { minutes: 20 })).workouts.length, 4)
+  assert.equal((await call('ride_workout_details', { session: 'quickReps' })).minutes, 20)
+  const { today, week } = await call('ride_get_form')
+  assert.equal(week.count, 0)
+  assert.ok((await call('ride_get_classification')).seasonYear)
+  assert.ok((await call('ride_plan_week', { ...goal, days: [1, 1, 2], save: true })).error)
+  const preview = await call('ride_plan_week', goal)
+  assert.equal(preview.days.length, 7)
+  assert.equal((await call('ride_get_week')).plan, null)
+  assert.equal((await call('ride_plan_week', { ...goal, save: true })).saved, true)
+  assert.deepEqual((await call('ride_scout_rivals')).rivals, [])
+  assert.equal((await call('ride_race_debrief')).report, null)
+  const { events } = await call('ride_find_races', { terrain: 'mountain' })
+  assert.ok(events.some(e => e.slug === 'tour-du-jura'))
+  const brief = await call('ride_race_brief', { slug: 'tour-du-jura' })
+  assert.equal(brief.stages[0].terrain, 'tt')
+  assert.equal(brief.stages.length, 3)
+  assert.ok(brief.setup.endsWith('#/race/new?calendar=tour-du-jura'))
+  assert.equal((await call('ride_review_training')).last7.rides, 0)
+  assert.equal((await call('ride_set_event', { date: today })).plan.eventDate, today)
+  assert.equal((await call('ride_get_week')).plan.eventDate, undefined)
+  assert.equal((await call('ride_set_event', { date: today, save: true })).saved, true)
+  assert.equal((await call('ride_coach_today')).reason, 'event')
+  assert.equal((await call('ride_set_event', { date: null, save: true })).saved, true)
+  const availability = { mon: 20, wed: 30, fri: 45 }
+  const proposed = await call('ride_set_availability', { availability })
+  assert.equal(proposed.saved, false)
+  assert.equal((await call('ride_get_week')).plan.dayMinutes, undefined)
+  assert.equal((await call('ride_set_availability', { availability, save: true })).saved, true)
+  const block = await call('ride_training_block', { weeks: 2 })
+  assert.equal(block.weeks[1].plannedMinutes, 95)
+  const [first, second] = block.weeks[1].scheduled
+  const swap = await call('ride_move_workout', { from: first.date, to: second.date })
+  assert.equal(swap.days[2].minutes, 30)
+  assert.equal(swap.days[2].intensity, first.intensity)
+  const edit = { date: today, intensity: 'recovery', save: true }
+  assert.equal((await call('ride_update_workout', edit)).saved, true)
+  assert.ok((await call('ride_update_workout', { ...edit, date: '2000-01-01' })).error)
+  const workout = await call('ride_coach_today')
+  assert.equal(workout.intensity, 'recovery')
+  assert.ok(workout.steps.length)
+  const saved = await call('ride_get_week')
+  assert.equal(saved.days.find(d => d.date === today).intensity, 'recovery')
+  await page.getByText('Return to Coach').click()
+  await page.getByTestId('coach-calendar').waitFor()
+  await page.getByTestId('weekly-plan').locator('summary').click()
+  await page.getByRole('button', { name: 'Edit plan' }).click()
+  assert.equal(await page.getByTestId('plan-minutes-0').inputValue(), '20')
+  await page.getByTestId('plan-minutes-2').selectOption('20')
+  await page.getByRole('button', { name: 'Save plan' }).click()
+  await page.getByTestId('weekly-editor').waitFor({ state: 'hidden' })
+  await page.reload()
+  await page.getByTestId('weekly-plan').locator('summary').click()
+  await page.getByRole('button', { name: 'Edit plan' }).click()
+  assert.equal(await page.getByTestId('plan-minutes-2').inputValue(), '20')
+})

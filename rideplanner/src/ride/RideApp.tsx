@@ -20,6 +20,7 @@ import { ComingSoon } from './ComingSoon'
 import RideWhatsNew from './RideWhatsNew'
 
 // The ride screen brings three.js (through World3dView): its own chunk, loaded when a route opens
+const RideMcp = lazy(() => import('./RideMcp'))
 const AroundScreen = lazy(() => import('./AroundScreen'))
 const RideRouteScreen = lazy(() => import('./RideRouteScreen'))
 // Scenic pregenerated 3D worlds (#/scenic/<id>): instant launch, zero backend lookups
@@ -91,6 +92,7 @@ export function RideApp() {
 
   if (restoring) return <progress aria-label={t('rideApp.loading')} />
   if (!enabled) return <ComingSoon />
+  if (new URLSearchParams(location.search).get('mcp') === '1') return <Suspense fallback={null}><RideMcp /></Suspense>
   if (gated) {
     return <main className="mx-auto max-w-lg space-y-5 p-6">
       <h1 className={TAB_TITLE}>Real roads need a connected account</h1>

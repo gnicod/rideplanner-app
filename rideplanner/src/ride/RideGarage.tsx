@@ -1,3 +1,4 @@
+import { mcpCopy, mcpGuide } from './mcp-copy'
 import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
 import { FIELD } from '../components/ui/styles'
 import { readGuestFtpW, writeGuestFtpW } from '../lib/race/adaptive-ftp'
@@ -65,6 +66,7 @@ export default function RideGarage({ page }: { page: Section }) {
   const [locker, setLocker] = useState(false)
   const owner = isAuthenticated ? user?.sub : DEVICE
   const copy = lockerCopy(i18n.language)
+  const mcp = mcpCopy(i18n.language)
   const legacy = page === 'garage'
   const kit = page === 'rider' || page === 'bike'
   const settings = page === 'settings' || page === 'preferences'
@@ -93,6 +95,14 @@ export default function RideGarage({ page }: { page: Section }) {
         {kit && owner && <TrophyShelf key={owner} owner={owner} bike onEquip={() => refreshPreview(n => n + 1)} />}
       </div>}
       {legacy && <DeviceHistory guest={!isAuthenticated} />}
+      {page === 'connections' && <section className={CARD + ' space-y-3 p-4'} data-testid="mcp-settings">
+        <h2 className={H2}>Ride MCP</h2>
+        <p className={HINT}>{mcp.hint}</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <a className={BUTTON_SECONDARY} href="./?mcp=1" target="_blank" rel="noopener noreferrer">{mcp.open}</a>
+          <a className="text-sm text-accent underline" href={mcpGuide} target="_blank" rel="noopener noreferrer">{mcp.guide}</a>
+        </div>
+      </section>}
       {page === 'connections' && isAuthenticated && user?.sub && <GarageStrava key={user.sub} />}
       {(legacy || page === 'connections') && (isAuthenticated ? <GarageIntervals /> :
         !legacy && <MenuLink page="profile" icon={UserRound} label={t('rideApp.logIn')} />)}

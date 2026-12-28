@@ -40,8 +40,15 @@ export class TrainingPlanDto {
   @IsIn(['endurance', 'climbing', 'ftp', 'weightLoss'])
   goal: 'endurance' | 'climbing' | 'ftp' | 'weightLoss'
 
-  @IsIn([30, 45, 60])
-  minutes: 30 | 45 | 60
+  @IsIn([20, 30, 45, 60])
+  minutes: 20 | 30 | 45 | 60
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(7)
+  @ArrayMaxSize(7)
+  @IsIn([0, 20, 30, 45, 60], { each: true })
+  dayMinutes?: number[]
 
   @IsInt()
   @Min(1)

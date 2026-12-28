@@ -8,6 +8,7 @@ import type { IntervalsData } from '../../lib/indoor/intervals'
 import { readPlan, savePlan, type SavedPlan } from '../../lib/indoor/plan-sync'
 import type { TokenGetter } from '../../lib/indoor/ride-sync'
 import { DURATIONS, GOALS, goalWeeks, planWeek, type Duration, type TrainingPlan, type TrainingWeek } from '../../lib/indoor/weekly-plan'
+import { SESSIONS } from '../../lib/indoor/ride-workouts'
 import { localDate } from '../../lib/indoor/workout'
 import { useRideFtp } from '../../hooks/use-ride-ftp'
 import { CoachCalendar } from './CoachCalendar'
@@ -83,8 +84,24 @@ function PlanEditor({ initial, history, save, cancel }: {
           })}
         </div>
       </fieldset>
+      <fieldset className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
+        <legend className="mb-1 font-medium">{t('rideApp.plan.dailyTime')}</legend>
+        {preview.days.map(({ day }, index) => draft.days.includes(index) && (
+          <label key={index} className="min-w-0 capitalize">{full.format(day)}
+            <select className={SELECT} data-testid={'plan-minutes-' + index} value={draft.dayMinutes?.[index] ?? 0}
+              onChange={event => {
+                const dayMinutes = draft.dayMinutes?.slice() ?? Array<Duration | 0>(7).fill(0)
+                dayMinutes[index] = Number(event.target.value) as Duration | 0
+                setDraft({ ...draft, dayMinutes })
+              }}>
+              <option value={0}>{t('rideApp.plan.usual')} · {draft.minutes} min</option>
+              {DURATIONS.map(m => <option key={m} value={m}>{m} min</option>)}
+            </select>
+          </label>
+        ))}
+      </fieldset>
       <p className="text-xs text-text-muted" role="status">{t(valid ? 'rideApp.plan.flex' : 'rideApp.plan.invalid')}</p>
-      {valid && <Agenda week={preview} minutes={draft.minutes} />}
+      {valid && <Agenda week={preview} />}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="min-h-11 flex-1 rounded-xl bg-accent px-3 font-semibold text-accent-foreground disabled:opacity-50"
           disabled={!valid}>{t('rideApp.plan.save')}</button>
@@ -116,7 +133,7 @@ function GoalProgress({ plan, history, calendar }: { plan: TrainingPlan; history
   </div>
 }
 
-function Agenda({ week, minutes }: { week: TrainingWeek; minutes: number }) {
+function Agenda({ week }: { week: TrainingWeek }) {
   const { t, i18n } = useTranslation()
   const label = new Intl.DateTimeFormat(i18n.language, { weekday: 'short', day: 'numeric' })
   return (
@@ -131,7 +148,7 @@ function Agenda({ week, minutes }: { week: TrainingWeek; minutes: number }) {
               {d.movedFrom && <span className="block text-xs">{t('rideApp.plan.moved', { day: label.format(d.movedFrom) })}</span>}
             </span>
             {d.status === 'done' && <Check size={16} aria-hidden="true" />}
-            {d.session && <span className="text-xs tabular-nums">{minutes} min</span>}
+            {d.session && <span className="text-xs tabular-nums">{SESSIONS[d.session].minutes} min</span>}
           </li>
         ))}
       </ol>
@@ -218,7 +235,7 @@ export function WeeklyCoach({ focus, calendar, scenicHref, owner, history, direc
               <span className="tabular-nums">{t('rideApp.plan.progress', { n: week.done, total: plan.rides })}</span>
               <ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
             </summary>
-            <Agenda week={week} minutes={plan.minutes} />
+            <Agenda week={week} />
             <div className="mt-1 flex flex-wrap justify-between gap-2">
               <button type="button" className={LINK} onClick={() => setEditing(true)}>{t('rideApp.plan.edit')}</button>
               <button type="button" className="min-h-11 text-text-muted underline" onClick={() => void save(null)}>{t('rideApp.plan.stop')}</button>

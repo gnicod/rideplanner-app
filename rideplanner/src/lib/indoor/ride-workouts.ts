@@ -28,6 +28,10 @@ function repeats(count: number, work: ReturnType<typeof block>, rest: ReturnType
 
 // IntervalAI web/src/lib/coach/workouts/{recovery,endurance,tempo,sweetspot,threshold}.ts
 export const SESSIONS = {
+  quickSpin: session('recovery', block(20, 50)),
+  quickBase: session('endurance', warmup(4), block(12, 65), cooldown(4)),
+  quickTempo: session('tempo', warmup(5), block(11, 80), cooldown(4)),
+  quickReps: session('intervals', warmup(5), ...repeats(3, block(2, 95, 'on'), block(2, 55, 'off')), cooldown(5)),
   recovery: session('recovery', block(30, 55)),
   flush: session('recovery', block(45, 52)),
   coffee: session('recovery', block(60, 58)),
