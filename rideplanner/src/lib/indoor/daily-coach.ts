@@ -116,7 +116,7 @@ export interface DailyPick { id: RideSession; reason: DailyReason }
 
 // The selector uses time, the previous hard day, recent outcomes by category
 // and a two-week repeat penalty. Only use signals we actually have in RidePlanner.
-export function dailyPick(history: TrainingRide[], minutes: 30 | 45 | 60, now: number, tired = false): DailyPick {
+export function dailyPick(history: TrainingRide[], minutes: 20 | 30 | 45 | 60, now: number, tired = false): DailyPick {
   const today = localDate(new Date(now))
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)

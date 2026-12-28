@@ -84,7 +84,7 @@ export function WorkoutLibrary() {
       return id ? { reason: 'schedule', id } as const : null
     }
     if (reason === 'plan' && score === null) return null
-    const pick = dailyPick(current.daily.rides, minutes === 30 || minutes === 60 ? minutes : 45, current.daily.asOf, reason !== 'plan')
+    const pick = dailyPick(current.daily.rides, minutes === 20 || minutes === 30 || minutes === 60 ? minutes : 45, current.daily.asOf, reason !== 'plan')
     if (pick.reason === 'completed') return null
     return { reason, id: pick.id, daily: reason === 'plan' ? pick.reason : null } as const
   }, [current, ftp, date, minutes])

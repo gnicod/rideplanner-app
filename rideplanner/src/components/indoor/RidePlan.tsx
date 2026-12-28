@@ -11,7 +11,7 @@ import type { Readiness } from '../../lib/indoor/intervals'
 import type { WorkoutPick } from '../../lib/indoor/erg-selection'
 import type { RideRecord } from '../../lib/indoor/recorder'
 import { recentCoachRides } from '../../lib/indoor/ride-store'
-import { type TrainingPlan, type Duration } from '../../lib/indoor/weekly-plan'
+import { DURATIONS, type TrainingPlan, type Duration } from '../../lib/indoor/weekly-plan'
 import { RIDE_SESSIONS, rideWorkout, SESSIONS, type Intensity, type RideSession } from '../../lib/indoor/ride-workouts'
 import { localDate } from '../../lib/indoor/workout'
 import { useRideFtp } from '../../hooks/use-ride-ftp'
@@ -143,8 +143,8 @@ export function RidePlan({ goal, focus, scenicHref, owner, history, readiness, l
       <CoachPlan scheduled={!!planned && !choice && !showReason} simple={!!scenicHref} startGroup={history !== undefined} key={plan.id + ':' + ftp} plan={plan} advice={advice} onPick={onPick}
         readiness={readiness} load={load} daily={reason} purpose={t('rideApp.purpose.' + session)} />
       {pick && advice.reason !== 'rest' && (!scenicHref || destination === null) && (
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-bg-sunken p-1" role="group" aria-label={t('rideApp.library.time')}>
-          {([30, 45, 60] as const).map(m => (
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-bg-sunken p-1" role="group" aria-label={t('rideApp.library.time')}>
+          {DURATIONS.map(m => (
             <button type="button" key={m} aria-pressed={choice ? plan.totalSeconds === m * 60 : minutes === m}
               className="min-h-11 rounded-lg text-sm font-medium aria-pressed:bg-bg-card aria-pressed:text-accent"
               onClick={() => { setChoice(null); setMinutes(m) }}>{m} min</button>
@@ -158,7 +158,7 @@ export function RidePlan({ goal, focus, scenicHref, owner, history, readiness, l
           <select value={session} onChange={event => {
             const next = event.target.value as RideSession
             setChoice(next)
-            setMinutes(SESSIONS[next].minutes as 30 | 45 | 60)
+            setMinutes(SESSIONS[next].minutes as Duration)
             setTired(false)
           }}
             className="min-h-11 w-full max-w-full truncate bg-bg-card font-display text-xl font-bold text-text-main">

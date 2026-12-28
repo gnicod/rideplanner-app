@@ -3,13 +3,15 @@ import { SESSIONS, matchingSessions, type Intensity, type RideSession } from './
 import { localDate } from './workout'
 
 export const GOALS = ['endurance', 'climbing', 'ftp', 'weightLoss'] as const
-export const DURATIONS = [30, 45, 60] as const
+export const DURATIONS = [20, 30, 45, 60] as const
 export type Duration = typeof DURATIONS[number]
 
 export interface TrainingPlan {
   goal: typeof GOALS[number]
   rides: number
   minutes: Duration
+  /** Monday first. Zero inherits the usual session length. */
+  dayMinutes?: (Duration | 0)[]
   /** Monday is zero. Extra available days can absorb missed rides. */
   days: number[]
   startsOn: string
@@ -24,6 +26,10 @@ export type PlanDay = {
   status: 'done' | 'off' | 'missed' | 'skipped' | 'rest' | 'ride'
   session?: RideSession
   movedFrom?: Date
+}
+
+export function minutesFor(plan: TrainingPlan, day: Date) {
+  return plan.dayMinutes?.[(day.getDay() + 6) % 7] || plan.minutes
 }
 
 export function sessionFor(minutes: Duration, intensity: Intensity): RideSession {
@@ -77,7 +83,7 @@ export function planWeek(plan: TrainingPlan, history: DailyHistory) {
   const open = available.filter(d => d.date >= today && d.status === 'off' &&
     !exceptions.has(d.date) && d.date !== plan.eventDate)
   const remaining = Math.min(open.length, Math.max(0, plan.rides - done - reserved))
-  const daily = dailyPick(rides, plan.minutes, asOf, verdict === 'easy')
+  const daily = dailyPick(rides, minutesFor(plan, current.day), asOf, verdict === 'easy')
   const light = ['race', 'hard', 'outdoor', 'recent', 'tired'].includes(daily.reason)
   let previous = -2
   let assigned = 0
@@ -95,12 +101,12 @@ export function planWeek(plan: TrainingPlan, history: DailyHistory) {
       (slot === 0 || (plan.rides >= 4 && slot === 2))
     let intensity: Intensity = 'endurance'
     if (day === current && light && quality) {
-      deferred = sessionFor(plan.minutes, plan.goal === 'ftp' && slot === 0 ? 'intervals' : 'tempo')
+      deferred = sessionFor(minutesFor(plan, day.day), plan.goal === 'ftp' && slot === 0 ? 'intervals' : 'tempo')
     }
     if (adjacent || (day === current && light)) intensity = 'recovery'
     else if (quality) intensity = plan.goal === 'ftp' && slot === 0 ? 'intervals' : 'tempo'
     day.status = 'ride'
-    day.session = sessionFor(plan.minutes, intensity)
+    day.session = sessionFor(minutesFor(plan, day.day), intensity)
     if (target.date < day.date && target.status !== 'done') {
       day.movedFrom = target.day
     }
@@ -123,25 +129,25 @@ export function planWeek(plan: TrainingPlan, history: DailyHistory) {
         day.status = 'off'
       } else {
         day.status = 'ride'
-        day.session = sessionFor(plan.minutes, override)
+        day.session = sessionFor(minutesFor(plan, day.day), override)
       }
     }
     if (day.session && (day === current && light || until !== null && until >= 1 && until <= 2)) {
-      day.session = sessionFor(plan.minutes, 'recovery')
+      day.session = sessionFor(minutesFor(plan, day.day), 'recovery')
     }
   }
   // Rotate after applying swaps, rest days and the pre-event taper.
   const upcoming: RideSession[] = []
   for (const day of days) {
     if (!day.session) continue
-    day.session = chooseSession(plan.minutes, SESSIONS[day.session].intensity, rides, asOf, plan.goal, upcoming)
+    day.session = chooseSession(minutesFor(plan, day.day), SESSIONS[day.session].intensity, rides, asOf, plan.goal, upcoming)
     upcoming.push(day.session)
   }
-  if (deferred) deferred = chooseSession(plan.minutes, SESSIONS[deferred].intensity, rides, asOf, plan.goal)
   assigned = days.filter(d => d.session).length
   const moved = days.filter(d => d.movedFrom).length
   const spare = deferred && available.find(d => d.date > today && d.status === 'off' && !exceptions.has(d.date)
     && (!plan.eventDate || Date.parse(plan.eventDate) - Date.parse(d.date) > 2 * 86400000))
+  if (deferred && spare) deferred = chooseSession(minutesFor(plan, spare.day), SESSIONS[deferred].intensity, rides, asOf, plan.goal)
   const proposal = spare && deferred && moveSession(plan, { ...current, session: deferred }, spare, today)
   return {
     suggestion: proposal && spare && deferred && proposal !== plan ? { plan: proposal, day: spare.day, session: deferred } : null,
