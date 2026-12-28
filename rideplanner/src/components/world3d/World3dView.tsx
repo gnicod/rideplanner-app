@@ -1,3 +1,4 @@
+import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { useRideAnalytics } from './use-ride-analytics'
 import { DEVICE } from '../../lib/access'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -372,7 +373,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   const vmaxRef = useRef<number | undefined>(undefined)
   // The weather the world draws now (fixed pick or live): the race reads its wind and wet road
   const moodRef = useRef<WeatherMood | null>(null)
-  const radioCueRef = useRef<((kind: RadioCueKind, text: string) => void) | null>(null)
+  const radioCueRef = useRef<((kind: RadioCueKind, call: RadioCall) => void) | null>(null)
   const [raceViewMode, setRaceViewMode] = useState<RaceViewMode>(() => readRaceViewMode(typeof window !== 'undefined' ? safeStorage() : null))
   const race = useRace({ ftpW: est.ftpW, kg: est.kg, cda: est.cda, isDefault: est.isDefault, profileFtpW: est.profileFtpW }, (f, racing, vmax) => {
     draftRef.current = f
@@ -380,7 +381,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     const base = baseRiderRef.current
     if (base) worldRef.current?.setRider({ ...base, cda: base.cda * f, vmax: vmaxRef.current })
     ride.session.setDraft(f)
-  }, raceStage, onOneDayRace, (kind, text) => radioCueRef.current?.(kind, text), raceViewMode === 'tv' && !hudHidden)
+  }, raceStage, onOneDayRace, (kind, call) => radioCueRef.current?.(kind, call), raceViewMode === 'tv' && !hudHidden)
   const raceRef = useRef(race)
   useEffect(() => { raceRef.current = race })
   const sampleHud = useCallback((frame: HudState) => {

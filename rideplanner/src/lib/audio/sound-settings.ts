@@ -85,9 +85,9 @@ export function subscribeSound(f: () => void): () => void {
 export function getRadioVoice(): boolean {
   if (radioVoice !== null) return radioVoice
   try {
-    radioVoice = storage()?.getItem(RADIO_VOICE_KEY) === '1'
+    radioVoice = storage()?.getItem(RADIO_VOICE_KEY) !== '0'
   } catch {
-    radioVoice = false
+    radioVoice = true
   }
   return radioVoice
 }

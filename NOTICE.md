@@ -13,3 +13,10 @@ The [browser dependency inventory](rideplanner/public/dependencies.txt) and [API
 Included visual assets comprise the application icons, in-engine world thumbnails and original generated model libraries. No rights to external map tiles, third-party logos, geographic databases or personal ride recordings are granted.
 
 The [Terrae source distribution](rideplanner/vendor/README.md) includes the AGPL-3.0-only source, tests and build scripts for the standalone release used by the browser and API.
+
+## Race radio
+
+The original team director lines in `rideplanner/src/lib/audio/director` were
+synthesized with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+(Apache-2.0) and processed for radio playback. Only the rendered audio ships
+with the app. No model weights or voice profiles are distributed.
