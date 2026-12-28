@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { apiClient } from '../services/api-client'
 import { scenicRoute } from './scenic-routes'
-import { TOURS, WORLD_TOURS, previewStage, tourCourse } from './scenic-tours'
+import { TOURS, WORLD_TOURS, championshipCourse, previewStage, tourCourse } from './scenic-tours'
 import { QUICK_MINUTES, quickCourses } from './quick-race'
 import { lastWorld } from './world-selection'
 import { FIELD } from '../components/ui/styles'
@@ -114,7 +114,7 @@ export default function RaceNewScreen({
   const calEvent = worlds ? worldEvent(worlds, i18n.language) : calendarEventBySlug(calendar)
   const calYear = calendarYear ?? currentSeasonYear()
   const calTour = calEvent
-    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: calendarEventStages(calEvent) }
+    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: worlds ? [] : calendarEventStages(calEvent) }
     : undefined
   const region = WORLD_TOURS.find(item => item.id === tourId)
   const [first, setFirst] = useState(() => WORLD_TOURS.indexOf(lastWorld()))
@@ -153,17 +153,20 @@ export default function RaceNewScreen({
   const history = useRaceHistory(adaptive)
   const seedPower = raceSeed(user.kg, history ?? user.profileFtpW)
   const seedFtpW = adaptive || !ftpOk ? seedPower.ftpW : ftpN
-  const regional = useMemo(() => {
-    if (!region) return
+  const edition = worlds?.edition
+  const discipline = worlds?.discipline
+  const timed = useMemo(() => {
+    if (!region && !(edition && discipline)) return
     const rider = riderFrom({ weightKg: user.kg, ftpW: seedFtpW }, { effort: 'race' })
-    const stages = regionalStages(region, minutes, rider)
+    const stages = region ? regionalStages(region, minutes, rider)
+      : [championshipCourse(edition!, discipline!, minutes, rider)]
     return {
       picks: stages.map(stage => previewStage(stage, rider)),
       formats: stages.map(stage => stage.format),
     }
-  }, [region, minutes, user.kg, seedFtpW])
-  const picks = regional?.picks ?? customPicks
-  const formats = regional?.formats ?? customFormats
+  }, [region, edition, discipline, minutes, user.kg, seedFtpW])
+  const picks = timed?.picks ?? customPicks
+  const formats = timed?.formats ?? customFormats
 
   useEffect(() => {
     if (tour || !isAuthenticated) return
@@ -270,9 +273,9 @@ export default function RaceNewScreen({
       <h1 className={TAB_TITLE + ' mt-1'}>{tour?.name ?? t('rideApp.newRaceTitle')}</h1>
 
       <div className="mt-5 flex flex-col gap-7">
-        {region && (
+        {(region || worlds) && (
           <Choice label={t('rideApp.stageLength')} value={minutes} options={STAGE_RACE_DURATIONS}
-            text={min => t('rideApp.scenicMinutes', { min })} onPick={setMinutes} testId="regional-duration" />
+            text={min => t('rideApp.scenicMinutes', { min })} onPick={setMinutes} testId={worlds ? "championship-duration" : "regional-duration"} />
         )}
         {worlds ? null : tour ? (
           <p className="text-sm text-text-muted">

@@ -53,11 +53,6 @@ export function worldWords(lang: string) {
   return lang.startsWith('fr') ? words.fr : lang.startsWith('es') ? words.es : words.en
 }
 
-const courses = {
-  road: ['tour-tossa', 'tour-maresme', 'tour-faucille', 'tour-herisson'],
-  itt: ['tour-chalain', 'tour-garraf', 'tour-clairvaux'],
-}
-
 export function worldEvent({ edition, discipline }: Pick<Championship,'edition'|'discipline'>, lang: string): CalendarTemplate {
   const w = worldWords(lang)
   return { slug: `worlds-${edition}-${discipline}`, name: `${w.title} ${edition} · ${w[discipline]}`,
@@ -69,6 +64,5 @@ export function parseWorldEvent(slug: string | undefined) {
   if (!m) return
   const discipline = m[2] as Championship['discipline']
   const edition = Number(m[1])
-  const routes = courses[discipline]
-  return { edition, discipline, route: routes[(edition - 1) % routes.length] }
+  return { edition, discipline }
 }

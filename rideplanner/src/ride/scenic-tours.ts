@@ -1,4 +1,6 @@
-import { regionalCourse } from './regional-stages'
+import type { StageRaceDuration } from './world-stage-races'
+import type { Rider } from '../lib/ride-time'
+import { regionalCourse, regionalStages } from './regional-stages'
 import type { StageStyle } from '../../packages/terrae-worlds/scenery'
 import { riderFrom, stretchSeconds } from '../lib/ride-time'
 import { scenicRoute, type ScenicCourse } from './scenic-routes'
@@ -170,4 +172,12 @@ export function previewStage(stage: ScenicCourse, rider = RACE_RIDER) {
   for (let i = 1; i < elevationData.length; i++) gain += Math.max(0, elevationData[i].elevation - elevationData[i-1].elevation)
   const durationMin = Math.round(stretchSeconds(elevationData, 0, elevationData.length - 1, rider) / 60)
   return { id: stage.id, name: stage.name, totalDistance, elevationGain: Math.round(gain), durationMin }
+}
+
+// Both events visit the same host region. The saved path fixes the finish
+// even if the rider's power estimate changes between entry and race day.
+export function championshipCourse(edition: number, discipline: 'road' | 'itt', minutes: StageRaceDuration, rider: Rider) {
+  const host = WORLD_TOURS[(edition - 1) % WORLD_TOURS.length]
+  const stages = regionalStages(host, minutes, rider)
+  return stages.find(stage => stage.format === discipline)!
 }
