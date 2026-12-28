@@ -1,4 +1,5 @@
 import { currentOwner, canSync, DEVICE } from '../access'
+import { accountFinishes, finishKey } from './championship-schedule'
 // Account sync for races (ride-app-plan.md A2), on the pattern of lib/indoor/ride-sync.ts: the
 // device keeps every race (race-local.ts) and the account follows. A create or a stage result
 // that can't reach the account (offline or server error) waits in a retry queue,
@@ -166,7 +167,12 @@ export async function syncRace(race: LocalRace, getToken: TokenGetter): Promise<
         }
         const remote = (await got.json()) as AccountRaceDetail
         race.state = remote.state
-        if (remote.results) race.stageResults = remote.results.sort((a,b) => a.stage - b.stage).map(r => r.results)
+        if (remote.results) {
+          const stages = remote.results.sort((a,b) => a.stage - b.stage)
+          race.stageResults = stages.map(r => r.results)
+          race.stageFinishedAt = stages.map(r => Date.parse(r.at))
+          race.completedAt = remote.status === 'finished' ? race.stageFinishedAt.at(-1) : undefined
+        }
         race.pending = []
       } else {
         status = retryable(res.status) ? 'saveQueued' : 'savedLocal'
@@ -214,7 +220,13 @@ export async function addStageResult(
   if (!race || race.state.done >= race.state.stages) return null
   const stage = race.state.done + 1
   race.state = applyStageResults(race.state, res as RaceResults, opts.effortH)
-  if (race.state.done === race.stages.length) race.completedAt = Date.now()
+  const at = Date.now()
+  if (!race.stageFinishedAt) {
+    const synced = accountFinishes()
+    race.stageFinishedAt = Array.from({ length: stage - 1 }, (_, i) => synced.get(finishKey(clientId, i)) ?? race.updatedAt)
+  }
+  race.stageFinishedAt[stage - 1] = at
+  if (race.state.done === race.stages.length) race.completedAt = at
   const wire = toWire(res)
   race.pending.push({ stage, results: wire, ...(opts.rideId ? { rideId: opts.rideId } : {}), ...(opts.effortH ? { effortH: opts.effortH } : {}) })
   race.stageResults = [...(race.stageResults ?? []).slice(0, stage - 1), wire]
@@ -242,7 +254,7 @@ export async function accountRaces(getToken: TokenGetter): Promise<AccountRace[]
   }
 }
 
-type HistoryRow = Pick<AccountRace, 'id' | 'clientId' | 'status' | 'updatedAt'> & { championship: boolean }
+type HistoryRow = Pick<AccountRace, 'id' | 'clientId' | 'status' | 'updatedAt'> & { championship: boolean; stageDates?: string[] }
 
 export async function accountChampionshipHistory(getToken: TokenGetter): Promise<HistoryRow[] | null> {
   const token = await getToken()
