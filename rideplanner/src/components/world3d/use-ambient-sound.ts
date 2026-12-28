@@ -3,11 +3,10 @@
 // with the tab. The hook only gathers what the view knows; the rules are in lib/audio/ambient-mix.ts.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { createAmbientEngine, type AmbientEngine } from '../../lib/audio/ambient-engine'
 import type { RadioCueKind } from '../../lib/audio/ambient-synth'
 import { ambientStateFrom, type AmbientInputs } from '../../lib/audio/ambient-state'
-import { speakRaceRadio } from '../../lib/audio/race-radio-voice'
+import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { getSound } from '../../lib/audio/sound-settings'
 import { biomeAt, type Season, type WeatherMood } from '@terrae/engine/environment'
 import type { ClimbMark } from '../../../packages/terrae-cycling/riding'
@@ -52,15 +51,12 @@ export interface AmbientSound {
   layers: string
   /** Play a Race Radio walkie-talkie cue (and optional spoken DS voice) */
   playSignal(go: boolean): void
-  playRadio(kind: RadioCueKind, text?: string): void
+  playRadio(kind: RadioCueKind, call: RadioCall): void
 }
 
 type AudioCtor = typeof AudioContext
 
 export function useAmbientSound(i: AmbientSoundInput): AmbientSound {
-  const { i18n } = useTranslation()
-  const langRef = useRef(i18n.language)
-  useEffect(() => { langRef.current = i18n.language }, [i18n.language])
   const engineRef = useRef<AmbientEngine | null>(null)
   const [started, setStarted] = useState(false)
   const [layers, setLayers] = useState('')
@@ -141,9 +137,8 @@ export function useAmbientSound(i: AmbientSoundInput): AmbientSound {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one update per HUD frame; the rest is read fresh from refs
   }, [hud])
 
-  const playRadio = useCallback((kind: RadioCueKind, text?: string) => {
-    engineRef.current?.playRadio(kind)
-    if (text) speakRaceRadio(text, langRef.current || 'en', kind !== 'info')
+  const playRadio = useCallback((kind: RadioCueKind, call: RadioCall) => {
+    engineRef.current?.playRadio(kind, call)
   }, [])
 
   const playSignal = useCallback((go: boolean) => engineRef.current?.playSignal(go), [])

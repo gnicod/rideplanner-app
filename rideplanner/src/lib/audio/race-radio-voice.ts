@@ -1,30 +1,91 @@
-// Optional spoken Directeur Sportif Race Radio via browser Web Speech synthesis.
-// Guarded by the per-device toggle and Sound settings; silent in headless/test environments.
+import type { RadioKey } from '../race/race-view'
+import { getRadioVoice, subscribeSound } from './sound-settings'
 
-import { getRadioVoice, getSound } from './sound-settings'
-
-const LANG_MAP: Record<string, string> = {
-  fr: 'fr-FR',
-  es: 'es-ES',
-  en: 'en-GB',
+export interface RadioCall {
+  key: RadioKey | 'fight' | 'launch' | 'victory'
+  variant: number
+  language: string
 }
 
-export function speakRaceRadio(text: string, lang: string, urgent: boolean): void {
-  if (!text || !getRadioVoice()) return
-  const s = getSound()
-  if (s.muted || s.master <= 0 || s.layers.radio <= 0) return
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return
-  try {
-    const synth = window.speechSynthesis
-    if (urgent) synth.cancel()
-    else if (synth.speaking && synth.pending) return
-    const u = new SpeechSynthesisUtterance(text)
-    const code = lang.slice(0, 2).toLowerCase()
-    u.lang = LANG_MAP[code] ?? 'en-GB'
-    u.rate = 1.08
-    u.volume = Math.min(1, s.master * s.layers.radio)
-    synth.speak(u)
-  } catch {
-    // Ignore blocked or unsupported speech synthesis
+// Vite fingerprints the files. Only URLs enter the JS bundle, and the ride
+// service worker caches each transmission after its first use.
+const clips = import.meta.glob<string>('./director/*.mp3', { eager: true, import: 'default', query: '?url' })
+
+export function transmission({ language, key, variant }: RadioCall) {
+  const code = language.slice(0, 2).toLowerCase()
+  const lang = code === 'fr' || code === 'es' ? code : 'en'
+  const count = key === 'attack' ? 3 : key === 'mark' ? 2 : 1
+  const take = variant % count
+  return clips[`./director/${lang}-${key}${take ? take + 1 : ''}.mp3`]
+}
+
+export function raceRadio(ctx: AudioContext, dest: AudioNode) {
+  const buffers = new Map<string, AudioBuffer>()
+  const gain = ctx.createGain()
+  gain.connect(dest)
+  let source: AudioBufferSourceNode | undefined
+  let pending: AbortController | undefined
+  let last: string | undefined
+  let lastAt = -Infinity
+
+  function stop() {
+    pending?.abort()
+    pending = undefined
+    source?.stop()
+    source = undefined
+  }
+  const unsubscribe = subscribeSound(() => {
+    if (!getRadioVoice()) stop()
+  })
+
+  async function play(call: RadioCall, urgent: boolean) {
+    if (!gain.gain.value || !getRadioVoice() || (!urgent && (pending || source))) return
+    const url = transmission(call)
+    if (!url || (url === last && ctx.currentTime - lastAt < 12)) return
+    stop()
+    const request = new AbortController()
+    pending = request
+    const timeout = setTimeout(() => request.abort(), 3000)
+    try {
+      let buffer = buffers.get(url)
+      if (!buffer) {
+        const response = await fetch(url, { signal: request.signal })
+        if (!response.ok) return
+        buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+        if (request.signal.aborted) return
+        buffers.set(url, buffer)
+      }
+      const voice = ctx.createBufferSource()
+      voice.buffer = buffer
+      voice.connect(gain)
+      voice.onended = () => {
+        voice.disconnect()
+        if (source === voice) source = undefined
+      }
+      voice.start()
+      source = voice
+      last = url
+      lastAt = ctx.currentTime
+    } catch {
+      // Cancelled, offline or unsupported audio. Never fall back to captions or device TTS.
+    } finally {
+      clearTimeout(timeout)
+      if (pending === request) pending = undefined
+    }
+  }
+
+  return {
+    stop,
+    volume(value: number) {
+      gain.gain.value = value
+      if (!value) stop()
+    },
+    play,
+    dispose() {
+      stop()
+      unsubscribe()
+      buffers.clear()
+      gain.disconnect()
+    },
   }
 }

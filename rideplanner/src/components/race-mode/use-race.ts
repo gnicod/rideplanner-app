@@ -1,3 +1,5 @@
+import type { RadioCall } from '../../lib/audio/race-radio-voice'
+import { finaleCall } from '../../lib/race/finale-call'
 import { readPlayerTeam } from '../../lib/race/player-team'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -137,7 +139,7 @@ export interface RaceMode {
 
 /**
  * Race mode for the 3D view: the setup choices, the running race (stepped by the world each
- * frame through `provider`), the HUD race panel, race-radio toasts and the results sheet.
+ * frame through `provider`), the HUD race panel, race-radio calls and the results sheet.
  * `onDraft` gets the user's draft factor as it changes (the world's CdA, the trainer's Cw)
  */
 /**
@@ -149,13 +151,13 @@ export function useRace(
   onDraft: (factor: number, racing: boolean, vmax?: number) => void,
   stage: RaceStageContext | null = null,
   onOneDayFinish?: (race: Race, config: FieldConfig, seed: number) => void,
-  onRadio?: (kind: RadioCueKind, text: string) => void,
+  onRadio?: (kind: RadioCueKind, call: RadioCall) => void,
   broadcastOn = false,
 ): RaceMode {
   const tv = useRef(broadcastOn)
   tv.current = broadcastOn
   registerRaceStrings()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const enabled = !!stage || (flagOn('world3d') && flagOn('race'))
   // A stage of a stage race is always a race
   const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
@@ -199,6 +201,7 @@ export function useRace(
   const racingSentRef = useRef(false)
   const vmaxRef = useRef(0)
   const hudAt = useRef(0)
+  const launchUntil = useRef(0)
   const radioAt = useRef(0)
   // The headless finish changes every rider's distance. Keep the last visible
   // bunch for the roll through the arch, independent of the final standings.
@@ -217,20 +220,25 @@ export function useRace(
   useEffect(() => { setupRef.current = setup })
 
   const say = useCallback((r: Race, events: ReturnType<typeof step>['events']) => {
-    const toast = useRouteStore.getState().addToast
-    for (const e of events) {
-      const line = radioFor(r, e)
-      if (!line || line.key === 'finish') continue
-      const now = Date.now()
-      if (!line.you && now - radioAt.current < RADIO_EVERY_MS) continue
-      radioAt.current = now
-      const msg = t(`raceMode.radio.${line.key}_${line.variant}`, line.params)
-      const isWarn = line.key === 'blownYou' || line.key === 'droppedYou' || line.key === 'ttCaught'
-      const cue: RadioCueKind = isWarn ? 'warn' : line.you ? 'urgent' : 'info'
-      onRadioRef.current?.(cue, msg)
-      if (!tv.current || r.data.tt || isWarn) toast(msg, line.key === 'blownYou' || line.key === 'droppedYou' ? 'error' : 'info')
+    const now = Date.now()
+    let selected: ReturnType<typeof radioFor> = null
+    for (const event of events) {
+      // The race event is for the leader. Our director follows the player's wheel.
+      if (event.type === 'flammeRouge' || event.type === 'finish') continue
+      if (event.type === 'attack' && event.group !== r.data.riders[r.data.userId].group) continue
+      const line = radioFor(r, event)
+      if (!line || (!line.you && now - radioAt.current < RADIO_EVERY_MS)) continue
+      if (!selected || line.you) selected = line
     }
-  }, [t])
+    if (!selected) return
+    const { key, you, variant } = selected
+    const warning = key === 'blownYou' || key === 'droppedYou' || key === 'ttCaught'
+    radioAt.current = now
+    onRadioRef.current?.(warning ? 'warn' : you ? 'urgent' : 'info', {
+      key, variant,
+      language: i18n.language,
+    })
+  }, [i18n])
 
   const finish = useCallback((r: Race) => {
     // The user is over the line: the rest of the field rides in at once (headless, 1 s steps)
@@ -240,6 +248,10 @@ export function useRace(
     doneRef.current = r
     const lines = resultLines(r)
     const me = lines.find(line => line.isUser)
+    // A provisional first across the line can change in a time trial or photo finish.
+    if (me?.finished) onRadioRef.current?.('urgent', {
+      key: me.position === 1 ? 'victory' : 'finish', variant: 0, language: i18n.language,
+    })
     const calc = r.data.adaptive ? estimatedRaceFtp(r) : null
     if (me?.finished && raceOwner.current === currentOwner()) rememberRace(r, me.position, calc ?? 0)
     if (stageRef.current) stageRef.current.onFinish(r)
@@ -254,7 +266,7 @@ export function useRace(
     draftRef.current = 1
     racingSentRef.current = false
     onDraftRef.current(1, false)
-  }, [])
+  }, [i18n])
 
   const provider = useMemo(() => {
     if (!race && !results) return null
@@ -268,11 +280,17 @@ export function useRace(
       }
       // On the start ramp: nobody moves until the go
       if (simDt > 0 && !countdownRef.current) {
+        const rider = r.data.riders[r.data.userId]
+        const before = r.course.length - rider.d
         const f = step(r, simDt, powerRef.current, usS - offsetRef.current)
-        if (f.events.length) {
-          if (tv.current) director.current?.push(f.events)
-          say(r, f.events)
-        }
+        if (tv.current && f.events.length) director.current?.push(f.events)
+        const remaining = r.course.length - rider.d
+        const cue = finaleCall(before, remaining, rider.d, r.data.riders, !!r.data.tt)
+        if (cue) {
+          radioAt.current = Date.now()
+          if (cue === 'launch') launchUntil.current = radioAt.current + 2800
+          onRadioRef.current?.('urgent', { key: cue, variant: 0, language: i18n.language })
+        } else if (!rider.finished && f.events.length && Date.now() >= launchUntil.current) say(r, f.events)
         // The user's air (draft × wind) and speed cap (a wet descent), for the world's physics
         const phys = userPhysics(r)
         const draft = phys.cdaK
@@ -321,7 +339,7 @@ export function useRace(
       }
       return stream
     }
-  }, [race, results, say, finish, t])
+  }, [race, results, say, finish, t, i18n])
 
   const start = useCallback((profile: ElevationSample[], offsetM: number, world?: RaceWorld) => {
     setArmed(false)
@@ -391,6 +409,7 @@ export function useRace(
     countdownRef.current = 'grid'
     setCountdown('grid')
     offsetRef.current = offsetM
+    radioAt.current = launchUntil.current = 0
     raceRef.current = r
     doneRef.current = null
     focusGroupRef.current = null

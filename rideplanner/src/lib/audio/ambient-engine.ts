@@ -1,3 +1,4 @@
+import { raceRadio, type RadioCall } from './race-radio-voice'
 // The ambient sound engine: turns the mix (ambient-mix.ts) into Web Audio. Cheap on phones by
 // design: a continuous layer's sources exist only while the layer is audible (they stop a few
 // seconds after it fades out), one-off sounds are capped, the context is suspended while the tab
@@ -34,7 +35,7 @@ export interface AmbientEngine {
   setHidden(hidden: boolean): void
   /** Play a Race Radio walkie-talkie squelch/earpiece cue */
   playSignal(go: boolean): void
-  playRadio(kind: RadioCueKind): void
+  playRadio(kind: RadioCueKind, call?: RadioCall): void
   status(): EngineStatus
   dispose(): void
 }
@@ -117,6 +118,7 @@ function lfo(ctx: BaseAudioContext, hz: number, depth: number, target: AudioPara
 
 export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, rng: () => number = Math.random): AmbientEngine {
   const buffers: NoiseBuffers = makeNoiseBuffers(ctx)
+  let radio: ReturnType<typeof raceRadio> | undefined
   let settings = initial
   let state: AmbientState = IDLE_STATE
   let mix: Mix = mixFor(state, settings)
@@ -442,10 +444,13 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
     },
     setSettings(s) {
       settings = s
+      radio?.volume(volumeGain(s.layers.radio))
+      if (s.muted || !s.master) radio?.stop()
       apply(false)
     },
     setHidden(h) {
       hidden = h
+      if (h) radio?.stop()
       apply(false)
     },
     playSignal(go) {
@@ -465,12 +470,18 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
       tone.stop(end)
       shots.push({ endsAt: end, nodes: [tone, gain], sources: [tone] })
     },
-    playRadio(kind) {
+    playRadio(kind, call) {
       if (disposed || !running || settings.layers.radio <= 0) return
       const now = ctx.currentTime
       prune(now)
       const level = volumeGain(settings.layers.radio)
       if (level <= 0) return
+      if (call) {
+        radio ??= raceRadio(ctx, master)
+        radio.volume(level)
+        radio.play(call, kind !== 'info')
+        return
+      }
       shots.push(radioCueShot(env, now + 0.01, level, kind))
     },
     status() {
@@ -485,6 +496,7 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
     dispose() {
       if (disposed) return
       disposed = true
+      radio?.dispose()
       for (const g of gates) g.dispose()
       for (const o of slow.values()) { o.stop(); o.disconnect() }
       slow.clear()
