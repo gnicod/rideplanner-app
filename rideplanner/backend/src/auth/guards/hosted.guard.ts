@@ -2,6 +2,8 @@ import { ExecutionContext, HttpException, Injectable, SetMetadata } from '@nestj
 import type { Request, Response } from 'express'
 import { JwtAuthGuard } from './jwt-auth.guard'
 
+const MCP_ENDPOINT = Symbol('mcpEndpoint')
+export const McpEndpoint = () => SetMetadata(MCP_ENDPOINT, true)
 const PUBLIC_READ = Symbol('publicRead')
 export const PublicRead = () => SetMetadata(PUBLIC_READ, true)
 
@@ -24,7 +26,8 @@ export class HostedGuard extends JwtAuthGuard {
     const res = http.getResponse<Response>()
     const read = req.method === 'GET' || req.method === 'HEAD'
     if (read && (req.path === '/v1/health' || req.path === '/v1/metrics')) return true
-    const shared = read && Reflect.getMetadata(PUBLIC_READ, context.getHandler()) === true
+    const shared = (read && Reflect.getMetadata(PUBLIC_READ, context.getHandler()) === true) ||
+      Reflect.getMetadata(MCP_ENDPOINT, context.getHandler()) === true
     if (!shared && !(await super.canActivate(context))) return false
 
     const minute = Math.floor(Date.now() / 60000)
