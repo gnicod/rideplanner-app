@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { readSchedule } from '../lib/race/championship-schedule'
+import { accountFinishes, readSchedule } from '../lib/race/championship-schedule'
 import { championships, worldTitle } from '../lib/race/championships'
 import { localRaces, type LocalRace } from '../lib/race/race-local'
 import { hrefFor } from './use-hash-route'
@@ -15,7 +15,7 @@ export function useTitles() {
     let timer: number | undefined
     const refresh = () => void localRaces().then(r => {
       if (!live) return
-      const next = championships(r, readSchedule())
+      const next = championships(r, readSchedule(), Date.now(), accountFinishes())
       set(next)
       window.clearTimeout(timer)
       if (next.opensAt) {
@@ -46,14 +46,14 @@ export function Rainbow({ size = 28 }: { size?: number }) {
   </svg>
 }
 
-export function WorldsPanel() {
+export function WorldsPanel({ availableOnly = false }: { availableOnly?: boolean }) {
   const state = useTitles()
   const { t,i18n } = useTranslation()
-  if (!state) return null
+  if (!state || (availableOnly && !state.eligible && !state.active)) return null
   const w = worldWords(i18n.language)
   const { next, remaining, active, titles, opensAt, schedule } = state
   const event = worldEvent(next,i18n.language)
-  return <section className={CARD + ' mt-4 flex flex-wrap items-center gap-4 p-4'} data-testid="world-championships">
+  return <section className={CARD + ' flex flex-wrap items-center gap-4 p-4 ' + (availableOnly ? 'mb-4' : 'mt-4')} data-testid="world-championships">
     <Rainbow size={58}/>
     <div className="grow">
       <h2 className={H2}>{w.title}</h2>

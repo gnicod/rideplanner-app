@@ -33,3 +33,25 @@ export function nextOpening(schedule: ChampionshipSchedule, completedAt: number)
   if (schedule.mode === 'monthly') return new Date(date.getFullYear(), date.getMonth() + 1, 1)
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + schedule.days)
 }
+
+// Keep only ordinary finishes, scoped like the schedule so offline riders
+// keep their progress without copying every route and rider field.
+const historyKey = () => scopedKey('ride:championship-finishes')
+let memory: { key: string; finishes: Map<string, number> } | undefined
+
+export function saveAccountFinishes(finishes: Map<string, number>) {
+  const key = historyKey()
+  try {
+    localStorage.setItem(key, JSON.stringify([...finishes]))
+    memory = undefined
+  } catch { memory = { key, finishes } }
+}
+
+export function accountFinishes(): ReadonlyMap<string, number> {
+  const key = historyKey()
+  if (memory?.key === key) return memory.finishes
+  try {
+    const entries = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return new Map(entries.filter(([id, at]: [unknown, unknown]) => typeof id === 'string' && Number.isFinite(at)))
+  } catch { return new Map() }
+}

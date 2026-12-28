@@ -1,3 +1,4 @@
+import { WorldsPanel } from './WorldChampionships'
 import { RideLaunch } from './RideLaunch'
 import { WorkoutPreviewContext, type WorkoutPreview } from '../components/indoor/use-workout-preview'
 import { WorldStartMap } from './WorldStartMap'
@@ -219,6 +220,7 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
         <h1 className={PAGE_TITLE}>{t('rideApp.navToday')}</h1>
         <span className="text-sm capitalize text-text-muted">{new Date(date + 'T12:00:00').toLocaleDateString(i18n.language, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
       </div>}
+      {!calendar && <WorldsPanel key={`worlds-${owner}`} availableOnly />}
       {!calendar && route && <RideLaunch key={owner} owner={owner}
         image={(onTour ? tourWorld ?? world : world).id}
         title={onTour ? titleOf(journal.id) + ' → ' + titleOf(destination(journal.id, journal.dir)) : OPEN_WORLDS[world.world].title}

@@ -32,6 +32,11 @@ export class RacesController {
     return this.service.create(req.user, dto)
   }
 
+  @Get('championship-history')
+  championshipHistory(@Request() req: AuthedRequest) {
+    return this.service.championshipHistory(req.user)
+  }
+
   @Get(':id')
   findOne(@Request() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.findOne(req.user, id)

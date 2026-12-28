@@ -17,7 +17,7 @@ import { calendarEventBySlug, calendarEventId, calendarEventMix, calendarEventSt
 import { savedRouteData } from '../lib/saved-route'
 import { createStageRace } from '../lib/race/stage'
 import { parseWorldEvent, worldEvent, worldWords } from './world-championship'
-import { readSchedule } from '../lib/race/championship-schedule'
+import { accountFinishes, readSchedule } from '../lib/race/championship-schedule'
 import { championships } from '../lib/race/championships'
 import { NATIONALITIES, type NationalityCode, currentSeasonYear } from '../lib/race/season-roster'
 import { MAX_STAGES, profilePairs } from '../lib/race/stage-race'
@@ -213,7 +213,7 @@ export default function RaceNewScreen({
     setBusy(true)
     try {
       const races = await localRaces()
-      const current = championships(races, readSchedule())
+      const current = championships(races, readSchedule(), Date.now(), accountFinishes())
       if (worlds && (!current.eligible || current.next.edition !== worlds.edition || current.next.discipline !== worlds.discipline)) {
         navigate(current.active ? { name: 'race', id: current.active.clientId } : { name: 'home', page: 'races' })
         return

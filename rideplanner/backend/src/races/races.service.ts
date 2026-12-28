@@ -133,6 +133,21 @@ export class RacesService {
       }))
   }
 
+  // The recent races list is capped. Only fetch the identifiers and finish
+  // dates needed for qualification, plus unfinished championships to resume.
+  async championshipHistory(auth0User: Auth0User) {
+    const userId = await this.resolveUserId(auth0User)
+    return this.repo.createQueryBuilder('race')
+      .select('race.id', 'id')
+      .addSelect('race.clientId', 'clientId')
+      .addSelect('race.status', 'status')
+      .addSelect('race.updatedAt', 'updatedAt')
+      .addSelect("race.config -> 'championship' IS NOT NULL", 'championship')
+      .where('race.userId = :userId', { userId })
+      .andWhere("(race.status = 'finished' OR race.config -> 'championship' IS NOT NULL)")
+      .getRawMany()
+  }
+
   private async owned(auth0User: Auth0User, id: string): Promise<Race> {
     const userId = await this.resolveUserId(auth0User)
     const race = await this.repo.findOne({ where: { id, userId } })
