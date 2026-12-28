@@ -1,8 +1,9 @@
+import type { Advice } from '../race/director'
 import type { RadioKey } from '../race/race-view'
 import { getRadioVoice, subscribeSound } from './sound-settings'
 
 export interface RadioCall {
-  key: RadioKey | 'fight' | 'launch' | 'victory'
+  key: RadioKey | Advice | 'teamWin' | 'fight' | 'launch' | 'victory'
   variant: number
   language: string
 }

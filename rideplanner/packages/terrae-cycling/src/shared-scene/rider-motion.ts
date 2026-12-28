@@ -14,13 +14,19 @@ const { smoothstep, lerp } = MathUtils
 
 // Slow-motion runout on the short apron beyond the timing line. Integrate
 // the last pedal rate separately so freewheeling never restarts the cranks.
-export function finishMotion(seconds: number, won: boolean, rate: number) {
+export function finishMotion(seconds: number, won: boolean, rate: number, teamWin = false) {
   const t = Math.max(0, seconds)
   const release = smoothstep(t, 0, 1.45)
+  // Punch once before the winner opens both arms. Team-mates salute
+  // with one hand and return to the bars. Others fold over the hoods.
+  const salute = won ? smoothstep(t, .65, 1.4) * (1 - smoothstep(t, 1.6, 2.85))
+    : teamWin ? smoothstep(t, 1.12, 1.88) * (1 - smoothstep(t, 2.75, 3.9)) : 0
+  const spent = won || teamWin ? 0 : smoothstep(t, .5, 2.6) * (1 - .55 * smoothstep(t, 4, 7))
   return {
     distance: .52 * t + 2.6 * (1 - Math.exp(-t * 1.65)),
     crank: rate * (.48 * (1 - Math.exp(-t / .48)) + .065 * t),
-    release,
+    release, salute, spent,
+    punch: salute * Math.sin((t - (won ? 1.4 : 1.88)) * 7),
     victory: won ? smoothstep(t, 1.35, 3.45) : 0,
     pulse: won ? smoothstep(t, 3.45, 4) * Math.sin((t - 4) * 3.6) : 0,
   }
@@ -78,6 +84,8 @@ export class RiderMotion {
     // aligned with the leg solver through the transition out of the saddle.
     const relax = finish?.release ?? 0
     const victory = finish?.victory ?? 0
+    const spent = finish?.spent ?? 0
+    const salute = finish?.salute ?? 0
     const effort = stroke?.effort ?? 0
     const load = (stroke?.drive ?? 0) * (1 - grasp) * (1 - relax)
     const sprint = smoothstep(stroke?.sprint ?? 0, 0, .88) * (1 - grasp) * (1 - relax)
@@ -87,7 +95,7 @@ export class RiderMotion {
     const transfer = Math.cos(crank + .18) * load
     const pump = Math.cos(2 * crank + .57) * load
     const slump = tired * (.12 + .038 * breath)
-    const pitch = .105 * relax + .84 * victory + .016 * (finish?.pulse ?? 0) - .155 * standing - .307 * dip + .022 * tip + (.012 + .008 * tired) * breath - .087 * tired + .034 * this.style * load
+    const pitch = .105 * relax + .12 * salute - .305 * spent + .84 * victory + .016 * (finish?.pulse ?? 0) - .155 * standing - .307 * dip + .022 * tip + (.012 + .008 * tired) * breath - .087 * tired + .034 * this.style * load
       - .145 * tuck - .207 * sprint + (.004 * effort + .014 * standing) * pump
     const roll = transfer * (.013 * effort + .077 * standing + .035 * tired) - .24 * corner
     const twist = Math.cos(crank - .39) * load * (.024 * effort + .062 * standing + .025 * tired) + this.glance * .12
@@ -101,7 +109,7 @@ export class RiderMotion {
     body.position.z += transfer * (.058 * standing + .011 * tired) - corner * .036
     body.updateMatrix()
     head.rotation.set(-roll * .65, this.glance * .88 - .64 * corner + .61 * look * this.side - twist * .81,
-      -.72 * victory + .17 * tip - .12 * dip + .02 * breath - slump + .117 * tuck + .095 * standing + .152 * sprint)
+      -.72 * victory - .29 * spent + .17 * tip - .12 * dip + .02 * breath - slump + .117 * tuck + .095 * standing + .152 * sprint)
     head.position.copy(neck)
     mouth.set(0.136, -0.005, 0).applyQuaternion(head.quaternion).add(neck).applyMatrix4(body.matrix)
     // From cage to mouth, clear the frame on the right, then tilt.
@@ -144,6 +152,12 @@ export function poseArm(
   if (side > 0 && grip > 0) {
     hand.lerp(bottle.position, grip)
     hand.z += 0.031 * grip + 0.094 * grip * (1 - grip)
+  }
+  if (side > 0 && finish?.salute) {
+    const k = finish.salute
+    hand.x = lerp(hand.x, shoulder.x + .21, k)
+    hand.y = lerp(hand.y, shoulder.y + .34 + .12 * finish.punch, k)
+    hand.z = lerp(hand.z, shoulder.z + .16, k)
   }
   if (finish?.victory) {
     // Sweep out past the face, then extend into a V with soft elbows.

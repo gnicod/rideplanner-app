@@ -12,6 +12,7 @@ import { laneSide, RIDER_LANE_M } from '@terrae/engine/environment'
 export type { GhostKind, GhostPosition, GhostMarker } from '../../../packages/terrae-cycling'
 
 export interface RacerAppearance {
+  reaction?: { seconds: number; won: boolean; teamWin: boolean }
   worldKit?: 'rainbow' | 'cuffs'
   glance?: number
   cadence?: number

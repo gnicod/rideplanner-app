@@ -12,6 +12,7 @@
 import type { SlateGroup } from '../../../packages/terrae-cycling'
 import { BIKE_MASS, CRR } from '../ride-time'
 import { MAX_RIDE_SPEED_MS, WHEEL_INERTIA_FACTOR, steadyPower, steadySpeed, stepSpeed, type SpeedRider } from '../../../packages/terrae-cycling/riding'
+import { passingLane } from './passing'
 import { batteryShare, drainBattery, makeBattery, powerCap, type Battery } from './battery'
 import { buildCourse, climbNear, dayKindOf, gradeAhead, gradeAt, lastClimb, type Course, type CourseOptions, type DayKind, type LineKind } from './course'
 import { BIKE_LENGTH_M, DRAFT_FADE_GAP_M, DRAFT_LATERAL_M, draftFactor } from './draft'
@@ -1058,6 +1059,20 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
       }
     }
 
+    // A sheltered rider losing contact follows the last available wheel
+    // instead of waiting for the whole formation to regroup. Stay within
+    // the battery cap, and never close down a team-mate's break.
+    if (r.id !== data.userId && r.intent === 'sit' && !r.bat.blown && holdV >= 0 &&
+        !ech && batteryShare(r.bat) > .3 && i > 0) {
+      const wheel = rs[o[i - 1]]
+      const gap = wheel.d - r.d
+      if (!wheel.finished && wheel.group === r.group && gap > 4 && gap < 12 &&
+          wheel.v > r.v && profileOf(race, wheel.id).team !== p.team) {
+        lat = wheel.lat + lee
+        holdV = Math.max(holdV, wheel.v + Math.min(1.3, (gap - rowM) * .2))
+      }
+    }
+
     // Power: from the target speed, or the aimed power, within what the battery allows
     let cap = powerCap(r.bat, r.intent === 'sprint' ? p.sprintW * (1 + p.form) : Math.min(p.sprintW, r.bat.cp * 1.9))
     if (r.id !== data.userId) {
@@ -1090,7 +1105,8 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
       r.v = stepSpeed(r.v, want, grade, dt, sr)
     }
     r.power = Math.max(0, want)
-    r.latTarget = lat
+    const passing = r.intent === 'attack' || r.intent === 'sprint' || r.intent === 'bridge' || r.intent === 'moveUp'
+    r.latTarget = r.id !== data.userId && passing ? passingLane(rs, o, i, lat) : lat
     const ev = drainBattery(r.bat, r.power, dt)
     if (ev === 'blown') {
       events.push({ type: 'blown', t, rider: r.id })
@@ -1794,27 +1810,32 @@ export function rivalMarkChance(batteryShareLeft: number, mark: number): number 
  * between helpers and leave the last kilometre to the lead-out trains. */
 export function coordinateTeams(race: Race): void {
   const { groups, riders, field, t } = race.data
-  if (groups.length < 2 || t < 45 || race.data.tt) return
+  if (!groups.length || t < 45 || race.data.tt) return
   const bunch = groups.reduce((a, b) => a.members.length >= b.members.length ? a : b)
   if (bunch.members.length < 5) return
   const tail = riders[bunch.members[bunch.members.length - 1]]
   for (const team of field.teams) {
     const leader = riders[team.leaderId]
-    if (!leader || leader.finished || leader.group === bunch.id || leader.v < 3 ||
-        race.course.length - leader.d < 1000 || tail.d - leader.d < 12 || tail.d - leader.d > 85) continue
+    if (!leader || leader.finished || leader.v < 3 || race.course.length - leader.d < 1000) continue
+    // A tired captain losing shelter near the tail gets a short turn
+    // from a fresh team-mate before a split, not only after being dropped.
+    const exposed = leader.group === bunch.id && leader.draft > .9 &&
+      leader.d - tail.d < 5 && batteryShare(leader.bat) < .35 && leader.power > leader.bat.cp * .8
+    if (!exposed && (leader.group === bunch.id ||
+        tail.d - leader.d < 12 || tail.d - leader.d > 85)) continue
     if (riders.some(r => r.intent === 'escort' && r.target === leader.id)) continue
     let best: RiderState | undefined
     for (const id of bunch.members) {
       const p = field.riders[id]
       const r = riders[id]
       if (p.team !== team.id || p.role !== 'domestique' || id === bunch.pullerId ||
-          r.intent !== 'sit' || r.bat.blown || batteryShare(r.bat) < 0.45 || (r.escortUntil ?? 0) > t) continue
+          (exposed && Math.abs(r.d - leader.d) > 15) || r.intent !== 'sit' || r.bat.blown || batteryShare(r.bat) < 0.45 || (r.escortUntil ?? 0) > t) continue
       if (!best || batteryShare(r.bat) > batteryShare(best.bat)) best = r
     }
     if (!best) continue
     setIntent(best, 'escort', t)
     best.target = leader.id
-    best.intentEnd = t + 60
+    best.intentEnd = t + (exposed ? 15 : 60)
     best.escortUntil = t + 150
   }
 }
@@ -1866,7 +1887,7 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
     case 'escort': {
       const leader = data.riders[r.target]
       if (!leader.finished && leader.v >= 3 && t < r.intentEnd && share > 0.22 && toGoM > 800 &&
-          !(leader.group === g.id && g.mode === 'peloton')) return
+          (!(leader.group === g.id && g.mode === 'peloton') || t - r.intentT < 12)) return
       setIntent(r, 'sit', t)
       break
     }

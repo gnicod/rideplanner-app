@@ -280,7 +280,7 @@ export function buildGhosts(scene: THREE.Scene, track: Track, sunDir: THREE.Vect
 export interface RacerScene {
   setTrack(track: Track): void
   /** The racers now (null: no race), once per frame */
-  update(racers: readonly RacerPosition[] | null, usS: number, dt: number, still: boolean): void
+  update(racers: readonly RacerPosition[] | null, usS: number, dt: number, still: boolean, animateFinish?: boolean): void
   /** Racers drawn (review and e2e: canvas data-racers) */
   count(): number
   /** A time trial: every racer on a TT bike, in the aero position */
@@ -370,7 +370,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   const raised = new THREE.Vector3(.45,1.42,0)
   let drawn = 0
   return {
-    update(racers, usS, dt, still) {
+    update(racers, usS, dt, still, animateFinish = !still) {
       let k = 0
       for (const mesh of bands.values()) mesh.count = 0
       for (const batch of batches.values()) batch.reset()
@@ -443,7 +443,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             E.set(lean + (still || tt ? 0 : stroke.rock(a)), at.yaw, r.pitch ?? at.pitch, 'YZX')
             M.makeRotationFromEuler(E).setPosition(at.x, at.y + (r.lift ?? 0), at.z)
             batch.draw(M, col, colourOf(r.secondary ?? r.colour), a, -r.distanceM / .34,
-              still ? Number(stand) : stroke.standing, v, tt, motion, stroke)
+              still ? Number(stand) : stroke.standing, v, tt, motion, stroke, !animateFinish || tt ? undefined : r.reaction)
             detailed++
             continue
           }
