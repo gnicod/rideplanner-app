@@ -31,3 +31,17 @@ it('resolves both Ardennes classics to different playable Ardennes roads', () =>
   })
   expect(stages[0].world?.route).not.toEqual(stages[1].world?.route)
 })
+
+import { worldEvent } from './world-championship'
+
+it('rotates championship courses without changing discipline', () => {
+  for (const discipline of ['road','itt'] as const) {
+    const ids = new Set<string>()
+    for (let edition = 1; edition <= 4; edition++) {
+      const [course] = calendarEventStages(worldEvent({edition,discipline},'en'))
+      expect(course.format).toBe(discipline)
+      ids.add(course.id)
+    }
+    expect(ids.size).toBeGreaterThanOrEqual(3)
+  }
+})

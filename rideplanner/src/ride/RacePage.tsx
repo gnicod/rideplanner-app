@@ -1,3 +1,4 @@
+import { WorldsPodium } from './WorldChampionships'
 import { TeamLabel } from '../components/race-mode/PlayerTeam'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, Bike } from 'lucide-react'
@@ -130,6 +131,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
         </div>
       </header>
 
+      <WorldsPodium race={race} />
       <div role="tablist" aria-label={race.name} className={`mt-5 grid ${tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-xl bg-bg-sunken p-1`}>
         {tabs.map((k) => (
           <button key={k} type="button" role="tab" id={`race-tab-btn-${k}`} aria-label={k === 'results' && !oneDay ? t('raceMode.stageResultsTab') : undefined} aria-selected={tab === k} aria-controls="race-tabpanel" onClick={() => setTab(k)} className={TAB}>

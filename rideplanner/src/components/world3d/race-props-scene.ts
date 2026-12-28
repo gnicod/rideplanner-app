@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { laneSide, orbit } from '@terrae/engine/environment'
 import type { LineProp, PodiumStep, RaceProps } from '../../lib/race/props'
 import { slateText } from '../../lib/race/props'
-import type { Jersey } from '../../../packages/terrae-cycling/jerseys'
+import { RAINBOW, type Jersey } from '../../../packages/terrae-cycling/jerseys'
 import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
 import { tintWhiteOnly, type makeToon, roadProfileY } from '@terrae/engine/scene'
 
@@ -688,7 +688,7 @@ export interface PodiumGeometry {
 }
 
 /** The podium past the finish: three steps with their numbers, the backdrop, the riders in their kits with flowers */
-export function podiumGeometry(track: Track, finishM: number, steps: readonly PodiumStep[]): PodiumGeometry {
+export function podiumGeometry(track: Track, finishM: number, steps: readonly PodiumStep[], worlds = false): PodiumGeometry {
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
@@ -729,7 +729,8 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
     quad(P(0.605, -st.l + half, y0), P(0.605, -st.l - half, y0), P(0.605, -st.l - half, y1), P(0.605, -st.l + half, y1), 256 + (pos - 1) * 96, 160, 256 + pos * 96, 256)
     const rider = steps.find((x) => x.position === pos)
     if (!rider) continue
-    const kit = C(rider.colour)
+    const champion = worlds && pos === 1
+    const kit = C(champion ? '#ffffff' : rider.colour)
     const top = base + st.h + 0.03
     const at = (front: number, left: number, y: number) => P(front, -st.l + left, top + y)
     // Legs (bib shorts, skin, shoes), the jersey, arms, head (a cap in the team colour)
@@ -739,6 +740,7 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
       box(at(0.03, side * 0.1, 0.03), 0.11, 0.03, 0.05, POD.shoe)
     }
     box(at(0, 0, 1.08), 0.12, 0.27, 0.2, kit)
+    if (champion) RAINBOW.forEach((c,i) => box(at(0,0,1.16-i*.04),.123,.02,.203,C(c)))
     k.add(new THREE.OctahedronGeometry(0.13, 0), new THREE.Matrix4().setPosition(at(0, 0, 1.5)), POD.skin)
     box(at(0, 0, 1.6), 0.13, 0.04, 0.13, kit)
     // Arms: the winner holds the flowers up, the others hold them in front
@@ -1184,6 +1186,37 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   const carQ = new THREE.Quaternion()
   const carP = new THREE.Vector3()
   const carS = new THREE.Vector3(1, 1, 1)
+  let arches: THREE.Mesh | undefined
+  let archKey = ''
+  function placeWorldArches(props: RaceProps | null) {
+    const key = props?.worldsStartM == null ? '' : props.worldsStartM + ':' + props.finishM
+    if (key === archKey) return
+    archKey = key
+    if (arches) {
+      scene.remove(arches)
+      arches.geometry.dispose()
+      arches = undefined
+    }
+    if (props?.worldsStartM == null) return
+    const kit = new Kit()
+    for (const [s,start] of [[props.worldsStartM+12,true],[props.finishM,false]] as const) {
+      const p = trackAt(track,s)
+      const [x,z] = tangentAt(track,s,4)
+      const box = (lane: number, height: number, width: number, h: number, colour: string) => {
+        const m = new THREE.Matrix4().makeBasis(v(x,0,z),v(0,1,0),v(-z,0,x))
+        m.setPosition(p.x-z*lane,p.y+height,p.z+x*lane)
+        kit.add(new THREE.BoxGeometry(1,h,width),m,C(colour))
+      }
+      if (start) for (const side of [-1,1]) box(side*ARCH_HALF,2.4,.75,6,'#f9fafb')
+      RAINBOW.forEach((c,i) => {
+        box(0,ARCH_H+(start ? .4 : 1.5)-i*.2,2*ARCH_HALF+.8,.2,c)
+        for (const side of [-1,1]) box(side*ARCH_HALF,4-i*.38,1,.38,c)
+      })
+    }
+    arches = new THREE.Mesh(kit.geometry(),finishSolidMat)
+    arches.userData.kind = 'race-props'
+    scene.add(arches)
+  }
   let finish: { callers: Caller[]; key: string; solid: THREE.Mesh; tex: THREE.Mesh; centre: THREE.Vector3; finishM: number; flammeM: number } | null = null
   const dropFinish = () => {
     if (!finish) return
@@ -1321,7 +1354,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     const key = `${Math.round(props.finishM)}:${steps.map((x) => `${x.id}${x.colour}${x.isUser ? 'u' : ''}`).join(',')}`
     if (podium?.key === key) return
     dropPodium()
-    const g = podiumGeometry(track, props.finishM, steps)
+    const g = podiumGeometry(track, props.finishM, steps, props.worldsStartM != null)
     const solid = new THREE.Mesh(g.solid, finishSolidMat)
     const tex = new THREE.Mesh(g.textured, finishTexMat)
     solid.userData.caster = true
@@ -1411,6 +1444,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       // A loop may start beside its finish on a different bearing. Keep
       // the finish barriers off the grid until the final approach.
       const approaching = riderM === undefined || !props || props.podium || props.flammeRougeM - riderM <= 3000
+      placeWorldArches(props)
       placeFinish(approaching ? props : null, cam)
       placePodium(props)
       placeGantries(props, cam)
@@ -1490,6 +1524,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     },
     stats: () => (gantries ? `${gantries.items.filter((g) => g.solid.visible).length}/${gantries.items.length} lines · ` : '') + (podium ? 'podium · ' : '') + (finish ? `finish ${finish.solid.visible ? 'on' : 'far'} · ` : '') + (st.on ? `moto ${st.leaving ? 'leaving' : 'on'} at ${Math.round(st.target + st.off)} m (${st.off >= 0 ? '+' : ''}${st.off.toFixed(0)} m) lean ${(lean * 57.3).toFixed(0)}°${written ? ` · "${written.replace(/\n/g, ' / ')}"` : ''}` : 'moto off'),
     dispose() {
+      placeWorldArches(null)
       dropFinish()
       dropPodium()
       dropGantries()

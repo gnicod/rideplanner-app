@@ -1,3 +1,4 @@
+import { rainbowPaint } from './rainbow'
 import { BIB_RADIUS } from './rider-fit'
 import * as T from 'three'
 import { RIDER_PAINT, type RiderEquipment, type RiderSlot } from '../shared/rider-equipment'
@@ -102,6 +103,7 @@ class Form {
 }
 
 export function paintPiece(gear: RiderEquipment, slot: RiderSlot, fallback: T.Color) {
+  if (gear[slot]?.rainbow) return rainbowPaint(slot)
   const tone = gear[slot]?.tone
   return tone ? new T.Color(RIDER_PAINT[tone]) : fallback
 }
@@ -338,9 +340,10 @@ function helmet(h: Form, paint: T.Color, cut: number, detail: number) {
 // curved lenses on the split frame. The visor has a deeper, rimless cut.
 function eyewear(h: Form, glass: T.Color, lens: number) {
   const split = lens === 1
-  const shade = glass.clone().multiplyScalar(0.52)
-  const shine = glass.clone().lerp(new T.Color('#c1eeff'), 0.48)
-  const glint = glass.clone().lerp(piping, 0.82)
+  const base = glass.r < 0 ? slate : glass
+  const shade = base.clone().multiplyScalar(0.52)
+  const shine = base.clone().lerp(new T.Color('#c1eeff'), 0.48)
+  const glint = base.clone().lerp(piping, 0.82)
   const frame = split ? piping : ink
   const height = [0.041, 0.051, 0.056][lens]
   for (const s of [-1, 1]) {
@@ -371,7 +374,7 @@ function eyewear(h: Form, glass: T.Color, lens: number) {
         if (i === 5 || (split && (i === 0 || !j || j === segments - 1))) return frame
         if (i === 3 && j === (split ? 6 : 11)) return glint
         if (i === 4 || (i === 3 && (j === 2 || j === segments - 4))) return shine
-        return i < 2 ? shade : glass
+        return i < 2 && glass.r >= 0 ? shade : glass
       },
       false,
     )
@@ -416,7 +419,7 @@ function shoe(k: Palette, gear: RiderEquipment) {
   const f = new Form()
   const cut = gear.shoes?.variant ?? 0,
     upper = paintPiece(gear, 'shoes', k.shoe)
-  const accent = upper.clone().lerp(ink, 0.52)
+  const accent = upper.r < 0 ? ink : upper.clone().lerp(ink, 0.52)
   // Keep the crank spindle at (.01,-.018,0) and the ankle at (-.059,.066,0).
   f.add(new T.BoxGeometry(0.078, 0.016, 0.068).translate(0.01, -0.018, 0), k.comp)
   f.add(new T.BoxGeometry(0.055, 0.014, 0.054).translate(0.01, -0.005, 0), k.sole)

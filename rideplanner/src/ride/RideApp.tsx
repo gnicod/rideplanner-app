@@ -71,7 +71,8 @@ export function RideApp() {
     if (!enabled || !isAuthenticated) return
     const flush = () => {
       void import('../lib/indoor/ride-sync').then((m) => m.flushQueue(getToken)).catch(() => {})
-      void import('../lib/race/race-sync').then((m) => m.flushRaceQueue(getToken)).catch(() => {})
+      void import('../lib/race/race-sync').then((m) => m.flushRaceQueue(getToken))
+        .then(() => import('./ride-races')).then(m => m.restoreChampionships(getToken)).catch(() => {})
     }
     flush()
     window.addEventListener('online', flush)

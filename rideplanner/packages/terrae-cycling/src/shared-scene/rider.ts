@@ -1,3 +1,5 @@
+import { paintRainbowEquipment, rainbowBand, timeTrialCuff, torsoBand } from './rainbow'
+import type { WorldKitProps } from '../engine/jerseys'
 import { SEATED_HIP as HIP, ROAD_SHOULDER as SH, SADDLE_TOP } from './rider-fit'
 // The rider and bike from the style study: toon body, ink outline, vermilion jersey and white
 // helmet, legs pedalling by 2-bone IK. Faces +x; y up.
@@ -81,7 +83,7 @@ export interface Rider {
   group: THREE.Group
   pose(crank: number, wheel: number, standK?: number, motion?: RiderMotion, speed?: number, stroke?: PedalStroke, coast?: RaceProps['coast']): void
   /** Race mode: the leader's jersey the rider wears (null: the own kit) */
-  setJersey(j: Jersey | null, team?: RaceProps['userKit']): void
+  setJersey(j: Jersey | null, team?: RaceProps['userKit'], props?: WorldKitProps | null): void
   /** A time trial: the TT bike and the aero position (tt-geometry.ts) */
   setTT(on: boolean): void
   /** Garage close-up of the road bike. */
@@ -369,6 +371,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
         }`)
     }
   }
+  if (Object.values(gear).some(piece => piece.rainbow)) paintRainbowEquipment(mBody)
   const outline = inkMat('#1b1f2b', 0.009)
   const stitching = inkMat('#1b1f2b', 0.004)
   // A soft contact shadow under the wheels: the rider sits on the road at every light (phones too)
@@ -536,8 +539,39 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
       for (let q = 0; q < 3; q++) col.setXYZ(t * 3 + q, c.r, c.g, c.b)
     }
   }
-  const setJersey = (j: Jersey | null, team?: RaceProps['userKit']) => {
-    if (j === worn && team === teamKit) return
+  let decoration: WorldKitProps['userWorldKit']
+  let national: string | undefined
+  const bands = new Map<THREE.Object3D, THREE.Mesh[]>()
+  function decorate(parent: THREE.Object3D, on: boolean, create: () => THREE.BufferGeometry[]) {
+    if (on && !bands.has(parent)) {
+      bands.set(parent, create().map(geo => {
+        geos.push(geo)
+        const mesh = new THREE.Mesh(geo,mBody)
+        parent.add(mesh)
+        return mesh
+      }))
+    }
+    for (const mesh of bands.get(parent) ?? []) mesh.visible = on
+  }
+  function updateBands() {
+    decorate(roadBody, decoration === 'rainbow', () => [torsoBand(HIP,SH,true)])
+    for (const arm of joints) decorate(arm.upper, !!decoration, () => [
+      rainbowBand(new THREE.Vector3(0,.19,0), new THREE.Vector3(0,.04,0), .052,.056),
+    ])
+    if (tt) {
+      // The skinsuit is one merged mesh, including both sleeves.
+      const parent = tt.torso
+      decorate(parent, !!decoration, () => [timeTrialCuff(-1), timeTrialCuff(1), torsoBand(TT_FRAME.HIP,TT_FRAME.SH)])
+      const chest = bands.get(parent)?.[2]
+      if (chest) chest.visible = decoration === 'rainbow'
+    }
+  }
+  const setJersey = (j: Jersey | null, team?: RaceProps['userKit'], props?: WorldKitProps | null) => {
+    const next = j ? undefined : props?.userWorldKit
+    if (j === worn && team === teamKit && decoration === next && national === props?.nationalColour) return
+    decoration = next
+    national = props?.nationalColour
+    updateBands()
     teamKit = team
     baseKit = team ? { jersey: C(team.primary), stripe: C(team.secondary) } : ordinary
     worn = j
@@ -552,7 +586,11 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     }
   }
   const paintKit = (j: Jersey | null, jerseyTris: number[], stripeTris: number[]) => {
-    if (!j) {
+    if (!j && (decoration === 'rainbow' || national)) {
+      const colour = C(national ?? '#fafafa')
+      paint(jerseyTris, () => colour)
+      paint(stripeTris, () => colour)
+    } else if (!j) {
       paint(jerseyTris, () => baseKit.jersey)
       paint(stripeTris, () => baseKit.stripe)
     } else if (j === 'polka') {
@@ -596,7 +634,8 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
       const k = kitOf(tt.body)
       kits.push(k)
       // Already in a leader's jersey: the skinsuit too
-      if (worn || earned || teamKit) {
+      updateBands()
+      if (worn || earned || teamKit || decoration || national) {
         col = k.col
         paintKit(worn, k.jerseyTris, k.stripeTris)
       }

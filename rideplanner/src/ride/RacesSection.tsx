@@ -1,3 +1,4 @@
+import { WorldsPanel } from './WorldChampionships'
 import { SeriesCard, seriesPreview } from './RaceCard'
 import { DurationLimit } from './DurationLimit'
 import { segmentSpeed, riderFrom } from '../lib/ride-time'
@@ -100,6 +101,7 @@ export function RacesSection() {
         </a>
       </div>
 
+      <WorldsPanel />
       {items && items.length > 0 && <div className="mt-4">
         <DurationLimit value={limit} change={setLimit} stage />
         {!visible.length && <p role="status" className={HINT}>{t('rideApp.libraryEmpty')}</p>}

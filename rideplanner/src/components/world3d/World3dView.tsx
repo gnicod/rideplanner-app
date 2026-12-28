@@ -11,6 +11,8 @@ import { LandmarkSeal } from './LandmarkSeal'
 import { LiveNotices } from '../../lib/indoor/live-notices'
 import { ClimbClock } from './ClimbClock'
 import { WorldMapButton } from './OpenWorldMap'
+import { championships, hasRainbowPaint } from '../../lib/race/championships'
+import { localRaces } from '../../lib/race/race-local'
 import { challenge, nameClimbs, savedKit } from '../../lib/free-ride/passport'
 import { chosenFinish } from '../../lib/indoor/career'
 import { regionProgress } from '../../lib/free-ride/region-progress'
@@ -874,6 +876,12 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         })
         const [pending, scene] = await Promise.all([pendingReady, renderer, modelsReady])
         if (ctrl.signal.aborted) return
+        const storage = safeStorage()
+        let kit = savedKit(storage, true)
+        if (Object.values(kit?.equipment ?? {}).some(piece => piece.rainbow)
+            && !hasRainbowPaint(championships(await localRaces()))) kit = savedKit(storage)
+        if (ctrl.signal.aborted) return
+        const riderKit = { ...chosenFinish(ride.coachOwner), ...(kit ?? { body: '#ec372a', band: '#f2f1ec' }) }
         if (scenicWorld && 'createScenicWorld' in scene) {
           const { createScenicWorld } = scene
           const { buildAtelierWorldData } = await import('../../../packages/atelier/src')
@@ -913,6 +921,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
             ? startMParam
             : (resumeM ?? lastDistRef.current ?? (Number.isFinite(startKm) ? startKm * 1000 : 0))
           const worldOpts: WorldOptions = {
+            riderKit,
             endpoints: ENDPOINTS,
             gpuRenderer: gpu.renderer,
             debug: readW3dQuery(),
@@ -992,10 +1001,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
           : (resumeM ?? lastDistRef.current ?? (Number.isFinite(startKm) ? startKm * 1000 : 0))
         // The world streams in around the start; the view shows it once that ground is built
         const worldOpts: WorldOptions = {
-          riderKit: {
-            ...chosenFinish(ride.coachOwner),
-            ...(savedKit(safeStorage()) ?? { body: '#ec372a', band: '#f2f1ec' }),
-          },
+          riderKit,
           endpoints: ENDPOINTS,
           gpuRenderer: gpu.renderer,
           scenic,

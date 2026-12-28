@@ -1,3 +1,4 @@
+import { worldKit } from './championships'
 // The race props for the 3D world (race-mode-plan.md §3–4), the interface agreed with Kenji's
 // props module: the moto ardoisier with its slate, the finish arch, the flamme rouge banner,
 // the sprint and KOM banners and the podium. Pure: a function of the race state. Distances
@@ -37,9 +38,10 @@ export function racerAppearance(race: Race, id: number): RacerAppearance & { col
   const { field, config } = race.data
   const team = field.teams.find(t => t.id === field.riders[id].team)
   const jersey = config.jerseys?.[id]
-  const colour = jersey ? JERSEY_COLOURS[jersey] : team?.kit.primary ?? '#888888'
+  const paint = worldKit(config, field.riders[id])
+  const colour = paint === 'rainbow' ? '#ffffff' : jersey ? JERSEY_COLOURS[jersey] : team?.kit.primary ?? '#888888'
   const teamJersey = team?.isUser ? config.playerTeam?.kit : undefined
-  return { teammate: team?.isUser, teamJersey, secondary: team?.kit.secondary, jersey, colour }
+  return { ...(paint ? { worldKit: paint } : {}), teammate: config.worldField ? false : team?.isUser, teamJersey, secondary: team?.kit.secondary, jersey, colour }
 }
 
 function colourOf(race: Race, id: number): string {
@@ -129,7 +131,10 @@ export function raceProps(race: Race, offsetM: number): RaceProps {
       }
     }
   }
-  return { moto, finishM: L + offsetM, flammeRougeM: Math.max(0, L - 1000) + offsetM, lines, podium, userKit: data.config.playerTeam?.kit, userJersey: data.config.jerseys?.[data.userId] ?? null, tt: ttProp(race, offsetM, null), ...(cars.length ? { cars } : {}) }
+  const user = data.field.riders[data.userId]
+  return { ...(user ? { userWorldKit: worldKit(data.config, user) } : {}),
+    ...(data.config.worldField ? { worldsStartM: offsetM, nationalColour: colourOf(race, data.userId) } : {}),
+    moto, finishM: L + offsetM, flammeRougeM: Math.max(0, L - 1000) + offsetM, lines, podium, userKit: data.config.playerTeam?.kit, userJersey: data.config.jerseys?.[data.userId] ?? null, tt: ttProp(race, offsetM, null), ...(cars.length ? { cars } : {}) }
 }
 
 /** The time-trial props of a race (null on a road race); `countdown` from the race hook */

@@ -20,6 +20,7 @@ import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp } from '../../lib/race/adaptive-f
 import { currentOwner } from '../../lib/access'
 import { raceSeed, rememberRace } from '../../lib/race/rating'
 import { currentSeasonYear } from '../../lib/race/season-roster'
+import { championships, stageKits, type WorldTitle } from '../../lib/race/championships'
 import { localRaces, previousOpponents } from '../../lib/race/race-local'
 import { computeUcrStandings } from '../../lib/race/ucr'
 import { useRaceHistory } from './use-race-seed'
@@ -162,6 +163,7 @@ export function useRace(
   // A stage of a stage race is always a race
   const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
+  const titles = useRef<WorldTitle[]>([])
   const previousRef = useRef<string[]>([])
   const ucrRanksRef = useRef<Record<string, number>>({})
   useEffect(() => {
@@ -169,6 +171,7 @@ export function useRace(
     let live = true
     void localRaces().then(races => {
       if (!live) return
+      titles.current = championships(races).titles
       previousRef.current = previousOpponents(races)
       ucrRanksRef.current = computeUcrStandings(races, { userName: t('raceMode.you') }).rankByRosterId
     }).catch(() => {})
@@ -387,6 +390,7 @@ export function useRace(
       const hasRanks = Object.keys(ranks).length > 0
       return {
         ...c,
+        worldKits: stageKits(titles.current, c.format ?? 'road'),
         ...(world?.headingDeg || world?.curvature
           ? { course: { ...c.course, ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
           : {}),

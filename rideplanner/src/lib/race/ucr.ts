@@ -1,6 +1,7 @@
 // UCR (Union Cycliste RidePlanner) classification engine.
 // Each rider keeps their ten highest scoring races. Only shared races affect H2H.
 
+import { championshipOf, WORLD_POINTS } from './championships'
 import { raceDifficulty, type RaceDifficulty } from './difficulty'
 import type { Jersey } from './jerseys'
 import { localRaces, type LocalRace, type StageResultsWire } from './race-local'
@@ -436,7 +437,7 @@ export function computeUcrStandings(
         if (!fr.finished) continue
         credit(row, race.clientId, 'oneDay', 0)
         if (fr.position <= 15) {
-          const pts = Math.round(UCR_ONEDAY_POINTS[fr.position - 1] * diffMult)
+          const pts = Math.round(UCR_ONEDAY_POINTS[fr.position - 1] * diffMult * (championshipOf(race) ? WORLD_POINTS : 1))
           credit(row, race.clientId, 'oneDay', pts)
         }
         if (fr.position === 1) row.wins++
@@ -732,7 +733,7 @@ export function riderRaceHistory(target: UcrRiderStandingRow, races: readonly Lo
       const mine = finishRows.find((r) => r.id === p.id)
       const userPlace = userRider ? finishRows.find((r) => r.id === userRider.id && r.finished)?.position ?? 0 : 0
       const pos = mine?.finished ? mine.position : 0
-      const pts = pos > 0 && pos <= 15 ? Math.round(UCR_ONEDAY_POINTS[pos - 1] * diffMult) : 0
+      const pts = pos > 0 && pos <= 15 ? Math.round(UCR_ONEDAY_POINTS[pos - 1] * diffMult * (championshipOf(race) ? WORLD_POINTS : 1)) : 0
       history.push({
         clientId: race.clientId,
         raceName: race.name,

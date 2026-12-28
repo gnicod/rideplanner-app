@@ -2,6 +2,7 @@
 // TourCourse routes (scenic-tours.ts) so players can enter any classic or stage race
 // against a rotating field.
 
+import { parseWorldEvent } from './world-championship'
 import type { PersonalityMix } from '../lib/race/riders'
 import { CALENDAR_TEMPLATES, type CalendarTemplate, type CalendarTerrain } from '../lib/race/world-calendar'
 import { tourCourse, type TourCourse } from './scenic-tours'
@@ -83,7 +84,8 @@ const EVENT_ROUTE_SPECS: Record<string, ReadonlyArray<readonly [string, 'road' |
 
 /** Resolve the playable TourCourse stages for a calendar event template */
 export function calendarEventStages(tpl: CalendarTemplate): TourCourse[] {
-  const specs = EVENT_ROUTE_SPECS[tpl.slug]
+  const worlds = parseWorldEvent(tpl.slug)
+  const specs = worlds ? [[worlds.route, worlds.discipline] as const] : EVENT_ROUTE_SPECS[tpl.slug]
   if (!specs || specs.length === 0) {
     throw new Error(`Missing course mapping for UCR calendar event: ${tpl.slug}`)
   }
