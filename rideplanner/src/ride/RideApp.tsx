@@ -74,11 +74,18 @@ export function RideApp() {
     const flush = () => {
       void import('../lib/indoor/ride-sync').then((m) => m.flushQueue(getToken)).catch(() => {})
       void import('../lib/race/race-sync').then((m) => m.flushRaceQueue(getToken))
-        .then(() => import('./ride-races')).then(m => m.restoreChampionships(getToken)).catch(() => {})
+        .catch(() => {}).then(refresh)
+    }
+    const refresh = () => {
+      if (!document.hidden) void import('./ride-races').then(m => m.restoreChampionships(getToken)).catch(() => {})
     }
     flush()
     window.addEventListener('online', flush)
-    return () => window.removeEventListener('online', flush)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('online', flush)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [enabled, isAuthenticated, getToken])
 
   useEffect(() => {

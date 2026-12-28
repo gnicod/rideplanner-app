@@ -3,7 +3,7 @@ import { normalizeRosterId, USER_ROSTER_ID, type NationalityCode } from './seaso
 import type { RiderProfile } from './riders'
 import type { RaceConfig } from './race'
 
-import { DEFAULT_SCHEDULE, nextOpening } from './championship-schedule'
+import { DEFAULT_SCHEDULE, finishKey, nextOpening } from './championship-schedule'
 
 export const WORLD_POINTS = 2
 export type Discipline = 'road' | 'itt'
@@ -44,11 +44,15 @@ export function championships(races: readonly LocalRace[], schedule = DEFAULT_SC
   const history: WorldTitle[] = []
   const finishes = new Map(account)
   for (const r of races) {
-    if (!r.stages.length || r.state.done !== r.stages.length) continue
     if (!championshipOf(r)) {
-      // A synced race has the same client ID on every device. Prefer the
-      // actual local finish over an upload date or a later sync timestamp.
-      finishes.set(r.clientId, r.completedAt ?? account.get(r.clientId) ?? r.updatedAt)
+      // A stage earns credit immediately, even in an unfinished tour.
+      // Merge the same result from the account and device by stage number.
+      for (let i = 0; i < Math.min(r.state.done, r.stages.length); i++) {
+        const key = finishKey(r.clientId, i)
+        const last = i === r.stages.length - 1
+        const local = r.stageFinishedAt?.[i] ?? (last ? r.completedAt : undefined)
+        finishes.set(key, local ?? account.get(key) ?? r.completedAt ?? r.updatedAt)
+      }
       continue
     }
     const title = worldTitle(r)

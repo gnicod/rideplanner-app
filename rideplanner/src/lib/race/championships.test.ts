@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { DEFAULT_SCHEDULE } from './championship-schedule'
+import { DEFAULT_SCHEDULE, finishKey } from './championship-schedule'
 import { championships, hasRainbowPaint, stageKits, worldKit, type Championship } from './championships'
 import { createStageRace } from './stage'
 import { createRace, draftFactorFor } from './race'
@@ -21,8 +21,8 @@ function event(id: number, championship?: Championship, winner = 0): LocalRace {
     stageResults: [{ rows: [{ id: winner, position: 1, finished: true, time: 100 }], points: {}, kom: {}, bonusS: {} }] }
 }
 
-it('counts whole races, resumes a pending championship, and repeats after ten finishes', () => {
-  const races = Array.from({length:8},(_,i) => event(i))
+it('credits each stage, resumes a pending championship and resets after the road title', () => {
+  const races = Array.from({length:7},(_,i) => event(i))
   const tour = races[0]
   tour.kind = 'stage'
   tour.stages.push(tour.stages[0])
@@ -139,4 +139,27 @@ it('counts only new finishes once the championship pair is over', () => {
   old.completedAt = 40
   const account = new Map([['2', 130], ['3', 60], ['4', 110]])
   expect(championships([road, old], DEFAULT_SCHEDULE, 200, account).remaining).toBe(7)
+})
+
+it('merges previously ridden stages even when a tour is still in progress', () => {
+  const tour = event(1)
+  tour.kind = 'stage'
+  tour.stages = Array(5).fill(tour.stages[0])
+  tour.state.done = 3
+  const account = new Map(Array.from({ length: 4 }, (_, i) => [finishKey(tour.clientId, i), 10 + i] as const))
+  expect(championships([tour]).remaining).toBe(5)
+  expect(championships([tour], DEFAULT_SCHEDULE, 100, account).remaining).toBe(4)
+  tour.state.done = 5
+  expect(championships([tour], DEFAULT_SCHEDULE, 100, account).remaining).toBe(3)
+})
+
+it('only credits the stages ridden after a road championship in the same tour', () => {
+  const title = event(1, { edition: 1, discipline: 'road', ordinaryCount: 1 })
+  title.completedAt = 100
+  const tour = event(2)
+  tour.kind = 'stage'
+  tour.stages.push(tour.stages[0])
+  tour.state.done = 2
+  tour.stageFinishedAt = [90, 110]
+  expect(championships([title, tour]).remaining).toBe(7)
 })

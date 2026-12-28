@@ -142,9 +142,10 @@ export class RacesService {
       .addSelect('race.clientId', 'clientId')
       .addSelect('race.status', 'status')
       .addSelect('race.updatedAt', 'updatedAt')
+      .addSelect("jsonb_path_query_array(race.results, '$[*].at')", 'stageDates')
       .addSelect("race.config -> 'championship' IS NOT NULL", 'championship')
       .where('race.userId = :userId', { userId })
-      .andWhere("(race.status = 'finished' OR race.config -> 'championship' IS NOT NULL)")
+      .andWhere("(race.status = 'finished' OR jsonb_array_length(race.results) > 0 OR race.config -> 'championship' IS NOT NULL)")
       .getRawMany()
   }
 

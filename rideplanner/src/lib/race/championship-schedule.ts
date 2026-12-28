@@ -34,6 +34,12 @@ export function nextOpening(schedule: ChampionshipSchedule, completedAt: number)
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + schedule.days)
 }
 
+// Keep existing first-stage IDs compatible with the offline cache.
+// A NUL separator cannot occur in a PostgreSQL client_id.
+export function finishKey(clientId: string, index: number) {
+  return index === 0 ? clientId : clientId + '\0' + index
+}
+
 // Keep only ordinary finishes, scoped like the schedule so offline riders
 // keep their progress without copying every route and rider field.
 const historyKey = () => scopedKey('ride:championship-finishes')

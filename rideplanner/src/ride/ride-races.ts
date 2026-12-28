@@ -1,4 +1,4 @@
-import { saveAccountFinishes } from '../lib/race/championship-schedule'
+import { finishKey, saveAccountFinishes } from '../lib/race/championship-schedule'
 import { currentOwner } from '../lib/access'
 import { useEffect, useState } from 'react'
 import { apiClient } from '../services/api-client'
@@ -85,7 +85,8 @@ export async function loadRace(clientId: string, getToken: TokenGetter, remoteId
     pending: [],
     stageResults: detail.results.sort((a, b) => a.stage - b.stage).map((r) => r.results),
     upload: 'done',
-    completedAt: Date.parse(detail.results.at(-1)?.at ?? detail.updatedAt),
+    stageFinishedAt: detail.results.map(r => Date.parse(r.at)),
+    completedAt: detail.status === 'finished' ? Date.parse(detail.results.at(-1)?.at ?? detail.updatedAt) : undefined,
     updatedAt: Date.now(),
   }
   await saveLocalRace(race)
@@ -152,8 +153,11 @@ export async function restoreChampionships(getToken: TokenGetter) {
   const finishes = new Map<string, number>()
   for (const line of list) {
     if (!line.championship) {
-      const at = Date.parse(line.updatedAt)
-      if (line.status === 'finished' && Number.isFinite(at)) finishes.set(line.clientId, at)
+      const dates = line.stageDates?.length ? line.stageDates : line.status === 'finished' ? [line.updatedAt] : []
+      dates.forEach((date, index) => {
+        const at = Date.parse(date)
+        if (Number.isFinite(at)) finishes.set(finishKey(line.clientId, index), at)
+      })
       continue
     }
     const local = await getLocalRace(line.clientId)
