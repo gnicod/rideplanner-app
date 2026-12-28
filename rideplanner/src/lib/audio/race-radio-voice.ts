@@ -19,7 +19,7 @@ export function transmission({ language, key, variant }: RadioCall) {
   return clips[`./director/${lang}-${key}${take ? take + 1 : ''}.mp3`]
 }
 
-export function raceRadio(ctx: AudioContext, dest: AudioNode) {
+export function raceRadio(ctx: AudioContext, dest: AudioNode, enabled = getRadioVoice) {
   const buffers = new Map<string, AudioBuffer>()
   const gain = ctx.createGain()
   gain.connect(dest)
@@ -35,11 +35,11 @@ export function raceRadio(ctx: AudioContext, dest: AudioNode) {
     source = undefined
   }
   const unsubscribe = subscribeSound(() => {
-    if (!getRadioVoice()) stop()
+    if (!enabled()) stop()
   })
 
   async function play(call: RadioCall, urgent: boolean) {
-    if (!gain.gain.value || !getRadioVoice() || (!urgent && (pending || source))) return
+    if (!gain.gain.value || !enabled() || (!urgent && (pending || source))) return
     const url = transmission(call)
     if (!url || (url === last && ctx.currentTime - lastAt < 12)) return
     stop()

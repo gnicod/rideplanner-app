@@ -22,6 +22,7 @@ export interface Frame {
   notice?: LiveNotice
   race: RaceHud | null
   raceErg?: RaceErgSnapshot | null
+  radioVolume?: number
   stamp: number
   name: string
   paused: boolean

@@ -1,3 +1,4 @@
+import type { SendRadio } from '../../companion/radio'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { useRideAnalytics } from './use-ride-analytics'
 import { DEVICE } from '../../lib/access'
@@ -375,6 +376,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   const vmaxRef = useRef<number | undefined>(undefined)
   // The weather the world draws now (fixed pick or live): the race reads its wind and wet road
   const moodRef = useRef<WeatherMood | null>(null)
+  const phoneRadio = useRef<SendRadio | null>(null)
   const radioCueRef = useRef<((kind: RadioCueKind, call: RadioCall) => void) | null>(null)
   const [raceViewMode, setRaceViewMode] = useState<RaceViewMode>(() => readRaceViewMode(typeof window !== 'undefined' ? safeStorage() : null))
   const race = useRace({ ftpW: est.ftpW, kg: est.kg, cda: est.cda, isDefault: est.isDefault, profileFtpW: est.profileFtpW }, (f, racing, vmax) => {
@@ -1353,7 +1355,9 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     climbsRef: openWorld && !raceOn ? { current: [] } : climbsRef,
     race: soundRace,
   })
-  radioCueRef.current = sound.playRadio
+  radioCueRef.current = (kind, call) => {
+    if (!phoneRadio.current?.(kind, call)) sound.playRadio(kind, call)
+  }
   useEffect(() => {
     if (typeof race.countdown === 'number') sound.playSignal(race.countdown === 0)
   }, [race.countdown, sound.playSignal])
@@ -1549,7 +1553,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       if (tvPick !== 'always' || stageRef.current?.contains(event.target as Node)) worldRef.current?.tvInterrupt()
     } : undefined} onClickCapture={hudHidden ? () => setHudHidden(false) : undefined} className={`fixed inset-0 z-[60] bg-scrim overflow-hidden select-none [&>*:not([data-keep])]:transition-opacity [&>*:not([data-keep])]:duration-700 ${opening ? '[&>*:not([data-keep])]:opacity-0 [&>*:not([data-keep])]:pointer-events-none' : ''}`} data-opening={opening ? 'true' : 'false'} data-sound={!sound.started ? 'off' : soundSettings.muted ? 'muted' : 'on'} data-sound-layers={sound.started ? sound.layers : undefined}>
       {riding && !ride.done && companion !== 'disabled' && ((ride.coachOwner && ride.coachOwner !== DEVICE) || companion !== 'off') && <Suspense fallback={null}>
-        <CompanionHost notices={notices} key={ride.coachOwner ?? 'guest'} world={openWorld?.id} scenic={!!scenic || !!scenicWorld}
+        <CompanionHost phoneRadio={phoneRadio} notices={notices} key={ride.coachOwner ?? 'guest'} world={openWorld?.id} scenic={!!scenic || !!scenicWorld}
           scene={{
             state: { weather: weatherPick, season: seasonPick, time: timePick, solar: solarMinutes, night: nightWorld, live: !scenicWorld, raceMode: raceActive && (race.hud?.broadcast || race.hud?.tt) ? raceViewMode : null },
             weather: pickWeather, season: pickSeason, time: pickTime, solar: pickSolar, raceMode: pickRaceViewMode,

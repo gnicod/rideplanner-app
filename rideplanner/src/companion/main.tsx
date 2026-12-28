@@ -10,6 +10,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { LiveMap } from './LiveMap'
 import { validCourse, type Course } from './course'
 import { Race } from './Race'
+import { usePhoneRadio } from './use-phone-radio'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Monitor, SlidersHorizontal, Trophy } from 'lucide-react'
@@ -51,6 +52,7 @@ export function Companion() {
   const socket = useRef<ReturnType<typeof connect> | null>(null)
   const received = useRef(0)
   useScreenWakeLock(true)
+  const radioReady = usePhoneRadio(socket.current, frame)
 
   useEffect(() => {
     if (!account) return
@@ -181,6 +183,7 @@ export function Companion() {
       <span>{f.training ? clock(f.elapsed) : 'Practice'}</span>
       <button className="flex min-h-11 items-center gap-1 font-semibold text-accent" onClick={() => setTab('Edit')}><SlidersHorizontal size={16}/> Edit buttons</button>
     </header>
+    {f.race && (f.radioVolume ?? 0) > 0 && !radioReady && <button className="min-h-11 text-sm font-semibold text-accent">Tap for Race Radio on phone</button>}
     <nav className={SEGMENT_TRACK + ' flex'}>
       {(['Remote','Map','Workout','Race','Scene'] as const).filter(name => (name !== 'Race' || f.race) && (name !== 'Scene' || f.scene)).map(name => <button key={name} onClick={() => setTab(name)}
         aria-pressed={active === name} className={SEGMENT + ' flex-auto text-sm'}>{name}</button>)}

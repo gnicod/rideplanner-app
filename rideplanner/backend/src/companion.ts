@@ -152,6 +152,16 @@ export function attachCompanion(server: HttpServer, origins: string[], tickets?:
 
 export function relay(socket: Socket, host: boolean, peer: () => Socket | undefined) {
   if (host) {
+    socket.on('radio', (cue) => {
+      if (!cue || typeof cue !== 'object') return
+      const { kind, key, variant, language, volume } = cue
+      if (kind !== 'info' && kind !== 'urgent' && kind !== 'warn') return
+      if (typeof key !== 'string' || !/^[a-zA-Z]{1,32}$/.test(key)) return
+      if (!Number.isSafeInteger(variant) || variant < 0 || variant > 15) return
+      if (typeof language !== 'string' || language.length > 32) return
+      if (!Number.isFinite(volume) || volume <= 0 || volume > 1) return
+      peer()?.emit('radio', { kind, key, variant, language, volume })
+    })
     socket.on('state', (state: unknown) => {
       if (state && typeof state === 'object') peer()?.volatile.emit('state', state)
     })
@@ -159,6 +169,9 @@ export function relay(socket: Socket, host: boolean, peer: () => Socket | undefi
       if (route && typeof route === 'object') peer()?.emit('route', route)
     })
   } else {
+    socket.on('radioReady', (ready: unknown, stamp: unknown) => {
+      if (typeof ready === 'boolean' && Number.isSafeInteger(stamp)) peer()?.emit('radioReady', ready, stamp)
+    })
     socket.on('scene', (key: unknown, value: unknown, stamp: unknown) => {
       if (!Number.isSafeInteger(stamp)) return
       const choice =
