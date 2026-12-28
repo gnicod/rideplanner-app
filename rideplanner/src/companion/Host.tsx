@@ -15,8 +15,10 @@ import { connect } from './link'
 import type { IndoorRide } from '../components/indoor/use-indoor-ride'
 import type { JunctionAhead } from '../lib/free-ride/turns'
 import type { ElevationPoint } from '../types'
+import { radioVolume, radioSender, type SendRadio } from './radio'
 
 interface Props {
+  phoneRadio: { current: SendRadio | null }
   scene: SceneControls
   notices: LiveNotices
   race: Frame['race']
@@ -58,7 +60,7 @@ function frame(p: Props): Frame {
   const profile = Array.from({ length: count }, (_, i) =>
     Math.round(points[Math.round(i * (points.length - 1) / Math.max(1, count - 1))].elevation))
   return {
-    notice: p.notices.current(), scene: p.scene.state,
+    radioVolume: radioVolume(), notice: p.notices.current(), scene: p.scene.state,
     race: p.race, raceErg: p.raceErg?.snapshot ?? null, localM: p.localM, rider: [position.lon, position.lat],
     climb: climb && { start: climb.startDist, top: climb.endDist, grade: climb.avgGrad },
     stamp: Date.now(), name: name.slice(0, 120), paused, blocked, hidden, training: ride.mode === 'trainer',
@@ -106,9 +108,12 @@ export default function Host(props: Props) {
   useEffect(() => {
     if (currentOwner() === DEVICE) return
     const notices = current.current.notices
+    const { phoneRadio } = current.current
     let online = false
+    let readyAt = 0
     let sent: ElevationPoint[] | undefined
     const client = connect('host', '', next => {
+      readyAt = 0
       online = next.status === 'online'
       notices.setConnected(online)
       sent = undefined
@@ -131,6 +136,13 @@ export default function Host(props: Props) {
       const age = Date.now() - stamp
       return online && age >= 0 && age <= 2500
     }
+    client.on('radioReady', (ready: boolean, stamp: number) => {
+      if (fresh(stamp)) readyAt = ready ? stamp : 0
+    })
+    phoneRadio.current = radioSender(
+      () => online && client.connected && !!current.current.race && fresh(readyAt),
+      cue => client.emit('radio', cue),
+    )
     client.on('scene', (key: unknown, value: unknown, stamp: number) => {
       const p = current.current
       if (fresh(stamp) && !p.blocked) applyScene(p.scene, key, value)
@@ -156,6 +168,7 @@ export default function Host(props: Props) {
     })
     const timer = setInterval(send, 400)
     return () => {
+      phoneRadio.current = null
       notices.setConnected(false)
       clearInterval(timer)
       client.off()

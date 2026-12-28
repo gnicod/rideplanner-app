@@ -67,3 +67,30 @@ describe('companion raceErg relay', () => {
     expect(host.emit).not.toHaveBeenCalled()
   })
 })
+
+describe('companion race radio', () => {
+  it('only sends bounded radio cues from host to phone', () => {
+    const host = new EventEmitter()
+    const phone = { emit: jest.fn() }
+    relay(host as unknown as Socket, true, () => phone as unknown as Socket)
+    const cue = { kind: 'warn', key: 'attack', variant: 1, language: 'fr', volume: 0.6 }
+    host.emit('radio', cue)
+    host.emit('radio', { ...cue, kind: 'other' })
+    host.emit('radio', { ...cue, key: '../attack' })
+    host.emit('radio', { ...cue, volume: NaN })
+    host.emit('radioReady', true, 123)
+    expect(phone.emit).toHaveBeenCalledTimes(1)
+    expect(phone.emit).toHaveBeenCalledWith('radio', cue)
+  })
+
+  it('only forwards stamped readiness from the phone', () => {
+    const { phone, host } = createPair()
+    phone.emit('radioReady', true, 123)
+    phone.emit('radioReady', false, 124)
+    phone.emit('radioReady', 'true', 125)
+    phone.emit('radioReady', true, null)
+    phone.emit('radio', { kind: 'info', key: 'mark', variant: 0, language: 'en', volume: 1 })
+    expect(host.emit).toHaveBeenCalledTimes(2)
+    expect(host.emit).toHaveBeenLastCalledWith('radioReady', false, 124)
+  })
+})
