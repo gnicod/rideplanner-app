@@ -9,7 +9,8 @@ import { getSharedSession } from '../../lib/indoor/shared-session'
 import type { ConnectTarget, DeviceKind } from '../../lib/indoor/device-manager'
 import { routeKey, type RideRecord } from '../../lib/indoor/recorder'
 import { activeRideFor, deleteRide } from '../../lib/indoor/ride-store'
-import { deleteRemote, getSaveHr, setSaveHr as putSaveHr, uploadRide, type DeleteResult, type SaveStatus } from '../../lib/indoor/ride-sync'
+import { uploadFinishedRide } from '../../lib/indoor/finish-upload'
+import { deleteRemote, getSaveHr, setSaveHr as putSaveHr, type DeleteResult, type SaveStatus } from '../../lib/indoor/ride-sync'
 import type { GhostTrack } from '../../lib/indoor/ghosts'
 import { useAuth } from '../../hooks/use-auth'
 import { registerIndoorStrings } from './strings'
@@ -96,7 +97,7 @@ export interface IndoorRide {
  */
 export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], world: { routeName?: string; ready?: boolean; worldId?: string; journeyKey?: string; isRace(): boolean; initialWorkout?: WorkoutPick | null; setPaused(p: boolean): void; restart(): void; paused: boolean; figures: WorldFigures | null; onControllerAction?: (a: ControllerAction) => void; onErgShift?: (delta: number) => boolean; onErgTrim?: (deltaW: number) => boolean }): IndoorRide {
   registerIndoorStrings()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   // The Ride app's one session: devices paired in the Garage or an earlier ride stay connected
   const [session] = useState(() => getSharedSession())
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot)
@@ -318,7 +319,7 @@ export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], wor
       if (isAuthenticated) void getSaveHr(getToken).then(setSaveHrState)
       setGhostRefresh((n) => n + 1)
       if (r) {
-        const status = await uploadRide(r, getToken)
+        const status = await uploadFinishedRide(r, getToken, i18n.language)
         track('ride_sync', { status })
         setSaveStatus(status)
       }
@@ -407,7 +408,7 @@ export function useIndoorRide(sliderWatts: number, points: ElevationPoint[], wor
       const current = recording.current
       recording.current = null
       void session.endRide(current?.owner === coachOwner && current?.race ? current : undefined)
-        .then(record => { if (record) return uploadRide(record, getToken) })
+        .then(record => { if (record) return uploadFinishedRide(record, getToken, i18n.language) })
     },
     endRide,
     savePending: () => {

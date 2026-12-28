@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { pendingStravaUpload } from '../../lib/indoor/finish-upload'
 import type { TokenGetter } from '../../lib/indoor/ride-sync'
 import { connectStrava, disconnectStrava, stravaJob, stravaStatus, type StravaJob } from '../../lib/indoor/strava'
 import { DescriptionPreview, StravaReview } from './StravaReview'
@@ -21,6 +22,13 @@ export function StravaButton({ getToken, rideId, detail = false }: { getToken: T
   useEffect(() => {
     let live = true
     void (async () => {
+      const pending = pendingStravaUpload(rideId)
+      if (pending) {
+        setBusy('send')
+        await pending
+        if (!live) return
+        setBusy(null)
+      }
       const status = await stravaStatus(getToken)
       if (!live || !status?.enabled) {
         if (live && detail) setError(true)
@@ -85,13 +93,13 @@ export function StravaButton({ getToken, rideId, detail = false }: { getToken: T
     <p>{t('indoor.stravaOffline')}</p>
     <button className={BTN} onClick={() => { setJob(null); setError(false); retry(n => n + 1) }}>{t('indoor.stravaCheck')}</button>
   </div>
-  if (!job) return null
+  if (!job) return busy === 'send' ? <p role="status">{t('indoor.stravaUploading')}</p> : null
   const sendable = job.phase === 'ready' || job.phase === 'failed'
   return <div className="flex flex-col items-start gap-2" data-testid="indoor-strava">
     {job.title && sendable && <p className="max-w-full break-words font-semibold" data-testid="strava-title">{job.title}</p>}
     <DescriptionPreview job={job} />
     {(sendable || (!connected && processing)) && <>
-      <p className="text-sm text-text-muted">{t('indoor.stravaConsent')}</p>
+      <p className="text-sm text-text-muted">{t(connected ? 'indoor.stravaShare' : 'indoor.stravaAccountConsent')}</p>
       {connected ? <button type="button" className={BTN} disabled={!!busy} onClick={() => void act('send')}>
         {t('indoor.stravaUpload')}
       </button> : <ConnectStrava disabled={!!busy} onClick={() => void act('connect')} />}
