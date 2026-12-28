@@ -252,7 +252,6 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
   out.length = 0
   const tt = data.tt
   const broadcast = tt ? null : raceBroadcast(race, false)
-  const breaks = new Set(data.groups.filter(g => g.mode === 'break').map(g => g.id))
   const groups = new Map(broadcast?.groups.map((g) => [g.id, g] as const) ?? [])
   for (const r of data.riders) {
     if (r.id === data.userId) continue
@@ -280,7 +279,7 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
     const elapsed = data.t - r.intentT
     // A front rider checks the chase periodically, staggered across
     // the break. Do not swivel under sprint load or on a fast descent.
-    const peek = breaks.has(r.group) && r.v > 3 && r.v < 15 && grade > -.03 && r.power < r.bat.cp * 1.15
+    const peek = !tt && !r.finished && race.groupById.get(r.group)?.mode === 'break' && r.v > 3 && r.v < 15 && grade > -.03 && r.power < r.bat.cp * 1.15
       ? (data.t + r.id * 7) % 29 : -1
     const check = r.intent === 'swing' ? elapsed : r.intent === 'follow' ? elapsed - 0.25 : peek
     const glance = check > 0 && check < 1.6 && !standing
@@ -318,7 +317,7 @@ export function pelotonAudioAt(race: Race): { density: number; coasting: number;
   let coastW = 0
   // Only react to moves near the listener. The mixer scales this by
   // actual spectators, so a deserted stretch remains quiet.
-  let reaction = data.groups.some(g => g.id === u.group && g.mode === 'break') ? .45 : 0
+  let reaction = race.groupById.get(u.group)?.mode === 'break' ? .45 : 0
   if (u.power > 1.4 * u.bat.cp && u.v > 4) reaction = 1
   for (const r of data.riders) {
     if (r.id === u.id || r.finished) continue
