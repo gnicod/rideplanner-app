@@ -201,8 +201,9 @@ export class DeviceManager {
     // The slot that shows "Connecting…": the trainer, or the heart-rate row for "Add sensors"
     const shown = this.slots[target === 'sensor' ? 'hr' : target]
     const before = shown.link
-    this.clearRetry(shown)
-    if (shown.link.status !== 'connected') this.step(shown, { type: 'connect' })
+    // The shared picker must not interrupt a strap that's already reconnecting.
+    const showConnecting = before.status === 'idle' || before.status === 'failed'
+    if (showConnecting) this.step(shown, { type: 'connect' })
     let device: BtDevice
     try {
       const filters = kinds.map((k) => (name ? { services: [GATT[k].service], name } : { services: [GATT[k].service] }))
@@ -211,7 +212,7 @@ export class DeviceManager {
       const why = chooserError(err)
       chooserFailed(target, name, why)
       bleLog('chooser', { target, error: String(err), why })
-      if (shown.link.status === 'connecting') {
+      if (showConnecting && shown.link.status === 'connecting') {
         if (why === 'cancel') this.restore(shown, before)
         else this.step(shown, { type: 'error', reason: why })
       }
@@ -223,13 +224,14 @@ export class DeviceManager {
       const found = await this.classify(device, kinds)
       if (!found) {
         trackDevice(name === undefined ? 'pair_failed' : 'reconnect_failed', target, 'chooser', device.name, 'noAnswer')
-        if (shown.link.status === 'connecting') this.step(shown, { type: 'error', reason: 'noAnswer' })
+        if (showConnecting && shown.link.status === 'connecting') this.step(shown, { type: 'error', reason: 'noAnswer' })
         return
       }
       kind = found
-      if (kind !== shown.kind && shown.link.status === 'connecting') this.restore(shown, before)
+      if (showConnecting && kind !== shown.kind && shown.link.status === 'connecting') this.restore(shown, before)
     }
     const slot = this.slots[kind]
+    this.clearRetry(slot)
     if (slot.device && slot.device !== device) this.release(slot)
     slot.device = device
     if (slot.link.status !== 'connecting') this.step(slot, { type: 'connect' })
@@ -262,7 +264,11 @@ export class DeviceManager {
   /** Reconnect after a failure: the same device object, no chooser; else the remembered one */
   async reconnect(kind: DeviceKind): Promise<void> {
     const slot = this.slots[kind]
-    if (!slot.device) return this.reconnectRemembered(kind)
+    if (!slot.device) {
+      // Failed sensor discovery uses the HR row before we know the device kind.
+      if (kind === 'hr' && !this.remembered.some((d) => d.kind === kind)) return this.connect('sensor')
+      return this.reconnectRemembered(kind)
+    }
     this.clearRetry(slot)
     this.step(slot, { type: 'connect' })
     await this.attach(slot, false)
@@ -411,7 +417,7 @@ export class DeviceManager {
       for (const k of ['power', 'cadence', 'hr'] as DeviceKind[]) {
         if (!kinds.includes(k)) continue
         try {
-          await server.getPrimaryService(GATT[k].service)
+          await withTimeout(server.getPrimaryService(GATT[k].service), CONNECT_TIMEOUT_MS)
           return k
         } catch {
           // not this one
@@ -448,15 +454,15 @@ export class DeviceManager {
     }
     try {
       const server = await withTimeout(device.gatt.connect(), CONNECT_TIMEOUT_MS)
-      const svc = await server.getPrimaryService(GATT[slot.kind].service)
-      const ch = await svc.getCharacteristic(GATT[slot.kind].char)
+      const svc = await withTimeout(server.getPrimaryService(GATT[slot.kind].service), CONNECT_TIMEOUT_MS)
+      const ch = await withTimeout(svc.getCharacteristic(GATT[slot.kind].char), CONNECT_TIMEOUT_MS)
       if (this.disposed || slot.device !== device) return
       if (slot.char !== ch) {
         slot.char?.removeEventListener('characteristicvaluechanged', this.onValue)
         ch.addEventListener('characteristicvaluechanged', this.onValue)
         slot.char = ch
       }
-      await ch.startNotifications()
+      await withTimeout(ch.startNotifications(), CONNECT_TIMEOUT_MS)
       if (this.disposed || slot.device !== device) return
       slot.lastDataAt = this.now()
       const back = this.step(slot, { type: 'connected' })
