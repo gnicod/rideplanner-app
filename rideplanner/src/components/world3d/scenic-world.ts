@@ -273,6 +273,7 @@ export function createScenicWorld(
     state.lean += (wantLean - state.lean) * Math.min(1, dt * 6)
 
     rider.group.position.set(rx, ry, rz)
+    stroke.lean = state.lean
     const rock = reducedMotion ? 0 : stroke.rock(state.crank)
     rider.group.rotation.set(state.lean + rock, Math.atan2(-tz, tx), pitch, 'YZX')
     rider.pose(state.crank, state.wheel, state.standK, undefined, state.v, reducedMotion ? undefined : stroke, reducedMotion ? undefined : raceProps.coast)
@@ -340,7 +341,7 @@ export function createScenicWorld(
     const k = camInit ? 1 - Math.exp(-dt * 3.4) : 1
     camInit = true
     camPos.lerp(want, k)
-    const fov = state.cam === 'chase' ? chaseFov(state.v) : 51 + Math.max(0, Math.min(1, (state.v * 3.6 - 20) / 25)) * 6
+    const fov = state.cam === 'chase' ? chaseFov(state.v) + (reducedMotion ? 0 : stroke.surge) : 51 + Math.max(0, Math.min(1, (state.v * 3.6 - 20) / 25)) * 6
     if (state.cam === 'chase') aimChase(camPos, R, fov, camLook)
     else camLook.lerp(wantLook, k)
 
@@ -390,6 +391,9 @@ export function createScenicWorld(
     } else {
       camera.position.copy(outPos)
       camera.lookAt(outLook)
+      if (!reducedMotion && state.cam === 'chase' && !shot && !isLooking(look)) {
+        camera.rotateZ(stroke.bank(state.s, state.v))
+      }
       if (Math.abs(camera.fov - fov) > 0.05 || camera.near !== 0.35) {
         camera.fov = fov
         camera.near = 0.35
@@ -471,6 +475,7 @@ export function createScenicWorld(
       state.v = stepSpeed(state.v, state.power, gr, simDt, riderNow)
       state.s += state.v * simDt
       state.crank -= stroke.advance(simDt, state.v, gr, state.power)
+      if (!reducedMotion) state.crank = stroke.coastTurn(state.crank, simDt, state.v)
       state.wheel -= (state.v * simDt) / 0.335
       state.standK = stroke.standing
       if (state.s >= track.total) {

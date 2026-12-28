@@ -42,6 +42,7 @@ export interface AmbientState {
   crowd: number
   /** The crowd is a race's (louder, denser) */
   crowdRace: boolean
+  reaction?: number
   /** Proximity to a small group of visible roadside fans, independent of finish crowds. */
   roadsideCrowd?: number
   supporter?: import('./supporter-call').SupporterCall
@@ -204,11 +205,17 @@ export function mixFor(s: AmbientState, set: SoundSettings): Mix {
   const c = Math.max(finish, fans)
   const crowdOn = vol('crowd') > 0 && c > 0
   const race = s.crowdRace
+  const reaction = clamp(s.reaction ?? 0, 0, 1)
+  // Make space for the individual claps and bells instead of stacking
+  // broadband roar on top of the wind at sprint speed.
+  const excitement = reaction * c * open * vol('crowd')
+  wind.gain *= 1 - .24 * excitement
+  cowbell.rate += .85 * excitement * vol('cowbells')
   const crowd = {
-    roar: Math.max(finish * (race ? .5 : .18), fans * .24) * open * vol('crowd'),
-    applause: fans * .48 * open * vol('crowd'),
+    roar: Math.max(finish * (race ? .5 : .18), fans * .24) * (1 - reaction * .14) * open * vol('crowd'),
+    applause: (fans * .48 + c * reaction * .62) * open * vol('crowd'),
   }
-  const cheer = { rate: crowdOn ? c * (race ? 0.5 : 0.2) * open : 0, level: 0.7 * vol('crowd') }
+  const cheer = { rate: crowdOn ? c * ((race ? 0.5 : 0.2) + .32 * reaction) * open : 0, level: 0.7 * vol('crowd') }
 
   // Engines: the race moto ahead (heard from 140 m), a team car close behind (heard from 50 m)
   const near = (gap: number | null, ahead: number, behind: number) => {

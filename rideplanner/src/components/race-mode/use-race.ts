@@ -134,7 +134,7 @@ export interface RaceMode {
   /** The 3D props now (moto and slate, finish arch, flamme rouge, banners, podium), null without a race */
   props(): RaceProps | null
   /** Nearby bunch density & coasting share for Web Audio */
-  pelotonAudio(): { density: number; coasting: number } | null
+  pelotonAudio(): ReturnType<typeof pelotonAudioAt> | null
 }
 
 /**

@@ -1327,6 +1327,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
       done: raceDone,
       grid: counting,
       komM,
+      reaction: pa?.reaction,
       peloton: pa?.density ?? 0,
       pelotonCoasting: pa?.coasting ?? 0,
     }

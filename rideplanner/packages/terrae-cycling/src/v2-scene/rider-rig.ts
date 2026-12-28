@@ -107,6 +107,7 @@ export class RiderRig {
   /** The legs and wheels turn with the speed, grade and out-of-the-saddle effort */
   spin(sdt: number, v: number, grade: number, power = 180): void {
     this.crank -= this.stroke.advance(sdt, v, grade, power, this.rider.tt)
+    if (!this.reducedMotion && !this.rider.tt) this.crank = this.stroke.coastTurn(this.crank, sdt, v)
     this.wheel -= (v * sdt) / 0.335
   }
 
@@ -131,6 +132,7 @@ export class RiderRig {
     }
     if (dt > 0) this.lean += (wantLean - this.lean) * Math.min(1, dt * 6)
     else this.lean = wantLean
+    this.stroke.lean = this.lean
     const sway = !this.reducedMotion && !this.rider.tt ? this.stroke.rock(this.crank) : 0
     const rx = p.x - tz * lane
     const rz = p.z + tx * lane
@@ -242,7 +244,7 @@ export class RiderRig {
     this.camInit = true
     this.camPos.lerp(this.want, k)
     if (!inTube) this.clearBank(R)
-    const extra = this.reducedMotion || inTube ? 0 : descentFov(pose.speed, pose.grade)
+    const extra = this.reducedMotion || inTube ? 0 : descentFov(pose.speed, pose.grade) + this.stroke.surge
     const fov = this.cam === 'chase' ? chaseFov(pose.speed) + extra : 58 + Math.max(0, Math.min(1, (pose.speed * 3.6 - 20) / 25)) * 8
     if (this.cam === 'chase') aimChase(this.camPos, R, fov, this.camLook)
     else this.camLook.lerp(this.wantLook, k)
@@ -262,6 +264,9 @@ export class RiderRig {
     }
     camera.position.copy(outPos)
     camera.lookAt(outLook)
+    if (!this.reducedMotion && !inTube && this.cam === 'chase' && !isLooking(this.lookState)) {
+      camera.rotateZ(this.stroke.bank(s, pose.speed))
+    }
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * 0.05
       camera.updateProjectionMatrix()

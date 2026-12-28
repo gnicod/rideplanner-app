@@ -252,6 +252,7 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
   out.length = 0
   const tt = data.tt
   const broadcast = tt ? null : raceBroadcast(race, false)
+  const breaks = new Set(data.groups.filter(g => g.mode === 'break').map(g => g.id))
   const groups = new Map(broadcast?.groups.map((g) => [g.id, g] as const) ?? [])
   for (const r of data.riders) {
     if (r.id === data.userId) continue
@@ -277,12 +278,18 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
     // Check over the inside shoulder when handing off a turn, or when
     // another rider jumps out of the group. No changes to draft or physics.
     const elapsed = data.t - r.intentT
-    const check = r.intent === 'swing' ? elapsed : r.intent === 'follow' ? elapsed - 0.25 : -1
+    // A front rider checks the chase periodically, staggered across
+    // the break. Do not swivel under sprint load or on a fast descent.
+    const peek = breaks.has(r.group) && r.v > 3 && r.v < 15 && grade > -.03 && r.power < r.bat.cp * 1.15
+      ? (data.t + r.id * 7) % 29 : -1
+    const check = r.intent === 'swing' ? elapsed : r.intent === 'follow' ? elapsed - 0.25 : peek
     const glance = check > 0 && check < 1.6 && !standing
       ? Math.sign(r.lat || 1) * 1.32 * Math.sin(Math.PI * check / 1.6) ** 2 : 0
     const strain = tt || r.finished || r.power < .8 * r.bat.cp ? 0 : Math.max(0, 1 - batteryShare(r.bat) / .3)
     const jumping = standing && r.intent === 'attack' && elapsed < 4
-    const cadence = tt || r.finished ? undefined : sprinting ? 113 : r.bat.blown ? 68 : jumping ? 102 : standing ? 96 : 82 + r.id % 11 - 14 * strain
+    const freewheel = !standing && r.power < 10 && r.v > 4
+    const cadence = tt || r.finished ? undefined : freewheel ? 0
+      : sprinting ? 113 : r.bat.blown ? 68 : jumping ? 102 : standing ? 96 : 82 + r.id % 11 - 14 * strain
     const group = groups.get(r.group)
     out.push({
       id: r.id,
@@ -303,21 +310,29 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
 const PELOTON_AUDIO_M = 25
 
 /** Nearby bunch density (0..1) and share coasting/braking (0..1) around the user for Web Audio */
-export function pelotonAudioAt(race: Race): { density: number; coasting: number } {
+export function pelotonAudioAt(race: Race): { density: number; coasting: number; reaction: number } {
   const data = race.data
   const u = data.userId >= 0 ? data.riders[data.userId] : null
-  if (!u || u.finished || data.tt) return { density: 0, coasting: 0 }
+  if (!u || u.finished || data.tt) return { density: 0, coasting: 0, reaction: 0 }
   let sumW = 0
   let coastW = 0
+  // Only react to moves near the listener. The mixer scales this by
+  // actual spectators, so a deserted stretch remains quiet.
+  let reaction = data.groups.some(g => g.id === u.group && g.mode === 'break') ? .45 : 0
+  if (u.power > 1.4 * u.bat.cp && u.v > 4) reaction = 1
   for (const r of data.riders) {
     if (r.id === u.id || r.finished) continue
     const delta = Math.abs(r.d - u.d)
     if (delta > PELOTON_AUDIO_M) continue
     const w = 1 - delta / PELOTON_AUDIO_M
+    const age = data.t - r.intentT
+    if (r.intent === 'sprint') reaction = Math.max(reaction, w)
+    if (r.intent === 'attack') reaction = Math.max(reaction, w * Math.max(0, 1 - age / 8))
     sumW += w
     if (r.power < 25 && r.v > 4) coastW += w
   }
   return {
+    reaction,
     density: Math.min(1, sumW / 7),
     coasting: sumW > 0 ? Math.min(1, coastW / sumW) : 0,
   }
