@@ -31,6 +31,11 @@ type FinishMotion = ReturnType<typeof finishMotion>
 /** Each action runs on moving time. Start only on easier sections, finish
  * returning the bottle before leaving the saddle. The TT rig stays separate. */
 export class RiderMotion {
+  private readonly style: number
+  constructor(style = 0) {
+    this.style = style
+  }
+
   private time = 0
   private nextDrink = 39
   private nextLook = 12
@@ -68,7 +73,7 @@ export class RiderMotion {
     const tip = smoothstep(reach, 1.83, 2.44)
     const dip = grasp * (1 - smoothstep(lift, 0, 0.38))
     const look = smoothstep(Math.min(this.turning, 2.1 - this.turning), 0, 0.72)
-    const breath = Math.sin(this.time * 2.35)
+    const breath = stroke?.breath ?? Math.sin(this.time * 2.35)
     // Pivot over the hip to reach the neck of the bottle. Keep the pelvis
     // aligned with the leg solver through the transition out of the saddle.
     const relax = finish?.release ?? 0
@@ -77,12 +82,15 @@ export class RiderMotion {
     const load = (stroke?.drive ?? 0) * (1 - grasp) * (1 - relax)
     const sprint = smoothstep(stroke?.sprint ?? 0, 0, .88) * (1 - grasp) * (1 - relax)
     const tuck = (stroke?.tuck ?? 0) * (1 - grasp) * (1 - relax) * (1 - standing)
+    const tired = (stroke?.fatigue ?? 0) * (1 - grasp) * (1 - relax) * (1 - tuck)
+    const corner = (stroke?.lean ?? 0) * (1 - grasp) * (1 - relax)
     const transfer = Math.cos(crank + .18) * load
     const pump = Math.cos(2 * crank + .57) * load
-    const pitch = .105 * relax + .84 * victory + .016 * (finish?.pulse ?? 0) - .155 * standing - .307 * dip + .022 * tip + .008 * breath
+    const slump = tired * (.12 + .038 * breath)
+    const pitch = .105 * relax + .84 * victory + .016 * (finish?.pulse ?? 0) - .155 * standing - .307 * dip + .022 * tip + (.012 + .008 * tired) * breath - .087 * tired + .034 * this.style * load
       - .145 * tuck - .207 * sprint + (.004 * effort + .014 * standing) * pump
-    const roll = transfer * (.013 * effort + .067 * standing)
-    const twist = Math.cos(crank - .39) * load * (.024 * effort + .056 * standing)
+    const roll = transfer * (.013 * effort + .077 * standing + .035 * tired) - .24 * corner
+    const twist = Math.cos(crank - .39) * load * (.024 * effort + .062 * standing + .025 * tired) + this.glance * .12
     body.rotation.set(roll, twist, pitch, 'XYZ')
     body.scale.z = 1 + .009 * breath + .004 * Math.min(1, speed / 10) * Math.sin(17 * this.time)
     // Rotate about the pelvis, not the bottom bracket. Unweight the
@@ -90,10 +98,10 @@ export class RiderMotion {
     body.position.copy(SEATED_HIP).negate().applyQuaternion(body.quaternion).add(SEATED_HIP)
     body.position.x += standing * ((RAISED_HIP.x - SEATED_HIP.x) * standing + .006 * pump)
     body.position.y += standing * (RAISED_HIP.y - SEATED_HIP.y + .009 * pump)
-    body.position.z += transfer * .05 * standing
+    body.position.z += transfer * (.058 * standing + .011 * tired) - corner * .036
     body.updateMatrix()
-    head.rotation.set(-roll * .65, this.glance + .61 * look * this.side - twist * .81,
-      -.72 * victory + .17 * tip - .12 * dip + .025 * breath + .117 * tuck + .095 * standing + .152 * sprint)
+    head.rotation.set(-roll * .65, this.glance * .88 - .64 * corner + .61 * look * this.side - twist * .81,
+      -.72 * victory + .17 * tip - .12 * dip + .02 * breath - slump + .117 * tuck + .095 * standing + .152 * sprint)
     head.position.copy(neck)
     mouth.set(0.136, -0.005, 0).applyQuaternion(head.quaternion).add(neck).applyMatrix4(body.matrix)
     // From cage to mouth, clear the frame on the right, then tilt.

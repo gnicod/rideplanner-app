@@ -40,6 +40,7 @@ export interface AmbientInputs {
     done: boolean
     grid?: boolean
     komM?: readonly number[]
+    reaction?: number
     peloton?: number
     pelotonCoasting?: number
   } | null
@@ -121,6 +122,7 @@ export function ambientStateFrom(i: AmbientInputs): AmbientState {
     wood: (scape & SCAPE.wood) !== 0,
     tunnel: h?.tunnel ?? false,
     crowd: crowd.level,
+    reaction: i.race?.reaction,
     supporter: h?.finished ? undefined : h?.supporter,
     roadsideCrowd: i.race?.done ? 1 : i.race?.grid ? .22 : h?.finished ? 0 : h?.roadsideCrowd ?? 0,
     crowdRace: crowd.race,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createRace, step } from './race'
 import { syntheticProfile } from './profiles'
-import { racerPositions, raceHud } from './race-view'
+import { pelotonAudioAt, racerPositions, raceHud } from './race-view'
 
 describe('race gestures', () => {
   it('checks a shoulder after a turn, then stands to attack', () => {
@@ -41,4 +41,33 @@ it('never assigns a rider sitting behind another wheel to lead', () => {
   const group = race.data.groups.find(g => g.members.includes(userId))!
   expect(group.members[0]).not.toBe(userId)
   expect(group.pullerId).not.toBe(userId)
+})
+
+it('reacts to a local attack and lets the cheer fade with distance and time', () => {
+  const race = createRace({ size: 10, difficulty: 'amateur', user: { ftpW: 250, weightKg: 70 } }, syntheticProfile('flat', 10, 10), 42)
+  const { riders, userId } = race.data
+  const rider = riders.find(r => r.id !== userId)!
+  Object.assign(rider, { intent: 'attack', intentT: race.data.t, d: riders[userId].d })
+  expect(pelotonAudioAt(race).reaction).toBe(1)
+  rider.d += 30
+  expect(pelotonAudioAt(race).reaction).toBe(0)
+  rider.d -= 30
+  race.data.t += 9
+  expect(pelotonAudioAt(race).reaction).toBe(0)
+  race.data.groups[0].mode = 'break'
+  expect(pelotonAudioAt(race).reaction).toBe(.45)
+})
+
+it('stops pedalling while coasting and checks the chase only at moderate speed', () => {
+  const race = createRace({ size: 10, difficulty: 'amateur', user: { ftpW: 250, weightKg: 70 } }, syntheticProfile('flat', 10, 10), 42)
+  const { riders, userId, groups } = race.data
+  const rider = riders.find(r => r.id !== userId)!
+  groups[0].mode = 'break'
+  Object.assign(rider, { group: groups[0].id, v: 9, power: 0, intent: 'sit' })
+  race.data.t = 87.8 - rider.id * 7
+  const pose = () => racerPositions(race, 0).find(p => p.id === rider.id)!
+  expect(pose().cadence).toBe(0)
+  expect(Math.abs(pose().glance!)).toBeGreaterThan(1)
+  rider.v = 19
+  expect(pose().glance).toBe(0)
 })

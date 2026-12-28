@@ -399,16 +399,21 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             }
             let body = motions.get(r.id)
             if (!body) {
-              body = { motion: new RiderMotion(), stroke: new PedalStroke() }
+              body = { motion: new RiderMotion(Math.sin(r.id * 2.71)), stroke: new PedalStroke() }
               motions.set(r.id, body)
             }
             const { motion, stroke } = body
             const elapsed = still || r.still ? 0 : dt
             // Cosmetic effort only. Preserve the simulator's standing and sprint decisions.
             motion.step(elapsed, false, still ? 0 : r.glance)
+            stroke.lean = still || tt ? 0 : lean
             stroke.cadence = rate
-            stroke.advance(elapsed, v, Math.tan(at.pitch), r.sprinting ? 500 : stand ? 370 : 185, !stand)
-            E.set(lean + (still || tt ? 0 : stroke.rock(a) + fatigueRock), at.yaw, r.pitch ?? at.pitch, 'YZX')
+            stroke.advance(elapsed, v, Math.tan(at.pitch), r.sprinting ? 500 : stand ? 370 : 185, !stand, r.strain)
+            if (!still && !tt && !r.still && !rate) {
+              a = stroke.coastTurn(a, dt, v)
+              crank.set(r.id, a)
+            }
+            E.set(lean + (still || tt ? 0 : stroke.rock(a)), at.yaw, r.pitch ?? at.pitch, 'YZX')
             M.makeRotationFromEuler(E).setPosition(at.x, at.y + (r.lift ?? 0), at.z)
             batch.draw(M, col, colourOf(r.secondary ?? r.colour), a, -r.distanceM / .34,
               still ? Number(stand) : stroke.standing, v, tt, motion, stroke)

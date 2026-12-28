@@ -1265,6 +1265,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     if (dt > 0) state.lean += (wantLean - state.lean) * Math.min(1, dt * 6)
     else state.lean = wantLean
+    stroke.lean = state.lean
     const sway = !reducedMotion && !ttNow ? stroke.rock(state.crank) : 0
     const pitch = slope !== 0 ? Math.atan(gradeAt(track, state.s) + slope) : visualPitchAt(track, state.s)
     const x = p.x - tz * lane
@@ -1365,6 +1366,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // view's smoothing carries on underneath and the way back has nothing to undo. The ground
     // and the occluders are the live chunks' (groundY, clearFraction): the look reaches no further
     look = lookTick(look, performance.now(), reducedMotion)
+    if (!reducedMotion && !inTunnel && state.cam === 'chase') fov += stroke.surge
     let outPos = camPos
     let outLook = camLook
     if (isLooking(look)) {
@@ -1457,6 +1459,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     } else {
       camera.position.copy(outPos)
       camera.lookAt(outLook)
+      if (!reducedMotion && state.cam === 'chase' && !shot && !isLooking(look) && !inTunnel && !review.cam && swoopT0 === null) {
+        camera.rotateZ(stroke.bank(state.s, state.v))
+      }
       if (tvOn) {
         // Back on the rider: its own lens at once
         tvOn = false
@@ -1520,6 +1525,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     state.wheel -= (state.v * sdt) / 0.335
     if (!ttNow) gestures?.step(dt, state.v > 4 && Math.abs(state.lean) < .07 && Math.abs(gr) < .035 && state.standK < .02)
     state.crank -= stroke.advance(sdt, state.v, gr, state.power, !!ttNow || gestures?.drinking)
+    if (!reducedMotion && !ttNow) state.crank = stroke.coastTurn(state.crank, sdt, state.v)
     state.standK = ttNow ? 0 : stroke.standing
     if (state.s >= track.total) {
       state.s = track.total

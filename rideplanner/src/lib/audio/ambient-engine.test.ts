@@ -246,3 +246,16 @@ it('softens the wind on a wheel and brightens it at descent speeds', () => {
   expect(wind(40, .64).gain).toBeLessThan(wind(40).gain)
   expect(wind(75).cutoff).toBeGreaterThan(wind(60).cutoff)
 })
+
+it('raises applause near spectators only and respects crowd volume', () => {
+  const s = ride({ crowd: .8, crowdRace: true, reaction: 1 })
+  const live = mixFor(s, DEFAULT_SOUND)
+  expect(live.crowd.applause).toBeGreaterThan(0)
+  expect(live.events.cowbell.rate).toBeGreaterThan(0)
+  expect(mixFor(s, { ...DEFAULT_SOUND, layers: { ...DEFAULT_SOUND.layers, cowbells: 0 } }).events.cowbell.rate).toBe(0)
+  expect(live.events.cheer.rate).toBeGreaterThan(mixFor({ ...s, reaction: 0 }, DEFAULT_SOUND).events.cheer.rate)
+  expect(mixFor({ ...s, crowd: 0 }, DEFAULT_SOUND).crowd.roar).toBe(0)
+  const muted = mixFor(s, { ...DEFAULT_SOUND, layers: { ...DEFAULT_SOUND.layers, crowd: 0 } })
+  expect(muted.crowd).toEqual({ roar: 0, applause: 0 })
+  expect(muted.events.cheer.rate).toBe(0)
+})
