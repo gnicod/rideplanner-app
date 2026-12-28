@@ -242,6 +242,23 @@ export async function accountRaces(getToken: TokenGetter): Promise<AccountRace[]
   }
 }
 
+type HistoryRow = Pick<AccountRace, 'id' | 'clientId' | 'status' | 'updatedAt'> & { championship: boolean }
+
+export async function accountChampionshipHistory(getToken: TokenGetter): Promise<HistoryRow[] | null> {
+  const token = await getToken()
+  if (!token) return null
+  try {
+    const res = await call('/races/championship-history', token)
+    if (res.ok) return await res.json()
+    // Older servers match this path as an invalid race UUID.
+    if (res.status === 400 || res.status === 404) {
+      const races = await accountRaces(getToken)
+      return races?.map(r => ({ ...r, championship: r.clientId.startsWith('worlds-') || ('championship' in r && r.championship === true) })) ?? null
+    }
+  } catch { /* Offline devices retain the last successful history. */ }
+  return null
+}
+
 /** One race from the account; null when it can't be read */
 export async function accountRace(accountId: string, getToken: TokenGetter): Promise<AccountRaceDetail | null> {
   const token = await getToken()

@@ -1,3 +1,4 @@
+import { saveAccountFinishes } from '../lib/race/championship-schedule'
 import { currentOwner } from '../lib/access'
 import { useEffect, useState } from 'react'
 import { apiClient } from '../services/api-client'
@@ -5,7 +6,7 @@ import { useRouteStore } from '../store/route-store'
 import { riderFrom } from '../lib/ride-time'
 import { readGuestFtpW } from '../lib/race/adaptive-ftp'
 import { getLocalRace, localRaces, saveLocalRace, type LocalRace } from '../lib/race/race-local'
-import { accountRace, accountRaces, addStageResult, createRace, type TokenGetter } from '../lib/race/race-sync'
+import { accountChampionshipHistory, accountRace, accountRaces, addStageResult, createRace, type TokenGetter } from '../lib/race/race-sync'
 import { adaptedRaceFtp, results, type Race } from '../lib/race/race'
 import { raceDifficulty, type RaceDifficulty } from '../lib/race/difficulty'
 import type { FieldConfig } from '../lib/race/riders'
@@ -146,12 +147,21 @@ export function useStoredRace(clientId: string, getToken: TokenGetter, version =
 // A title won on another device must apply even before opening its race page.
 export async function restoreChampionships(getToken: TokenGetter) {
   const owner = currentOwner()
-  const list = await accountRaces(getToken)
-  for (const line of list ?? []) {
-    if (!line.clientId.startsWith('worlds-')) continue
+  const list = await accountChampionshipHistory(getToken)
+  if (!list || owner !== currentOwner()) return
+  const finishes = new Map<string, number>()
+  for (const line of list) {
+    if (!line.championship) {
+      const at = Date.parse(line.updatedAt)
+      if (line.status === 'finished' && Number.isFinite(at)) finishes.set(line.clientId, at)
+      continue
+    }
     const local = await getLocalRace(line.clientId)
     if (owner !== currentOwner()) return
-    if (local && local.state.done >= line.summary.done) continue
-    if (await loadRace(line.clientId, getToken, line.id)) window.dispatchEvent(new Event('championship-restored'))
+    if (local && (local.state.done || line.status === 'active')) continue
+    await loadRace(line.clientId, getToken, line.id)
+    if (owner !== currentOwner()) return
   }
+  saveAccountFinishes(finishes)
+  window.dispatchEvent(new Event('championship-restored'))
 }

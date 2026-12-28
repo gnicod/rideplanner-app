@@ -40,12 +40,17 @@ export function worldTitle(r: LocalRace): WorldTitle | undefined {
 
 // Editions, not mutable sync timestamps, determine succession. Keep one result
 // per title even when two devices independently rode the same edition offline.
-export function championships(races: readonly LocalRace[], schedule = DEFAULT_SCHEDULE, now = Date.now()) {
+export function championships(races: readonly LocalRace[], schedule = DEFAULT_SCHEDULE, now = Date.now(), account: ReadonlyMap<string, number> = new Map()) {
   const history: WorldTitle[] = []
-  let ordinary = 0
+  const finishes = new Map(account)
   for (const r of races) {
     if (!r.stages.length || r.state.done !== r.stages.length) continue
-    if (!championshipOf(r)) { ordinary++; continue }
+    if (!championshipOf(r)) {
+      // A synced race has the same client ID on every device. Prefer the
+      // actual local finish over an upload date or a later sync timestamp.
+      finishes.set(r.clientId, r.completedAt ?? account.get(r.clientId) ?? r.updatedAt)
+      continue
+    }
     const title = worldTitle(r)
     if (title) history.push(title)
   }
@@ -57,9 +62,10 @@ export function championships(races: readonly LocalRace[], schedule = DEFAULT_SC
   const discipline = itt && itt.edition >= edition ? 'road' : 'itt'
   // New devices may have fewer ordinary races than the device that hosted
   // the last edition. A completion date survives resyncs and resumed tours.
-  const sinceRoad = road?.completedAt
-    ? races.filter(r => r.stages.length && r.state.done === r.stages.length && !championshipOf(r)
-        && (r.completedAt ?? r.updatedAt) > road.completedAt!).length
+  const ordinary = finishes.size
+  const cutoff = road?.completedAt
+  const sinceRoad = cutoff != null
+    ? [...finishes.values()].filter(at => at > cutoff).length
     : Math.max(0, ordinary - (road?.ordinaryCount ?? 0))
   const next: Championship = { edition, discipline, ordinaryCount: ordinary }
   const active = races.find(r => {

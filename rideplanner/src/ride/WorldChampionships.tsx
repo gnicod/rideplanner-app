@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { readSchedule } from '../lib/race/championship-schedule'
+import { accountFinishes, readSchedule } from '../lib/race/championship-schedule'
 import { championships, worldTitle } from '../lib/race/championships'
 import { localRaces, type LocalRace } from '../lib/race/race-local'
 import { hrefFor } from './use-hash-route'
@@ -15,7 +15,7 @@ export function useTitles() {
     let timer: number | undefined
     const refresh = () => void localRaces().then(r => {
       if (!live) return
-      const next = championships(r, readSchedule())
+      const next = championships(r, readSchedule(), Date.now(), accountFinishes())
       set(next)
       window.clearTimeout(timer)
       if (next.opensAt) {

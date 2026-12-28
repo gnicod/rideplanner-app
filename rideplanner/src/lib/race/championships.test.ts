@@ -120,3 +120,23 @@ it('keeps paint while either title is held and removes it when both pass to AI',
   races.push(event(4, { edition: 2, discipline: 'road', ordinaryCount: 0 }, 1))
   expect(hasRainbowPaint(championships(races))).toBe(false)
 })
+
+it('credits previous finishes across devices once, including races outside the recent list', () => {
+  const account = new Map([['1', 10], ['2', 20], ['3', 30], ['4', 40]])
+  const local = [event(1), event(5), event(6)]
+  local[2].state.done = 0
+  expect(championships(local, DEFAULT_SCHEDULE, 100, account)).toMatchObject({
+    remaining: 3, eligible: false, next: { ordinaryCount: 5 },
+  })
+  for (let i = 7; i <= 70; i++) account.set(String(i), i)
+  expect(championships(local, { ...DEFAULT_SCHEDULE, races: 69 }, 100, account).eligible).toBe(true)
+})
+
+it('counts only new finishes once the championship pair is over', () => {
+  const road = event(1, { edition: 1, ordinaryCount: 8, discipline: 'road' })
+  road.completedAt = 100
+  const old = event(2)
+  old.completedAt = 40
+  const account = new Map([['2', 130], ['3', 60], ['4', 110]])
+  expect(championships([road, old], DEFAULT_SCHEDULE, 200, account).remaining).toBe(7)
+})
