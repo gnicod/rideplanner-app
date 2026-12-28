@@ -76,7 +76,7 @@ export function StravaReview({ job, connected, busy, error, check, send, connect
       <DescriptionPreview job={job} />
       {(ready || (!connected && processing)) && <div className="flex items-start gap-2.5 text-sm leading-5 text-text-muted">
         <LockKeyhole size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-        <p>{t(connected ? 'indoor.stravaShare' : 'indoor.stravaAuthorize')}</p>
+        <p>{t(connected ? 'indoor.stravaShare' : 'indoor.stravaAccountConsent')}</p>
       </div>}
       {!busy && job.phase !== 'ready' && <div className="flex items-center justify-center gap-3 font-medium">
         {processing ? <LoaderCircle aria-hidden="true" className="shrink-0 motion-safe:animate-spin" /> :

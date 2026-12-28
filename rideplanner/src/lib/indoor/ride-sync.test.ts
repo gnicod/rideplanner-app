@@ -1,3 +1,4 @@
+import { pendingStravaUpload, uploadFinishedRide } from './finish-upload'
 import { setOwner, DEVICE } from '../access'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activityTitle, type RideRecord } from './recorder'
@@ -134,4 +135,36 @@ it('includes the signed-in workout summary without account identifiers or heart 
   expect(JSON.stringify(up)).not.toContain('alice')
   expect(up.track.bpm).toBeUndefined()
   setOwner()
+})
+
+describe('automatic Strava submission at finish', () => {
+  const id = 'ride-1800000000000-abcde'
+  beforeEach(() => setOwner('alice'))
+  afterEach(() => { vi.unstubAllGlobals(); setOwner() })
+
+  it.each(['ready', 'processing', 'done', 'duplicate', 'failed', 'unknown', 'disconnected'])('handles %s without a mounted summary', async phase => {
+    const f = mockFetch(url => {
+      if (url.endsWith('/strava/status')) return json({ enabled: true, connected: phase !== 'disconnected' })
+      if (url.endsWith('/rides')) return json({ id: 'account' })
+      return json({ rideId: id, phase, description: 'RidePlanner', activityId: '123' })
+    })
+    const record = ride({ id, trainer: true })
+    expect(await uploadFinishedRide(record, token, 'es')).toBe('saved')
+    await pendingStravaUpload(id)
+    await uploadFinishedRide(record, token, 'es')
+    const posts = f.mock.calls.filter(([url]) => url.endsWith('/strava/uploads'))
+    expect(posts).toHaveLength(phase === 'ready' ? 1 : 0)
+    if (phase === 'ready') {
+      expect(posts[0][1]?.method).toBe('POST')
+      expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ rideId: id, previewedDescription: 'RidePlanner' })
+    }
+  })
+
+  it('does not publish simulated, offline or previously queued rides', async () => {
+    const f = mockFetch(url => json({}, url.endsWith('/rides') ? 201 : 200))
+    await uploadFinishedRide(ride({ id, trainer: false }), token, 'en')
+    await uploadFinishedRide(ride({ id, trainer: true, upload: 'queued' }), token, 'en')
+    await uploadFinishedRide(ride({ id, trainer: true }), noToken, 'en')
+    expect(f.mock.calls.some(([url]) => url.includes('/strava/'))).toBe(false)
+  })
 })
