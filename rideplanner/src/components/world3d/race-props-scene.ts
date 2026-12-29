@@ -8,6 +8,7 @@
 // three steps past the line with the top three in their team kits holding flowers (two draws);
 // the world's camera orbits it (podiumFocus) with the free-look drag. Low-poly toon, vertex colours.
 
+import { finishCamera } from '../../lib/world3d/finish-camera'
 import type { Caller } from '../../lib/audio/supporter-call'
 import type { SlateWords } from '../../../packages/terrae-cycling'
 import * as THREE from 'three'
@@ -1404,13 +1405,12 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       const elapsed = (now - since) / 1000
       const pf = podiumOn && podium?.focus
       if (pf) {
+        if (shot === 'results') return finishCamera(pf, still ? 0 : elapsed, groundY)
         const t = still ? 5 : (now - podiumSince) / 1000
         const az = Math.atan2(pf.fz, pf.fx) + (still ? 0 : Math.sin(t * .17) * .32)
         const distance = (11 - 3 * ease(t / 4)) * Math.max(1, .95 / aspect)
         const base = { x: pf.x + Math.cos(az) * distance, y: pf.y + 1.6, z: pf.z + Math.sin(az) * distance }
-        // Pan right to leave room for the results sheet on wide screens.
-        const side = shot === 'results' && aspect > 1.2 ? Math.min(4, aspect * 2.2) * (still ? 1 : ease(elapsed / .5)) : 0
-        const o = orbit(pf, base, { x: pf.x + Math.sin(az) * side, y: pf.y - .3, z: pf.z - Math.cos(az) * side }, drag)
+        const o = orbit(pf, base, { x: pf.x, y: pf.y - .3, z: pf.z }, drag)
         o.pos.y = Math.max(o.pos.y, groundY(o.pos.x, o.pos.z) + 1.2)
         return o
       }

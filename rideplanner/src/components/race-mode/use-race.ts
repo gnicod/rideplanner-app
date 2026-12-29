@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { approachingRaceLine } from '../../lib/world3d/tv-director'
 import { createTvDirector } from '../../lib/race/tv-director'
-import type { StageRaceState } from '../../lib/race/stage'
+import { applyStage, type StageRaceState } from '../../lib/race/stage'
 import { flagOn } from '../../config/flags'
 import type { ElevationSample } from '../../lib/climbs'
 import type { RacerPosition, RaceRacerPosition } from '../../lib/world3d/ghost-riders'
@@ -115,6 +115,7 @@ export interface RaceMode {
   focusedGroup: number | null
   finishCamera: { armed: boolean; toggle: () => void }
   focusGroup(id: number | null): void
+  standings: StageRaceState | null
   results: ResultLine[] | null
   /** The difficulty of this race: the stage race's, else the setup's */
   difficulty: RaceDifficulty
@@ -189,6 +190,7 @@ export function useRace(
   const cameraCue = useRef<RaceRacerPosition['cameraCue']>(undefined)
   const director = useRef<ReturnType<typeof createTvDirector> | null>(null)
   const [hud, setHud] = useState<RaceHud | null>(null)
+  const [standings, setStandings] = useState<StageRaceState | null>(null)
   const [results, setResults] = useState<ResultLine[] | null>(null)
   const raceRef = useRef<Race | null>(null)
   const [focusedGroup, setFocusedGroup] = useState<number | null>(null)
@@ -269,6 +271,8 @@ export function useRace(
     if (me?.finished && raceOwner.current === currentOwner()) rememberRace(r, me.position, calc ?? 0)
     if (stageRef.current) stageRef.current.onFinish(r)
     else if (builtRef.current) oneDayRef.current?.(r, builtRef.current.config, builtRef.current.seed)
+    const stage = stageRef.current
+    setStandings(stage && stage.total > 1 && stage.standingsState ? applyStage(stage.standingsState, r) : null)
     setResults(lines)
     setHud(raceHud(r))
     director.current = null
@@ -502,10 +506,12 @@ export function useRace(
       focusGroupRef.current = id
       setFocusedGroup(id)
     },
+    standings,
     results,
     difficulty: stage ? difficultyOf(stage.config.tier) : setup.difficulty,
     closeResults: (continueRide) => {
       roll.current = null
+      setStandings(null)
       setResults(null)
       setHud(null)
       if (!continueRide) stageRef.current?.onDone()
