@@ -13,7 +13,7 @@ const words = {
     paint: 'National colours',
     champions: 'Champions by country',
     domestic: 'Riders from your country · Club teams',
-    nationalHint: 'Set 0 to enter immediately. Each completed stage counts. The default is 6 races.',
+    nationalHint: 'Set 0 to enter immediately. Each completed stage counts. The default is 10 races.',
     simulated: 'Other countries are simulated using rider ratings and form.',
 
     frequency: 'Schedule',
@@ -39,7 +39,7 @@ const words = {
     paint: 'Couleurs nationales',
     champions: 'Champions par pays',
     domestic: 'Coureurs de ton pays · Équipes de club',
-    nationalHint: 'Choisis 0 pour participer immédiatement. Chaque étape terminée compte. Par défaut, 6 courses.',
+    nationalHint: 'Choisis 0 pour participer immédiatement. Chaque étape terminée compte. Par défaut, 10 courses.',
     simulated: 'Les résultats des autres pays sont simulés selon le niveau et la forme des coureurs.',
 
     frequency: 'Fréquence',
@@ -65,7 +65,7 @@ const words = {
     paint: 'Colores nacionales',
     champions: 'Campeones por país',
     domestic: 'Ciclistas de tu país · Equipos de club',
-    nationalHint: 'Elige 0 para entrar ya. Cada etapa terminada cuenta. Por defecto, 6 carreras.',
+    nationalHint: 'Elige 0 para entrar ya. Cada etapa terminada cuenta. Por defecto, 10 carreras.',
     simulated: 'Los resultados de otros países se simulan según el nivel y la forma de los ciclistas.',
 
     frequency: 'Frecuencia',

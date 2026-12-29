@@ -9,7 +9,7 @@ export interface ChampionshipSchedule {
 
 export const DEFAULT_SCHEDULE: ChampionshipSchedule = { mode: 'races', races: 8, days: 7 }
 export const MAX_INTERVAL = 9999
-export const NATIONAL_SCHEDULE: ChampionshipSchedule = { ...DEFAULT_SCHEDULE, races: 6 }
+export const NATIONAL_SCHEDULE: ChampionshipSchedule = { ...DEFAULT_SCHEDULE, races: 10 }
 const key = (national: boolean) => scopedKey(national ? 'rideplanner:national-schedule' : 'ride:championship-schedule')
 
 export function readSchedule(national = false): ChampionshipSchedule {

@@ -179,22 +179,23 @@ it('races and simulates each discipline with riders from the eligible country on
 })
 
 it('counts ordinary finishes independently and keeps both national events in the same country', () => {
-  const races = Array.from({length:6}, (_,i) => event(i))
+  const races = Array.from({length:10}, (_,i) => event(i))
+  expect(nationalChampionships(races.slice(0,9),'IT').remaining).toBe(1)
   const ready = nationalChampionships(races,'IT')
   expect(ready.eligible).toBe(true)
   expect(ready.allTitles).toHaveLength(2 * (nations.length - 1))
-  const tt = event(7,ready.next)
+  const tt = event(11,ready.next)
   races.push(tt)
   expect(computeUcrStandings([tt]).user!.breakdown.oneDay).toBe(100)
   const next = nationalChampionships(races,'CH')
   expect(next.next).toMatchObject({ discipline:'road', nation:'IT' })
   expect(next.paint).toBe('IT')
-  races.push(event(8,next.next))
+  races.push(event(12,next.next))
   const finished = nationalChampionships(races,'CH')
   expect(finished.next).toMatchObject({ edition:2, nation:'CH' })
-  expect(finished.remaining).toBe(6)
+  expect(finished.remaining).toBe(10)
   expect(finished.allTitles).toHaveLength(2 * nations.length)
-  expect(championships(races)).toMatchObject({ remaining:2, titles:[] })
+  expect(championships(races)).toMatchObject({ remaining:0, titles:[] })
 })
 
 it('gives priority to leaders and world champions and retains national cuffs after a loss', () => {
