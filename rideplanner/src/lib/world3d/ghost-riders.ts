@@ -13,7 +13,7 @@ export type { GhostKind, GhostPosition, GhostMarker } from '../../../packages/te
 
 export interface RacerAppearance {
   reaction?: { seconds: number; won: boolean; teamWin: boolean }
-  worldKit?: 'rainbow' | 'cuffs'
+  worldKit?: import('../race/jerseys').ChampionKit
   glance?: number
   cadence?: number
   strain?: number

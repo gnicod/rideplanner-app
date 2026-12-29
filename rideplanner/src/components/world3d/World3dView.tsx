@@ -1,3 +1,4 @@
+import { nationalChampionships } from '../../lib/race/nationals'
 import type { SendRadio } from '../../companion/radio'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { useRideAnalytics } from './use-ride-analytics'
@@ -879,9 +880,8 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         const [pending, scene] = await Promise.all([pendingReady, renderer, modelsReady])
         if (ctrl.signal.aborted) return
         const storage = safeStorage()
-        let kit = savedKit(storage, true)
-        if (Object.values(kit?.equipment ?? {}).some(piece => piece.rainbow)
-            && !hasRainbowPaint(championships(await localRaces()))) kit = savedKit(storage)
+        const results = await localRaces().catch(() => [])
+        const kit = savedKit(storage, hasRainbowPaint(championships(results)), nationalChampionships(results).paint)
         if (ctrl.signal.aborted) return
         const riderKit = { ...chosenFinish(ride.coachOwner), ...(kit ?? { body: '#ec372a', band: '#f2f1ec' }) }
         if (scenicWorld && 'createScenicWorld' in scene) {

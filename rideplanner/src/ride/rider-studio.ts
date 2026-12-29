@@ -128,7 +128,7 @@ export function riderStudio(canvas: HTMLCanvasElement) {
   canvas.addEventListener('pointerdown', grab)
   canvas.addEventListener('pointermove', move)
   return {
-    equip(kit: RiderKit, timeTrial = false, userWorldKit?: 'rainbow' | 'cuffs') {
+    equip(kit: RiderKit, timeTrial = false, userWorldKit?: import('../lib/race/jerseys').ChampionKit) {
       if (rider) {
         scene.remove(rider.group)
         rider.dispose()

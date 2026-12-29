@@ -102,13 +102,13 @@ export function wearPaint(id: string | null, storage: StorageLike | null) {
   }
 }
 
-export function savedKit(storage: StorageLike | null, champion = false): RiderKit | undefined {
+export function savedKit(storage: StorageLike | null, champion = false, nation?: import('../race/jerseys').Nation): RiderKit | undefined {
   try {
     const id = storage?.getItem(scopedKey(WORN))
     const jersey = id ? award(id, storage) : undefined
     const paint = storage?.getItem(scopedKey(PAINT))
     const finish = paint && livery(paint, storage)
-    const equipment = wornEquipment(storage, champion)
+    const equipment = wornEquipment(storage, champion, nation)
     if (!finish && !Object.keys(equipment).length) return jersey
     return {
       ...(jersey ?? { body: '#ec372a', band: '#f2f1ec' }),

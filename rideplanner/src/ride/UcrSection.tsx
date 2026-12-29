@@ -1,4 +1,5 @@
-import { Rainbow } from './WorldChampionships'
+import { Rainbow, TitleHistory, NationalHonours } from './WorldChampionships'
+import { nationalChampionships } from '../lib/race/nationals'
 import { championships } from '../lib/race/championships'
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Search, Trophy } from 'lucide-react'
@@ -32,6 +33,7 @@ export default function UcrSection({ board }: { board: BoardTab }) {
   const [races, setRaces] = useState<LocalRace[] | null>(null)
   const summary = useMemo(() => races && computeUcrStandings(races, { userName: t('raceMode.you') }), [races, t])
   const champions = useMemo(() => championships(races ?? []), [races])
+  const national = useMemo(() => nationalChampionships(races ?? []).allTitles, [races])
   const user = summary?.user
   const history = useMemo(() => user && races ? riderRaceHistory(user, races) : [], [user, races])
   const [filter, setFilter] = useState<Filter>('all')
@@ -172,6 +174,8 @@ export default function UcrSection({ board }: { board: BoardTab }) {
               <tbody>
                 {filteredRiders.map((r) => {
                   const nat = nationalityInfo(r.nationality)
+                  const nationalRoad = national.find(c => c.nation === nat.code && c.discipline === 'road')
+                  const nationalTT = national.find(c => c.nation === nat.code && c.discipline === 'itt')
                   return (
                     <tr
                       key={r.rosterId}
@@ -189,10 +193,12 @@ export default function UcrSection({ board }: { board: BoardTab }) {
                             <span className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate font-semibold text-text-main hover:text-accent">
                                 {r.isUser ? t('raceMode.you') : r.name}
-                                {champions.road?.winner === r.rosterId && <><Rainbow size={20}/> RR</>}
-                                {champions.itt?.winner === r.rosterId && <><Rainbow size={20}/> TT</>}
+                                {champions.road?.winner === r.rosterId ? <><Rainbow size={20}/> RR</> :
+                                  nationalRoad?.winner === r.rosterId && <><Rainbow size={20} nation={nat.code}/> RR</>}
+                                {champions.itt?.winner === r.rosterId ? <><Rainbow size={20}/> TT</> :
+                                  nationalTT?.winner === r.rosterId && <><Rainbow size={20} nation={nat.code}/> TT</>}
                               </span>
-                              {!r.isUser && <span className="shrink-0 text-[12px]" aria-hidden="true">{nat.flag}</span>}
+                              <span className="shrink-0 text-[12px]" aria-hidden="true">{nat.flag}</span>
                               {!r.isUser && r.form.hotStreak && (
                                 <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent">
                                   {t('raceMode.ucr.hotStreak')}
@@ -303,6 +309,7 @@ export default function UcrSection({ board }: { board: BoardTab }) {
         </ul>
       )}
 
+      {board === 'palmares' && <><TitleHistory id="user"/><NationalHonours/></>}
       {summary && (board === 'rivals' || board === 'palmares') && (
         <RaceRivalsSection ucr={summary} palmares={board === 'palmares'} />
       )}

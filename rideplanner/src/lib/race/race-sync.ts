@@ -265,7 +265,7 @@ export async function accountChampionshipHistory(getToken: TokenGetter): Promise
     // Older servers match this path as an invalid race UUID.
     if (res.status === 400 || res.status === 404) {
       const races = await accountRaces(getToken)
-      return races?.map(r => ({ ...r, championship: r.clientId.startsWith('worlds-') || ('championship' in r && r.championship === true) })) ?? null
+      return races?.map(r => ({ ...r, championship: /^(worlds|nationals)-/.test(r.clientId) || ('championship' in r && r.championship === true) })) ?? null
     }
   } catch { /* Offline devices retain the last successful history. */ }
   return null

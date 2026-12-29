@@ -175,7 +175,7 @@ const MIN_POWER_W = 5
 // ---- Types ----------------------------------------------------------------------------
 
 export interface RaceConfig extends FieldConfig {
-  worldKits?: Record<string, 'rainbow' | 'cuffs'>
+  worldKits?: Record<string, import('./jerseys').ChampionKit>
   course?: CourseOptions
   /** A field carried over from earlier stages (stage races); built from the config otherwise */
   field?: Field

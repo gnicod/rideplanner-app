@@ -155,12 +155,10 @@ export function RiderFicheView({
                 <p className="text-[14px] italic text-text-muted">“{fiche.nickname}”</p>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-text-muted">
-                {!fiche.isUser && (
-                  <span className="inline-flex items-center gap-1 font-medium text-text-main">
+                <span className="inline-flex items-center gap-1 font-medium text-text-main">
                     <span aria-hidden="true">{nat.flag}</span>
                     {nat.uci}
-                  </span>
-                )}
+                </span>
                 <span>{fiche.age} yrs</span>
                 {fiche.age <= 25 && (
                   <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold text-text-main">

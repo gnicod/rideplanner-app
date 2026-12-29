@@ -111,6 +111,7 @@ export interface UserSetup {
 }
 
 export interface FieldConfig {
+  nationality?: import('./season-roster').NationalityCode
   worldField?: import('./championships').NationalField
   /** Riders in the race, the user included (20, 40 or 60) */
   size: number
