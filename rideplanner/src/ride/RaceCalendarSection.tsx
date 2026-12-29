@@ -1,4 +1,4 @@
-import { WorldsPanel } from './WorldChampionships'
+import { NationalHonours, WorldsPanel } from './WorldChampionships'
 import { DurationLimit } from './DurationLimit'
 import { REGIONAL_STAGE_COUNT } from './regional-stages'
 import { useEffect, useMemo, useState } from 'react'
@@ -67,6 +67,7 @@ export default function RaceCalendarSection({ initialFilter }: { initialFilter: 
       </div>
 
       <WorldsPanel />
+      <NationalHonours />
       <div className="mt-4"><DurationLimit value={limit} change={changeLimit} stage /></div>
       <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label={t('rideApp.raceNav.calendar')}>
         {([

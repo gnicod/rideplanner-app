@@ -103,6 +103,7 @@ class Form {
 }
 
 export function paintPiece(gear: RiderEquipment, slot: RiderSlot, fallback: T.Color) {
+  if (gear[slot]?.national) return rainbowPaint(slot, true)
   if (gear[slot]?.rainbow) return rainbowPaint(slot)
   const tone = gear[slot]?.tone
   return tone ? new T.Color(RIDER_PAINT[tone]) : fallback

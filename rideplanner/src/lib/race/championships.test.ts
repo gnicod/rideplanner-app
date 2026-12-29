@@ -1,3 +1,4 @@
+import { nations, nationalChampionships, simulateNation } from './nationals'
 import { expect, it } from 'vitest'
 import { DEFAULT_SCHEDULE, finishKey } from './championship-schedule'
 import { championships, hasRainbowPaint, stageKits, worldKit, type Championship } from './championships'
@@ -162,4 +163,53 @@ it('only credits the stages ridden after a road championship in the same tour', 
   tour.state.done = 2
   tour.stageFinishedAt = [90, 110]
   expect(championships([title, tour]).remaining).toBe(7)
+})
+
+it('races and simulates each discipline with riders from the eligible country only', () => {
+  for (const country of nations) for (const discipline of ['road','itt'] as const) {
+    const worldField = { country, discipline, domestic: true }
+    const { field } = createStageRace({ ...config, worldField },1,54)
+    expect(field.riders.every(r => r.nationality === country)).toBe(true)
+    const winner = simulateNation(country, discipline, 1, 2026)
+    expect(winner).toEqual(simulateNation(country, discipline, 1, 2026))
+    expect(field.riders.some(r => r.rosterId === winner.winner)).toBe(true)
+    const race = createRace({ ...config, field, worldField },profile,42)
+    expect(raceProps(race,0).championshipNation).toBe(country)
+  }
+})
+
+it('counts ordinary finishes independently and keeps both national events in the same country', () => {
+  const races = Array.from({length:10}, (_,i) => event(i))
+  expect(nationalChampionships(races.slice(0,9),'IT').remaining).toBe(1)
+  const ready = nationalChampionships(races,'IT')
+  expect(ready.eligible).toBe(true)
+  expect(ready.allTitles).toHaveLength(2 * (nations.length - 1))
+  const tt = event(11,ready.next)
+  races.push(tt)
+  expect(computeUcrStandings([tt]).user!.breakdown.oneDay).toBe(100)
+  const next = nationalChampionships(races,'CH')
+  expect(next.next).toMatchObject({ discipline:'road', nation:'IT' })
+  expect(next.paint).toBe('IT')
+  races.push(event(12,next.next))
+  const finished = nationalChampionships(races,'CH')
+  expect(finished.next).toMatchObject({ edition:2, nation:'CH' })
+  expect(finished.remaining).toBe(10)
+  expect(finished.allTitles).toHaveLength(2 * nations.length)
+  expect(championships(races)).toMatchObject({ remaining:0, titles:[] })
+})
+
+it('gives priority to leaders and world champions and retains national cuffs after a loss', () => {
+  const first = event(1,{ edition:1, ordinaryCount:6, discipline:'road', nation:'IT' })
+  const titles = nationalChampionships([first],'IT').allTitles
+  const worldKits = stageKits([], 'road', titles)
+  expect(worldKits.user).toBe('national-IT')
+  expect(Object.keys(worldKits)).toHaveLength(nations.length)
+  expect(stageKits([], 'itt', titles).user).toBeUndefined()
+  expect(worldKit({ ...config, worldKits, jerseys:{0:'yellow'} },first.state.field.riders[0])).toBeUndefined()
+  const worlds = championships([event(2,{ edition:1, ordinaryCount:8, discipline:'road' })])
+  expect(stageKits(worlds.titles, 'road', titles).user).toBe('rainbow')
+  const lost = event(3,{ edition:2, ordinaryCount:12, discipline:'road', nation:'IT' },1)
+  const latest = nationalChampionships([first,lost],'IT')
+  expect(latest.paint).toBeUndefined()
+  expect(stageKits([], 'road', latest.allTitles).user).toBe('cuffs-IT')
 })

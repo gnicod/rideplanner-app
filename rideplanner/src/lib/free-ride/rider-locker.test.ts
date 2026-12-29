@@ -91,3 +91,19 @@ it('applies rainbow paint independently and restores the underlying colours on e
     expect(savedKit(device)?.equipment?.[slot]).toEqual({ variant: 0, tone: 'ocean' })
   }
 })
+
+it('checks the country on national paint and expires each championship independently', () => {
+  const data = new Map<string,string>()
+  const device = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value) },
+  }
+  const paint = { variant:0, tone:'ocean', national:'IT' } as const
+  expect(equipPiece(device,'helmet',paint,true,'ES')).toBe(false)
+  expect(equipPiece(device,'helmet',paint,false,'IT')).toBe(true)
+  expect(equipPiece(device,'frame',{variant:0,rainbow:true},true,'IT')).toBe(true)
+  expect(savedKit(device,false,'IT')?.equipment?.helmet).toEqual(paint)
+  expect(savedKit(device,true,'ES')?.equipment?.helmet).toEqual({variant:0,tone:'ocean'})
+  expect(savedKit(device,true)?.equipment?.frame?.rainbow).toBe(true)
+  expect(savedKit(device,false,'IT')?.equipment?.frame?.rainbow).toBeUndefined()
+})

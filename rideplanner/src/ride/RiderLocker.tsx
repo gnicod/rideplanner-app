@@ -1,5 +1,5 @@
 import { worldWords } from './world-championship'
-import { RAINBOW } from '../../packages/terrae-cycling/jerseys'
+import { NATIONAL_KITS, RAINBOW } from '../../packages/terrae-cycling/jerseys'
 import { hasRainbowPaint, stageKits } from '../lib/race/championships'
 import { TitleHistory, useTitles } from './WorldChampionships'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -31,19 +31,20 @@ const CHOICE =
 export function RiderPreview({ owner }: { owner?: string }) {
   const titles = useTitles()
   const champion = hasRainbowPaint(titles)
-  const kit = stageKits(titles?.titles ?? [], 'road').user
+  const nation = titles?.nationals.paint
+  const kit = stageKits(titles?.titles ?? [], 'road', titles?.nationals.allTitles).user
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current!
     let studio: ReturnType<typeof riderStudio> | undefined
     try {
       studio = riderStudio(canvas)
-      studio.equip({ ...chosenFinish(owner), ...(savedKit(passportStorage(), champion) ?? { body: '#ec372a', band: '#f2f1ec' }) }, false, kit)
+      studio.equip({ ...chosenFinish(owner), ...(savedKit(passportStorage(), champion, nation) ?? { body: '#ec372a', band: '#f2f1ec' }) }, false, kit)
     } catch {
       canvas.hidden = true
     }
     return () => studio?.dispose()
-  }, [owner, champion, kit])
+  }, [owner, champion, nation, kit])
   return <canvas aria-hidden="true" ref={ref} className="h-52 w-full rounded-xl bg-bg-card" />
 }
 
@@ -52,23 +53,24 @@ type LockerProps = { language: string; owner?: string; onClose: () => void }
 export default function RiderLocker(props: LockerProps) {
   const titles = useTitles()
   if (!titles) return null
-  return <LockerContents {...props} titles={titles} key={String(hasRainbowPaint(titles))} />
+  return <LockerContents {...props} titles={titles} key={String(hasRainbowPaint(titles)) + titles.nationals.paint} />
 }
 
 function LockerContents({ language, owner, onClose, titles }: LockerProps & { titles: NonNullable<ReturnType<typeof useTitles>> }) {
   const champion = hasRainbowPaint(titles)
+  const nation = titles?.nationals.paint
   const rainbowLabel = worldWords(language).rainbow
   const { t } = useTranslation()
   const [jersey, setJersey] = useState(false)
   const copy = lockerCopy(language)
   const [device] = useState(passportStorage)
-  const [initial, setInitial] = useState(() => savedKit(device, champion) ?? { body: '#ec372a', band: '#f2f1ec' })
+  const [initial, setInitial] = useState(() => savedKit(device, champion, nation) ?? { body: '#ec372a', band: '#f2f1ec' })
   const [worn, setWorn] = useState(() => initial.equipment ?? {})
   const [metres] = useState(() => exploredMetres(device))
   const [slot, setSlot] = useState<RiderSlot>('helmet')
   const [piece, setPiece] = useState<RiderPiece>(worn.helmet ?? DEFAULT)
   const timeTrial = isTT(slot)
-  const worldKit = stageKits(titles?.titles ?? [],timeTrial ? 'itt' : 'road').user
+  const worldKit = stageKits(titles?.titles ?? [],timeTrial ? 'itt' : 'road', titles.nationals.allTitles).user
   const [detail, setDetail] = useState(false)
   const [moving, setMoving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -116,12 +118,12 @@ function LockerContents({ language, owner, onClose, titles }: LockerProps & { ti
     changeView(true)
   }
   function equip() {
-    const saved = equipPiece(device, slot, piece, champion)
+    const saved = equipPiece(device, slot, piece, champion, nation)
     setError(!saved)
-    if (saved) setWorn(wornEquipment(device, champion))
+    if (saved) setWorn(wornEquipment(device, champion, nation))
   }
   const current = worn[slot] ?? DEFAULT
-  const active = current.variant === piece.variant && current.tone === piece.tone && !!current.rainbow === !!piece.rainbow && current.geometry === piece.geometry
+  const active = current.variant === piece.variant && current.tone === piece.tone && current.national === piece.national && !!current.rainbow === !!piece.rainbow && current.geometry === piece.geometry
   // The persisted variant is the catalogue index, independent of display order.
   const models = COLLECTION[slot].map((model, variant) => ({ model, variant }))
   if (slot === 'rims') models.sort((a, b) => parseInt(a.model.name) - parseInt(b.model.name))
@@ -222,7 +224,7 @@ function LockerContents({ language, owner, onClose, titles }: LockerProps & { ti
               </button>
             ))}
           </div>
-          {jersey ? <GaragePassport onEquip={() => setInitial(savedKit(device, champion) ?? { body: '#ec372a', band: '#f2f1ec' })} /> : <>
+          {jersey ? <GaragePassport onEquip={() => setInitial(savedKit(device, champion, nation) ?? { body: '#ec372a', band: '#f2f1ec' })} /> : <>
           <div>
             <div className={models.length === 5 ? 'grid grid-cols-6 gap-2' : 'grid grid-cols-3 gap-2'}>
               {models.map(({ model, variant }) => {
@@ -279,11 +281,19 @@ function LockerContents({ language, owner, onClose, titles }: LockerProps & { ti
           <fieldset>
             <legend className="mb-1 flex w-full items-center justify-between text-sm font-semibold">
               {copy.colour}
-              <span className="text-xs font-medium text-text-muted">{piece.rainbow ? rainbowLabel : copy[piece.tone ?? 'team']}</span>
+              <span className="text-xs font-medium text-text-muted">{piece.national ? worldWords(language).paint : piece.rainbow ? rainbowLabel : copy[piece.tone ?? 'team']}</span>
             </legend>
+            {nation && <button type="button" aria-pressed={piece.national === nation} data-testid="national-paint"
+              className={CHOICE + ' mb-1 flex min-h-11 w-full items-center gap-2 px-3 text-sm font-semibold'}
+              onClick={() => preview({ ...piece, rainbow: false, national: piece.national ? undefined : nation })}>
+              <span className="h-5 w-10 rounded-sm border border-border-strong" style={{ background: 'linear-gradient(' +
+                NATIONAL_KITS[nation].slice(1).map((c,i) => c + ' ' + i*100/3 + '% ' + (i+1)*100/3 + '%').join(',') + ')' }}/>
+              {worldWords(language).paint} · {nation}
+              {piece.national && <Check size={16} className="ml-auto"/>}
+            </button>}
             {champion && <button type="button" aria-pressed={!!piece.rainbow} data-testid="rainbow-paint"
               className={CHOICE + ' flex min-h-11 w-full items-center gap-2 px-3 text-sm font-semibold'}
-              onClick={() => preview({ ...piece, rainbow: !piece.rainbow })}>
+              onClick={() => preview({ ...piece, national: undefined, rainbow: !piece.rainbow })}>
               <span className="h-5 w-10 rounded-sm" style={{ background: 'linear-gradient(' +
                 RAINBOW.map((c,i) => c + ' ' + i*20 + '% ' + (i+1)*20 + '%').join(',') + ')' }} />
               {rainbowLabel}
@@ -295,8 +305,8 @@ function LockerContents({ language, owner, onClose, titles }: LockerProps & { ti
                   key={tone ?? 'team'}
                   aria-label={copy[tone ?? 'team']}
                   title={copy[tone ?? 'team']}
-                  aria-pressed={!piece.rainbow && piece.tone === tone}
-                  onClick={() => preview({ ...piece, tone, rainbow: false })}
+                  aria-pressed={!piece.national && !piece.rainbow && piece.tone === tone}
+                  onClick={() => preview({ ...piece, tone, national: undefined, rainbow: false })}
                   className="group grid h-11 place-items-center"
                 >
                   <span
@@ -305,7 +315,7 @@ function LockerContents({ language, owner, onClose, titles }: LockerProps & { ti
                   >
                     {!tone ? (
                       <RotateCcw size={14} />
-                    ) : !piece.rainbow && piece.tone === tone ? (
+                    ) : !piece.national && !piece.rainbow && piece.tone === tone ? (
                       <Check size={15} className={tone === 'midnight' ? 'text-white' : 'text-black'} />
                     ) : null}
                   </span>

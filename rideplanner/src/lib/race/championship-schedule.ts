@@ -1,3 +1,4 @@
+import { savePreference } from '../progress-events'
 import { scopedKey } from '../access'
 
 export interface ChampionshipSchedule {
@@ -8,21 +9,23 @@ export interface ChampionshipSchedule {
 
 export const DEFAULT_SCHEDULE: ChampionshipSchedule = { mode: 'races', races: 8, days: 7 }
 export const MAX_INTERVAL = 9999
-const key = () => scopedKey('ride:championship-schedule')
+export const NATIONAL_SCHEDULE: ChampionshipSchedule = { ...DEFAULT_SCHEDULE, races: 10 }
+const key = (national: boolean) => scopedKey(national ? 'rideplanner:national-schedule' : 'ride:championship-schedule')
 
-export function readSchedule(): ChampionshipSchedule {
+export function readSchedule(national = false): ChampionshipSchedule {
   try {
-    const value = JSON.parse(localStorage.getItem(key()) ?? 'null')
+    const value = JSON.parse(localStorage.getItem(key(national)) ?? 'null')
     if (value && ['races', 'days', 'monthly'].includes(value.mode)
       && Number.isInteger(value.races) && value.races >= 0 && value.races <= MAX_INTERVAL
       && Number.isInteger(value.days) && value.days >= 1 && value.days <= MAX_INTERVAL) return value
   } catch { /* Storage may be disabled or corrupt. */ }
-  return DEFAULT_SCHEDULE
+  return national ? NATIONAL_SCHEDULE : DEFAULT_SCHEDULE
 }
 
-export function saveSchedule(schedule: ChampionshipSchedule) {
+export function saveSchedule(schedule: ChampionshipSchedule, national = false) {
   try {
-    localStorage.setItem(key(), JSON.stringify(schedule))
+    if (national) savePreference(localStorage, key(true), JSON.stringify(schedule))
+    else localStorage.setItem(key(false), JSON.stringify(schedule))
     return true
   } catch { return false }
 }

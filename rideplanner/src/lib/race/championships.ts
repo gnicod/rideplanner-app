@@ -1,3 +1,5 @@
+import { isNation } from './nationality'
+import type { ChampionKit } from './jerseys'
 import type { LocalRace } from './race-local'
 import { normalizeRosterId, USER_ROSTER_ID, type NationalityCode } from './season-roster'
 import type { RiderProfile } from './riders'
@@ -11,6 +13,7 @@ export interface Championship {
   edition: number
   discipline: Discipline
   ordinaryCount: number
+  nation?: NationalityCode
 }
 export interface WorldTitle extends Championship {
   winner: string
@@ -18,11 +21,12 @@ export interface WorldTitle extends Championship {
   raceId: string
   year: number
   completedAt?: number
+  simulated?: boolean
 }
 
 export function championshipOf(r: LocalRace): Championship | undefined {
   const c = r.config?.championship as Championship | undefined
-  if (c && Number.isSafeInteger(c.edition) && c.edition > 0 && Number.isSafeInteger(c.ordinaryCount)
+  if (c && (c.nation === undefined || isNation(c.nation)) && Number.isSafeInteger(c.edition) && c.edition > 0 && Number.isSafeInteger(c.ordinaryCount)
     && c.ordinaryCount >= 0 && r.kind === 'one-day' && r.stages.length === 1
     && c.discipline === (r.stages[0].format ?? 'road')) return c
 }
@@ -40,7 +44,7 @@ export function worldTitle(r: LocalRace): WorldTitle | undefined {
 
 // Editions, not mutable sync timestamps, determine succession. Keep one result
 // per title even when two devices independently rode the same edition offline.
-export function championships(races: readonly LocalRace[], schedule = DEFAULT_SCHEDULE, now = Date.now(), account: ReadonlyMap<string, number> = new Map()) {
+export function championships(races: readonly LocalRace[], schedule = DEFAULT_SCHEDULE, now = Date.now(), account: ReadonlyMap<string, number> = new Map(), national = false) {
   const history: WorldTitle[] = []
   const finishes = new Map(account)
   for (const r of races) {
@@ -56,7 +60,7 @@ export function championships(races: readonly LocalRace[], schedule = DEFAULT_SC
       continue
     }
     const title = worldTitle(r)
-    if (title) history.push(title)
+    if (title && !!title.nation === national) history.push(title)
   }
   history.sort((a,b) => b.edition - a.edition || a.raceId.localeCompare(b.raceId))
   const titles = history.filter((t,i) => history.findIndex(w => w.discipline === t.discipline && w.edition === t.edition) === i)
@@ -74,7 +78,7 @@ export function championships(races: readonly LocalRace[], schedule = DEFAULT_SC
   const next: Championship = { edition, discipline, ordinaryCount: ordinary }
   const active = races.find(r => {
     const c = championshipOf(r)
-    return c?.edition === edition && c.discipline === discipline && !r.state.done
+    return !!c?.nation === national && c?.edition === edition && c.discipline === discipline && !r.state.done
   })
   // The TT and road race form a single edition. A schedule change must
   // never interrupt an existing entry or delay the second race.
@@ -103,10 +107,17 @@ export function worldKit(config: RaceConfig, p: RiderProfile) {
   return config.worldKits?.[id]
 }
 
-export function stageKits(titles: WorldTitle[], discipline: Discipline) {
-  const kits: Record<string, 'rainbow' | 'cuffs'> = {}
+export function stageKits(titles: WorldTitle[], discipline: Discipline, national: WorldTitle[] = []) {
+  const kits: Record<string, ChampionKit> = {}
+  const seen = new Set<NationalityCode>()
+  for (const t of national) {
+    if (t.discipline !== discipline || !t.nation) continue
+    if (!seen.has(t.nation)) kits[t.winner] = `national-${t.nation}`
+    else kits[t.winner] ??= `cuffs-${t.nation}`
+    seen.add(t.nation)
+  }
   const wins = titles.filter(t => t.discipline === discipline)
-  for (const t of wins) kits[t.winner] = 'cuffs'
+  for (const t of wins) if (!kits[t.winner]?.startsWith('national-')) kits[t.winner] = 'cuffs'
   if (wins.length) kits[wins[0].winner] = 'rainbow'
   return kits
 }
@@ -114,5 +125,6 @@ export function stageKits(titles: WorldTitle[], discipline: Discipline) {
 export interface NationalField {
   country: NationalityCode
   discipline: Discipline
+  domestic?: boolean
   defender?: string
 }

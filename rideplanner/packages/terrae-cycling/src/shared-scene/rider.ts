@@ -1,5 +1,5 @@
 import { paintRainbowEquipment, rainbowBand, timeTrialCuff, torsoBand } from './rainbow'
-import type { WorldKitProps } from '../engine/jerseys'
+import { championBase, kitNation, type WorldKitProps } from '../engine/jerseys'
 import { SEATED_HIP as HIP, ROAD_SHOULDER as SH, SADDLE_TOP } from './rider-fit'
 // The rider and bike from the style study: toon body, ink outline, vermilion jersey and white
 // helmet, legs pedalling by 2-bone IK. Faces +x; y up.
@@ -371,7 +371,8 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
         }`)
     }
   }
-  if (Object.values(gear).some(piece => piece.rainbow)) paintRainbowEquipment(mBody)
+  const nation = Object.values(gear).find(piece => piece.national)?.national
+  if (nation || Object.values(gear).some(piece => piece.rainbow)) paintRainbowEquipment(mBody, nation)
   const outline = inkMat('#1b1f2b', 0.009)
   const stitching = inkMat('#1b1f2b', 0.004)
   // A soft contact shadow under the wheels: the rider sits on the road at every light (phones too)
@@ -557,21 +558,30 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     for (const mesh of bands.get(parent) ?? []) mesh.visible = on
   }
   function updateBands() {
-    decorate(roadBody, decoration === 'rainbow', () => [torsoBand(HIP,SH,true)])
+    decorate(roadBody, !!championBase(decoration), () => [torsoBand(HIP,SH,true,decoration)])
     for (const arm of joints) decorate(arm.upper, !!decoration, () => [
-      rainbowBand(new THREE.Vector3(0,.19,0), new THREE.Vector3(0,.04,0), .052,.056),
+      rainbowBand(new THREE.Vector3(0,.19,0), new THREE.Vector3(0,.04,0), .052,.056,1,decoration),
     ])
     if (tt) {
       // The skinsuit is one merged mesh, including both sleeves.
       const parent = tt.torso
-      decorate(parent, !!decoration, () => [timeTrialCuff(-1), timeTrialCuff(1), torsoBand(TT_FRAME.HIP,TT_FRAME.SH)])
+      decorate(parent, !!decoration, () => [timeTrialCuff(-1,decoration), timeTrialCuff(1,decoration), torsoBand(TT_FRAME.HIP,TT_FRAME.SH,false,decoration)])
       const chest = bands.get(parent)?.[2]
-      if (chest) chest.visible = decoration === 'rainbow'
+      if (chest) chest.visible = !!championBase(decoration)
     }
   }
   const setJersey = (j: Jersey | null, team?: RaceProps['userKit'], props?: WorldKitProps | null) => {
     const next = j ? undefined : props?.userWorldKit
     if (j === worn && team === teamKit && decoration === next && national === props?.nationalColour) return
+    if (kitNation(next) !== kitNation(decoration)) {
+      for (const [parent, meshes] of bands) for (const mesh of meshes) {
+        parent.remove(mesh)
+        mesh.geometry.dispose()
+        const index = geos.indexOf(mesh.geometry)
+        if (index >= 0) geos.splice(index, 1)
+      }
+      bands.clear()
+    }
     decoration = next
     national = props?.nationalColour
     updateBands()
@@ -589,8 +599,8 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     }
   }
   const paintKit = (j: Jersey | null, jerseyTris: number[], stripeTris: number[]) => {
-    if (!j && (decoration === 'rainbow' || national)) {
-      const colour = C(national ?? '#fafafa')
+    if (!j && (!!championBase(decoration) || national)) {
+      const colour = C(national ?? championBase(decoration) ?? '#fafafa')
       paint(jerseyTris, () => colour)
       paint(stripeTris, () => colour)
     } else if (!j) {

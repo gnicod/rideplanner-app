@@ -556,6 +556,7 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
   if (cfg.user) {
     const u = userProfile(cfg.user, 0, 0)
     u.rosterId = USER_ROSTER_ID
+    u.nationality = cfg.nationality
     u.teamCode = 'YOU'
     riders.push(u)
     teams.push({
@@ -569,6 +570,24 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
 
   if (cfg.worldField && cfg.user) {
     const { country, discipline, defender } = cfg.worldField
+    if (cfg.worldField.domestic) {
+      // Club teams stay together at Nationals. No foreign substitutes.
+      riders[0].nationality = country
+      const clubs = new Map<string, Team>()
+      for (const sr of roster.riders) {
+        if (sr.nationality !== country) continue
+        let team = clubs.get(sr.teamId)
+        if (!team) {
+          team = { id: teams.length, name: sr.teamName, kit: sr.kit, leaderId: riders.length, isUser: false }
+          clubs.set(sr.teamId, team)
+          teams.push(team)
+        }
+        const rider = instantiateRider(sr, riders.length, team.id, cfg, spec, r, evalDateMs)
+        rider.role = rider.id === team.leaderId ? 'leader' : 'free'
+        riders.push(rider)
+      }
+      return { riders, teams }
+    }
     const colours: Record<NationalityCode, string> = {
       FR: '#2448ad', IT: '#0098db', ES: '#db2128', BE: '#78cdf0', NL: '#ff6900',
       DK: '#af142e', DE: '#27282c', CH: '#fa3436', GB: '#192652', CO: '#ffcd00', NO: '#a30a49',

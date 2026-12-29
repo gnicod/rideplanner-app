@@ -15,7 +15,7 @@ import * as THREE from 'three'
 import { laneSide, orbit } from '@terrae/engine/environment'
 import type { LineProp, PodiumStep, RaceProps } from '../../lib/race/props'
 import { slateText } from '../../lib/race/props'
-import { RAINBOW, type Jersey } from '../../../packages/terrae-cycling/jerseys'
+import { RAINBOW, NATIONAL_KITS, type Nation, type Jersey } from '../../../packages/terrae-cycling/jerseys'
 import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
 import { tintWhiteOnly, type makeToon, roadProfileY } from '@terrae/engine/scene'
 
@@ -689,7 +689,7 @@ export interface PodiumGeometry {
 }
 
 /** The podium past the finish: three steps with their numbers, the backdrop, the riders in their kits with flowers */
-export function podiumGeometry(track: Track, finishM: number, steps: readonly PodiumStep[], worlds = false): PodiumGeometry {
+export function podiumGeometry(track: Track, finishM: number, steps: readonly PodiumStep[], worlds = false, nation?: Nation): PodiumGeometry {
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
@@ -731,7 +731,7 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
     const rider = steps.find((x) => x.position === pos)
     if (!rider) continue
     const champion = worlds && pos === 1
-    const kit = C(champion ? '#ffffff' : rider.colour)
+    const kit = C(champion ? (nation ? NATIONAL_KITS[nation][0] : '#ffffff') : rider.colour)
     const top = base + st.h + 0.03
     const at = (front: number, left: number, y: number) => P(front, -st.l + left, top + y)
     // Legs (bib shorts, skin, shoes), the jersey, arms, head (a cap in the team colour)
@@ -741,7 +741,11 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
       box(at(0.03, side * 0.1, 0.03), 0.11, 0.03, 0.05, POD.shoe)
     }
     box(at(0, 0, 1.08), 0.12, 0.27, 0.2, kit)
-    if (champion) RAINBOW.forEach((c,i) => box(at(0,0,1.16-i*.04),.123,.02,.203,C(c)))
+    if (champion) {
+      const stripes = nation ? NATIONAL_KITS[nation].slice(1) : RAINBOW
+      const h = .2 / stripes.length
+      stripes.forEach((c,i) => box(at(0,0,1.18-(i+.5)*h),.123,h/2,.203,C(c)))
+    }
     k.add(new THREE.OctahedronGeometry(0.13, 0), new THREE.Matrix4().setPosition(at(0, 0, 1.5)), POD.skin)
     box(at(0, 0, 1.6), 0.13, 0.04, 0.13, kit)
     // Arms: the winner holds the flowers up, the others hold them in front
@@ -1190,7 +1194,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   let arches: THREE.Mesh | undefined
   let archKey = ''
   function placeWorldArches(props: RaceProps | null) {
-    const key = props?.worldsStartM == null ? '' : props.worldsStartM + ':' + props.finishM
+    const key = props?.worldsStartM == null ? '' : props.worldsStartM + ':' + props.finishM + ':' + props.championshipNation
     if (key === archKey) return
     archKey = key
     if (arches) {
@@ -1209,7 +1213,8 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
         kit.add(new THREE.BoxGeometry(1,h,width),m,C(colour))
       }
       if (start) for (const side of [-1,1]) box(side*ARCH_HALF,2.4,.75,6,'#f9fafb')
-      RAINBOW.forEach((c,i) => {
+      const stripes = props.championshipNation ? NATIONAL_KITS[props.championshipNation].slice(1) : RAINBOW
+      stripes.forEach((c,i) => {
         box(0,ARCH_H+(start ? .4 : 1.5)-i*.2,2*ARCH_HALF+.8,.2,c)
         for (const side of [-1,1]) box(side*ARCH_HALF,4-i*.38,1,.38,c)
       })
@@ -1355,7 +1360,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     const key = `${Math.round(props.finishM)}:${steps.map((x) => `${x.id}${x.colour}${x.isUser ? 'u' : ''}`).join(',')}`
     if (podium?.key === key) return
     dropPodium()
-    const g = podiumGeometry(track, props.finishM, steps, props.worldsStartM != null)
+    const g = podiumGeometry(track, props.finishM, steps, props.worldsStartM != null, props.championshipNation)
     const solid = new THREE.Mesh(g.solid, finishSolidMat)
     const tex = new THREE.Mesh(g.textured, finishTexMat)
     solid.userData.caster = true

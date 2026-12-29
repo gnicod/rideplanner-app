@@ -1,3 +1,4 @@
+import { readNation } from './nationality'
 // UCR (Union Cycliste RidePlanner) classification engine.
 // Each rider keeps their ten highest scoring races. Only shared races affect H2H.
 
@@ -37,6 +38,11 @@ export function raceSeasonYear(race: Pick<LocalRace, 'config' | 'updatedAt'>): n
   const raw = race.config?.seasonYear
   if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 2000 && raw <= 2100) return raw
   return new Date(raceDateMsOf(race)).getFullYear()
+}
+
+function raceMultiplier(race: LocalRace) {
+  const title = championshipOf(race)
+  return title && !title.nation ? WORLD_POINTS : 1
 }
 
 export interface UcrOptions {
@@ -282,7 +288,7 @@ export function computeUcrStandings(
     rank: 0,
     name: userName,
     nickname: '',
-    nationality: 'FR',
+    nationality: readNation(),
     age: 30,
     ...userTeamDef,
     personality: 'opportunist',
@@ -437,7 +443,7 @@ export function computeUcrStandings(
         if (!fr.finished) continue
         credit(row, race.clientId, 'oneDay', 0)
         if (fr.position <= 15) {
-          const pts = Math.round(UCR_ONEDAY_POINTS[fr.position - 1] * diffMult * (championshipOf(race) ? WORLD_POINTS : 1))
+          const pts = Math.round(UCR_ONEDAY_POINTS[fr.position - 1] * diffMult * raceMultiplier(race))
           credit(row, race.clientId, 'oneDay', pts)
         }
         if (fr.position === 1) row.wins++
@@ -733,7 +739,7 @@ export function riderRaceHistory(target: UcrRiderStandingRow, races: readonly Lo
       const mine = finishRows.find((r) => r.id === p.id)
       const userPlace = userRider ? finishRows.find((r) => r.id === userRider.id && r.finished)?.position ?? 0 : 0
       const pos = mine?.finished ? mine.position : 0
-      const pts = pos > 0 && pos <= 15 ? Math.round(UCR_ONEDAY_POINTS[pos - 1] * diffMult * (championshipOf(race) ? WORLD_POINTS : 1)) : 0
+      const pts = pos > 0 && pos <= 15 ? Math.round(UCR_ONEDAY_POINTS[pos - 1] * diffMult * raceMultiplier(race)) : 0
       history.push({
         clientId: race.clientId,
         raceName: race.name,

@@ -1,3 +1,4 @@
+import { championBase } from './jerseys'
 import { worldKit } from './championships'
 // The race props for the 3D world (race-mode-plan.md §3–4), the interface agreed with Kenji's
 // props module: the moto ardoisier with its slate, the finish arch, the flamme rouge banner,
@@ -39,7 +40,7 @@ export function racerAppearance(race: Race, id: number): RacerAppearance & { col
   const team = field.teams.find(t => t.id === field.riders[id].team)
   const jersey = config.jerseys?.[id]
   const paint = worldKit(config, field.riders[id])
-  const colour = paint === 'rainbow' ? '#ffffff' : jersey ? JERSEY_COLOURS[jersey] : team?.kit.primary ?? '#888888'
+  const colour = jersey ? JERSEY_COLOURS[jersey] : championBase(paint) ?? team?.kit.primary ?? '#888888'
   const teamJersey = team?.isUser ? config.playerTeam?.kit : undefined
   return { ...(paint ? { worldKit: paint } : {}), teammate: config.worldField ? false : team?.isUser, teamJersey, secondary: team?.kit.secondary, jersey, colour }
 }
@@ -133,7 +134,12 @@ export function raceProps(race: Race, offsetM: number): RaceProps {
   }
   const user = data.field.riders[data.userId]
   return { ...(user ? { userWorldKit: worldKit(data.config, user) } : {}),
-    ...(data.config.worldField ? { worldsStartM: offsetM, nationalColour: colourOf(race, data.userId) } : {}),
+    ...(data.config.worldField ? {
+      worldsStartM: offsetM,
+      ...(data.config.worldField.domestic
+        ? { championshipNation: data.config.worldField.country }
+        : { nationalColour: colourOf(race, data.userId) }),
+    } : {}),
     moto, finishM: L + offsetM, flammeRougeM: Math.max(0, L - 1000) + offsetM, lines, podium, userKit: data.config.playerTeam?.kit, userJersey: data.config.jerseys?.[data.userId] ?? null, tt: ttProp(race, offsetM, null), ...(cars.length ? { cars } : {}) }
 }
 

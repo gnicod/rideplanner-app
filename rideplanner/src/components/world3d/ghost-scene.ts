@@ -1,3 +1,4 @@
+import { championBase, type ChampionKit } from '../../lib/race/jerseys'
 // Ghost riders on our road (Camille's step2-ux.md §4, the gouache-alps mock): Previous ride is a
 // silver, translucent rider with a magenta rim; Estimated you is a dotted teal outline. One mesh
 // and one draw call per ghost: the light rider body (life-scene.ts) and four leg bones posed on
@@ -346,8 +347,8 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   // The main peloton stays instanced. Only decorated riders need these
   // extra meshes, shared across every rider in the same pose.
   const bands = new Map<string, THREE.InstancedMesh>()
-  const wear = (pose: string, side: number, hip: THREE.Vector3, sh: THREE.Vector3) => {
-    const key = pose + ':' + side
+  const wear = (kit: ChampionKit, pose: string, side: number, hip: THREE.Vector3, sh: THREE.Vector3) => {
+    const key = kit + ':' + pose + ':' + side
     let mesh = bands.get(key)
     if (!mesh) {
       const sleeve = () => {
@@ -355,9 +356,9 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
         s.z = .188 * side
         const [x,y] = ik2(s.x,s.y,.642,.895,.3,.29,-1)
         const elbow = new THREE.Vector3(x,y,.226 * side)
-        return rainbowBand(s.clone().lerp(elbow,.65),s.lerp(elbow,.44),.052,.055)
+        return rainbowBand(s.clone().lerp(elbow,.65),s.lerp(elbow,.44),.052,.055,1,kit)
       }
-      const geo = !side ? torsoBand(hip,sh) : tt ? timeTrialCuff(side) : sleeve()
+      const geo = !side ? torsoBand(hip,sh,false,kit) : tt ? timeTrialCuff(side,kit) : sleeve()
       mesh = new THREE.InstancedMesh(geo,legMat,max)
       mesh.count = 0
       mesh.frustumCulled = false
@@ -465,9 +466,9 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           if (r.worldKit) {
             const shoulder = tt ? TT_FRAME.SH : stand ? raised : RIDER_FRAME.SH
             const pose = tt ? 'tt' : stand ? 'raised' : 'seated'
-            if (r.worldKit === 'rainbow') wear(pose,0,activeHip,shoulder)
-            wear(pose,-1,activeHip,shoulder)
-            wear(pose,1,activeHip,shoulder)
+            if (championBase(r.worldKit)) wear(r.worldKit,pose,0,activeHip,shoulder)
+            wear(r.worldKit,pose,-1,activeHip,shoulder)
+            wear(r.worldKit,pose,1,activeHip,shoulder)
           }
           W.copy(M)
           for (const sd of [-1, 1]) {

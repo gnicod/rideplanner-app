@@ -1,3 +1,5 @@
+import { readNation } from '../../lib/race/nationality'
+import { nationalChampionships } from '../../lib/race/nationals'
 import { Director, readMove } from '../../lib/race/director'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { finaleCall } from '../../lib/race/finale-call'
@@ -165,6 +167,7 @@ export function useRace(
   // A stage of a stage race is always a race
   const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
+  const national = useRef<WorldTitle[]>([])
   const titles = useRef<WorldTitle[]>([])
   const previousRef = useRef<string[]>([])
   const ucrRanksRef = useRef<Record<string, number>>({})
@@ -174,6 +177,7 @@ export function useRace(
     void localRaces().then(races => {
       if (!live) return
       titles.current = championships(races).titles
+      national.current = nationalChampionships(races).allTitles
       previousRef.current = previousOpponents(races)
       ucrRanksRef.current = computeUcrStandings(races, { userName: t('raceMode.you') }).rankByRosterId
     }).catch(() => {})
@@ -394,6 +398,7 @@ export function useRace(
       tier: s.difficulty,
       mix: s.mix,
       teammates: s.teammates,
+      nationality: readNation(),
       playerTeam: readPlayerTeam(),
       adaptive,
       learned: adaptive && seedPower.learned,
@@ -419,7 +424,7 @@ export function useRace(
       const hasRanks = Object.keys(ranks).length > 0
       return {
         ...c,
-        worldKits: stageKits(titles.current, c.format ?? 'road'),
+        worldKits: stageKits(titles.current, c.format ?? 'road', national.current),
         ...(world?.headingDeg || world?.curvature
           ? { course: { ...c.course, ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
           : {}),
