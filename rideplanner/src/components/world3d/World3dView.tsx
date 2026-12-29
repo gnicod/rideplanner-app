@@ -1959,7 +1959,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         <RaceSequence race={race} ride={ride} title={loaderFacts.title} stage={loaderFacts.eyebrow ?? null}
           km={loaderFacts.km} gain={loaderGain} sequence={sequence} onContinue={continueRide} />
       )}
-      {ready && race.results && sequence.phase === 'results' && <RaceResults lines={race.results} difficulty={race.difficulty} recording={ride.session.recorder?.ride} onClose={() => {
+      {ready && race.results && sequence.phase === 'results' && <RaceResults eventName={raceStage?.raceName || routeName} stage={raceStage} standings={race.standings} lines={race.results} difficulty={race.difficulty} recording={ride.session.recorder?.ride} onClose={() => {
         if (!raceStage) return continueRide()
         if (trainerRide) ride.finishStage()
         race.closeResults()

@@ -1,24 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, X } from 'lucide-react'
+import { ArrowLeft, Flag, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { RaceDifficulty } from '../../lib/race/difficulty'
-import type { ResultLine } from '../../lib/race/race-view'
 import { localRaces } from '../../lib/race/race-local'
+import type { ResultLine } from '../../lib/race/race-view'
 import { buildRiderFiche, type RiderFiche } from '../../lib/race/ucr'
 import type { RideRecord } from '../../lib/indoor/recorder'
 import { FtpPrompt } from '../indoor/FtpPrompt'
 import { RaceGoals } from './RaceGoals'
+import type { StageRaceState } from '../../lib/race/stage'
+import type { StandingKind } from '../../lib/race/stage-race'
+import { StandingsTable } from './StandingsTable'
+import './race-results.css'
+import { finishRows } from './finish-rows'
 import { ResultsTable } from './ResultsTable'
 import { RiderFicheView } from './RiderFicheView'
 
 /** The results sheet (race mode): finish order, gaps (same time for a group), points and KOM points */
 export function RaceResults({
+  eventName, stage, standings,
   lines,
   onClose,
   closeLabel,
   difficulty,
   recording,
 }: {
+  eventName?: string
+  stage?: { n: number; total: number } | null
+  standings?: StageRaceState | null
   lines: ResultLine[]
   onClose: () => void
   closeLabel?: string
@@ -26,9 +35,19 @@ export function RaceResults({
   recording?: RideRecord
 }) {
   const { t } = useTranslation()
+  const [board, setBoard] = useState<StandingKind | 'stage'>('stage')
+  const labels = { stage: 'stageLabel', gc: 'gc', points: 'pointsTab', kom: 'komTab', young: 'youngTab' }
   const titleRef = useRef<HTMLHeadingElement>(null)
   const [selectedRider, setSelectedRider] = useState<string | null>(null)
   const [fiche, setFiche] = useState<RiderFiche | null>(null)
+
+  const rotate = !!standings && !!stage && stage.total > 1 && !selectedRider
+  useEffect(() => {
+    if (!rotate || (board !== 'stage' && board !== 'gc')) return
+    const timer = window.setTimeout(() => setBoard(board === 'stage' ? 'gc' : 'stage'), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [board, rotate])
+
   useEffect(() => {
     if (!selectedRider) {
       setFiche(null)
@@ -43,6 +62,8 @@ export function RaceResults({
     })
     return () => { live = false }
   }, [selectedRider, t])
+
+  useEffect(() => { titleRef.current?.focus() }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -53,26 +74,46 @@ export function RaceResults({
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
   }, [onClose, selectedRider])
-  useEffect(() => { titleRef.current?.focus() }, [])
   const me = lines.find((l) => l.isUser)
   return (
-    <div className="race-results absolute inset-0 z-20 sm:grid sm:items-center sm:justify-items-end sm:p-5">
-      <section role="dialog" aria-modal="true" aria-labelledby="race-results-title" data-testid="race-results" className="relative flex flex-col overflow-y-auto h-full w-full bg-bg-main text-text-main sm:h-auto sm:max-h-[90vh] sm:w-[min(48vw,520px)] sm:rounded-2xl sm:shadow-2xl">
-        <header className="flex items-center justify-between gap-2 px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-2">
-          <h2 id="race-results-title" ref={titleRef} tabIndex={-1} className="font-display text-[22px] font-semibold outline-none">{t('raceMode.results')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('raceMode.close')} title={t('raceMode.close')} className="w-11 h-11 grid place-items-center rounded-lg hover:bg-bg-sunken focus-visible:outline-2 focus-visible:outline-accent">
+    <div className="race-results finish-broadcast absolute inset-0 z-20 flex items-end justify-center sm:items-center sm:justify-start">
+      <section role="dialog" aria-modal="true" aria-labelledby="race-results-title" data-testid="race-results" className="relative flex flex-col overflow-hidden w-full max-w-[520px] rounded-xl shadow-2xl">
+        <header className="flex items-center gap-3 bg-[#ffdc36] text-[#111923] pl-4 pr-1 py-1">
+          <Flag size={21} fill="currentColor" aria-hidden="true" />
+          <div className="flex-1 min-w-0">
+            <p className="truncate text-xs font-semibold">
+              {stage && stage.total > 1 && <>{t('raceMode.stageOf', { n: stage.n, total: stage.total })} · </>}{eventName || t('raceMode.race')}
+            </p>
+            <h2 id="race-results-title" ref={titleRef} tabIndex={-1} className="font-display text-xl font-bold outline-none">{t(board === 'stage' ? 'raceMode.finishOrder' : `raceMode.tv.${board}`)}</h2>
+          </div>
+          <span className="rounded bg-[#bd1733] text-white px-2 py-1 text-xs font-bold uppercase">{t('raceMode.live')}</span>
+          <button type="button" onClick={onClose} aria-label={t('raceMode.close')} className="size-11 grid place-items-center rounded-lg hover:bg-black/10">
             <X size={20} aria-hidden="true" />
           </button>
         </header>
-        {me && me.finished && <p className="px-4 pb-1 text-[16px] font-semibold" data-testid="race-your-place">{t('raceMode.yourPlace', { position: me.position, field: lines.length })}</p>}
-        <div className="px-4"><RaceGoals goals={me?.goals} /></div>
-        {difficulty && <p className="px-4 pb-2 text-[14px] text-text-muted" data-testid="race-results-difficulty">{t('raceMode.difficultyIs', { name: t(`raceMode.${difficulty}`) })}</p>}
-        {me?.finished && recording && <div className="px-4 empty:hidden mb-2"><FtpPrompt key={recording.id} ride={recording} race /></div>}
-        <div className="flex-1 min-h-32 overflow-y-auto px-2 pb-4">
-          <ResultsTable lines={lines} onSelectRider={setSelectedRider} />
+        {standings && <div className="flex overflow-x-auto shrink-0 border-b border-border">
+          {(['stage', 'gc', 'points', 'kom', 'young'] as const).map(key => (
+            <button type="button" key={key} aria-pressed={key === board} onClick={() => setBoard(key)}
+              className="min-h-11 flex-1 px-2 whitespace-nowrap text-sm font-semibold border-b-2 border-transparent aria-pressed:border-[#ffdc36] aria-pressed:text-[#ffdc36]">
+              {t('raceMode.' + labels[key])}
+            </button>
+          ))}
+        </div>}
+        <div key={board} className="overflow-auto px-2 pb-2">
+          {standings && board !== 'stage'
+            ? <StandingsTable broadcast state={standings} kind={board} onSelectRider={setSelectedRider} />
+            : <>
+              <div className="px-2 pt-2 flex flex-wrap items-baseline justify-between gap-x-2">
+                {me?.finished && <p className="font-semibold text-[#ffdc36]" data-testid="race-your-place">{t('raceMode.yourPlace', { position: me.position, field: lines.length })}</p>}
+                {difficulty && <p className="text-sm text-text-muted" data-testid="race-results-difficulty">{t('raceMode.difficultyIs', { name: t(`raceMode.${difficulty}`) })}</p>}
+              </div>
+              <ResultsTable lines={finishRows(lines)} onSelectRider={setSelectedRider} />
+              <div className="px-2"><RaceGoals goals={me?.goals} /></div>
+              {me?.finished && recording && <FtpPrompt key={recording.id} ride={recording} race />}
+            </>}
         </div>
-        <footer className="sticky bottom-0 flex justify-end border-t border-border bg-bg-card px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]">
-          <button type="button" onClick={onClose} className="min-h-12 px-5 rounded-xl bg-accent text-accent-foreground text-[16px] font-semibold hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{closeLabel ?? t('raceMode.close')}</button>
+        <footer className="flex justify-end border-t border-border px-3 py-2">
+          <button type="button" onClick={onClose} className="min-h-11 px-5 rounded-lg bg-[#ffdc36] text-[#111923] font-semibold hover:bg-yellow-200">{closeLabel ?? t('raceMode.close')}</button>
         </footer>
         {selectedRider && (
           <div className="absolute inset-0 z-10 flex flex-col bg-bg-main text-text-main sm:rounded-2xl" data-testid="race-results-fiche-overlay">

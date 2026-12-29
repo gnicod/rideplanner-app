@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { standingRows, type StandingKind } from '../../lib/race/stage-race'
 import type { StageRaceState } from '../../lib/race/stage'
+import { finishRows } from './finish-rows'
 import { JerseyBadge } from './JerseyBadge'
 
 /** Header cells: sentence case, muted, never uppercase tracked (design principle 23) */
@@ -19,11 +20,13 @@ export function KitDot({ colour }: { colour: string }) {
  * the table, your place and gap to the jersey, so a rider 17th of 40 doesn't scroll to find it
  */
 export function StandingsTable({
+  broadcast = false,
   state,
   kind,
   onSelectRider,
   riderHref,
 }: {
+  broadcast?: boolean
   state: StageRaceState
   kind: StandingKind
   onSelectRider?: (rosterId: string) => void
@@ -38,10 +41,10 @@ export function StandingsTable({
   return (
     <div data-testid={`standings-${kind}`}>
       {me && (
-        <div className="mb-3 flex items-center gap-4 rounded-xl border border-border bg-bg-card px-4 py-3">
-          <span className="flex flex-col">
+        <div className={broadcast ? 'flex items-center justify-between gap-2 px-2 pt-2' : 'mb-3 flex items-center gap-4 rounded-xl border border-border bg-bg-card px-4 py-3'}>
+          <span className={broadcast ? 'flex items-baseline gap-2' : 'flex flex-col'}>
             <span className="text-[12px] font-medium text-text-muted">{t('raceMode.yourPlaceLabel')}</span>
-            <span className="font-display text-[28px] font-semibold leading-none tabular-nums">{me.position}<span className="text-[15px] font-medium text-text-muted"> / {rows.length}</span></span>
+            <span className={broadcast ? 'text-[#ffdc36] font-semibold tabular-nums' : 'font-display text-[28px] font-semibold leading-none tabular-nums'}>{me.position}<span className="text-[15px] font-medium text-text-muted"> / {rows.length}</span></span>
           </span>
           {timed
             ? me.position === 1 ? <p className="flex-1 text-right text-[15px] font-semibold">{t('raceMode.leading')}</p> : <p className="flex-1 text-right text-[15px] font-semibold tabular-nums" data-testid="standings-your-gap">{t('raceMode.toJersey', { gap: me.value.replace('+', '') })}</p>
@@ -57,7 +60,7 @@ export function StandingsTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {(broadcast ? finishRows(rows) : rows).map((r) => (
             <tr key={r.id} data-testid={r.isUser ? 'standing-you' : 'standing-row'} className={r.isUser ? YOU_ROW : 'border-b border-border'}>
               <td className="px-2 py-2.5 text-text-muted">{r.position}</td>
               <td className="px-2 py-2.5">
