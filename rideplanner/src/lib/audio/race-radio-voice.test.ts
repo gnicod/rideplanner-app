@@ -24,7 +24,14 @@ it('has a recording for every race event and language', () => {
       expect(url).toContain(`/${language.slice(0, 2)}-${key}`)
       urls.add(url)
     }
-    expect(urls.size).toBe(30)
+    for (const key of ['teambreakaway', 'teamcaptain', 'teamcover', 'teamdecline', 'teamease', 'teamfree', 'teamgc', 'teamhelper', 'teamlieutenant', 'teampull', 'teamrecover', 'teamsent', 'teamsprinter', 'teamtempo', 'teamtrain', 'teamwait'] as const) {
+      const url = transmission({ language, key, variant: 0 })
+      expect(url).toContain(`/${language.slice(0, 2)}-${key}`)
+      urls.add(url)
+    }
+    expect(transmission({ language, key: 'teamwheel', variant: 0 })).toContain('-helper')
+    expect(transmission({ language, key: 'teamsit', variant: 0 })).toContain('-cover')
+    expect(urls.size).toBe(46)
   }
 })
 

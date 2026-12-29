@@ -53,7 +53,10 @@ export function nextStageConfig(state: StageRaceState): RaceConfig {
     const roll = p.isUser ? 0 : Math.max(-0.03, Math.min(0.03, gauss(r) * 0.015))
     return { ...p, form: roll - (state.fatigue[p.id] ?? 0) }
   })
-  return { ...state.config, field: { riders, teams: state.field.teams }, ...(state.done > 0 ? { standing: stageStanding(state) } : {}) }
+  const team = state.field.teams.find(t => t.isUser)
+  const wins = state.winners.filter(id => state.field.riders[id].team === team?.id).length
+  const tour = state.stages > 1 ? { stage: state.done + 1, total: state.stages, wins } : undefined
+  return { ...state.config, tour, field: { riders, teams: state.field.teams }, ...(state.done > 0 ? { standing: stageStanding(state) } : {}) }
 }
 
 /** Where everyone stands before the next stage, for the racing (race.ts StageStanding) */

@@ -1,3 +1,4 @@
+import { isTeamCommand, type Command } from '../lib/race/team-commands'
 import { trackDevice } from '../lib/analytics'
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, SECTION_TITLE } from '../components/ui/styles'
 import { currentOwner, DEVICE } from '../lib/access'
@@ -18,6 +19,7 @@ import type { ElevationPoint } from '../types'
 import { radioVolume, radioSender, type SendRadio } from './radio'
 
 interface Props {
+  onTeamOrder(cmd: Command): void
   phoneRadio: { current: SendRadio | null }
   scene: SceneControls
   notices: LiveNotices
@@ -157,6 +159,11 @@ export default function Host(props: Props) {
       } else {
         p.ride.session.controllerAction(action, 'buttons')
       }
+    })
+    client.on('teamOrder', (cmd: unknown, stamp: number) => {
+      const p = current.current
+      if (fresh(stamp) && !p.blocked && !p.paused && p.race?.team && !p.race.finished && isTeamCommand(cmd))
+        p.onTeamOrder(cmd)
     })
     client.on('raceErg', (cmd: unknown, stamp: number) => {
       const p = current.current
