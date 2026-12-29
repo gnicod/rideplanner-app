@@ -24,6 +24,7 @@ import { buildWindTable, leeShift, windCdaK, windCell, type RaceWeather, type Wi
 import { buildCornerTable, cornerCapAt, cornerSeverityAt, descentTuckCdaK, type CornerTable } from './corners'
 import { HILLY_GAIN_SHARE, pacingOf, splitAt, startTimes, ttStartOrder, ttPower, ttTargetPower, type RaceFormat, type Split, type TTPacing } from './itt'
 import { estimateFtpFromPower, makeAdaptiveState, nextAdaptiveFtp, recordAdaptiveStep, type AdaptiveState } from './adaptive-ftp'
+import { brief, direct, type Director, type Hierarchy } from './team-director'
 import { trackEffort, type RaceEffort } from './objectives'
 import { buildField, TRAITS, type Field, type FieldConfig, type Personality, type RiderProfile } from './riders'
 import { buildSeasonField } from './season-roster'
@@ -175,6 +176,8 @@ const MIN_POWER_W = 5
 // ---- Types ----------------------------------------------------------------------------
 
 export interface RaceConfig extends FieldConfig {
+  hierarchy?: Hierarchy
+  tour?: { stage: number; total: number; wins: number }
   worldKits?: Record<string, import('./jerseys').ChampionKit>
   course?: CourseOptions
   /** A field carried over from earlier stages (stage races); built from the config otherwise */
@@ -240,6 +243,7 @@ export interface RiderState {
   /** Work done, J */
   work: number
   draft: number
+  draftSource?: number
   /** Riders in the sheltered chain ahead */
   depth: number
   group: number
@@ -296,6 +300,7 @@ export interface LineState {
 }
 
 export interface RaceData {
+  director?: Director
   version: 1
   seed: number
   t: number
@@ -441,8 +446,8 @@ export function createRace(config: RaceConfig, profile: ElevationSample[], seed:
   const itt = config.format === 'itt'
   const course = buildCourse(profile, itt ? { ...config.course, timeTrial: true } : config.course)
   // Live calibration must never mutate the stage roster or a retry's seed.
-  const field = config.field && config.adaptive
-    ? { ...config.field, riders: config.field.riders.map(p => ({ ...p })) }
+  const field = config.field
+    ? { ...config.field, teams: config.field.teams.map(team => ({ ...team })), riders: config.field.riders.map(p => ({ ...p })) }
     : config.field ?? (config.seasonYear ? buildSeasonField(config, seed, config.seasonYear) : buildField(config, seed))
   const rng = makeRng(seed)
   const day = dayKindOf(course)
@@ -474,7 +479,9 @@ export function createRace(config: RaceConfig, profile: ElevationSample[], seed:
   }
   if (config.adaptive && data.userId >= 0) data.adaptive = makeAdaptiveState(field.riders[data.userId].cp, config.learned)
   if (itt) data.tt = setUpTimeTrial(data, course, config)
-  return attach(data, course)
+  const race = attach(data, course)
+  brief(race)
+  return race
 }
 
 /** The start list, start times and each rider's planned power, and everyone at the start ramp */
@@ -580,6 +587,8 @@ export function restoreRace(json: string, profile: ElevationSample[]): Race {
   // Saves from before the slate
   data.nextMotoD ??= MOTO_EVERY_M[0]
   data.slate ??= null
+  const ds = data.director
+  if (ds) ds.home = ds.plans.find(p => p.team === ds.home.team)!
   return attach(data, buildCourse(profile, data.config.course))
 }
 
@@ -837,6 +846,7 @@ export function step(race: Race, dt: number, userPowerW = 0, userDistanceM?: num
     if (!data.tt) {
       rotate(race)
       coordinateTeams(race)
+      direct(race, events)
       trains(race)
       for (const r of data.riders) if (!r.finished && r.id !== data.userId) decide(race, r, events)
     }
@@ -902,6 +912,7 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
     const lee = wind ? leeShift(r.v, head, wind.cross[wc]) : 0
     // Shelter: the best wheel among the riders just ahead (the spot on his lee side)
     let best = 1
+    if (data.director) r.draftSource = -1
     let depth = 0
     for (let j = i - 1; j >= 0; j--) {
       const a = rs[o[j]]
@@ -913,6 +924,7 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
       const f = draftFactor(gap, dl, a.depth + 1)
       if (f < best) {
         best = f
+        if (data.director) r.draftSource = a.id
         depth = a.depth + 1
       }
     }
@@ -952,7 +964,9 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
       lat = r.latTarget
       const hopped = data.userWheel !== undefined && data.userWheel >= 0 ? rs[data.userWheel] : null
       if (hopped && (hopped.finished || hopped.d - r.d > HOP_HOLD_M || hopped.d < r.d - 1)) data.userWheel = -1
+      const wheel = data.director?.wheel === undefined ? undefined : rs[data.director.wheel]
       if (hopped && data.userWheel === hopped.id) lat = hopped.lat + lee
+      else if (wheel && !wheel.finished && wheel.d > r.d && wheel.d - r.d <= 12) lat = wheel.lat + lee
       else for (let j = i - 1; j >= 0; j--) {
         const a = rs[o[j]]
         if (a.d - r.d > 12) break
@@ -1631,7 +1645,9 @@ function rotate(race: Race): void {
 
     // Turns on the front
     const puller = g.pullerId >= 0 ? rs[g.pullerId] : null
-    const pullerOk = puller && !puller.finished && puller.group === g.id && !puller.bat.blown && (batteryShare(puller.bat) > 0.12 || puller.intent === 'leadout')
+    const blocking = data.director && puller && puller.id !== data.userId && g.members.length > 1 &&
+      groups.slice(0, gi).some(a => teamInGroup(race, profileOf(race, puller.id).team, a))
+    const pullerOk = !blocking && puller && !puller.finished && puller.group === g.id && !puller.bat.blown && (batteryShare(puller.bat) > 0.12 || puller.intent === 'leadout')
     const userFellBack = puller && puller.id === data.userId && g.members[0] !== data.userId
     if (!pullerOk || t >= g.pullUntil || userFellBack) {
       if (puller && puller.intent === 'pull') {
@@ -1734,6 +1750,7 @@ function choosePuller(race: Race, g: GroupState, r: Rng, km: number): void {
       if (p.role === 'leader' || m.intent !== 'sit' && m.intent !== 'swing' && m.intent !== 'pull' && m.intent !== 'moveUp') return 0
       const share = batteryShare(m.bat)
       if (share < 0.4) return 0
+      if (data.director && groups.slice(0, idx).some(a => teamInGroup(race, p.team, a))) return 0
       let interest = 1
       const leader = data.field.teams.find((x) => x.id === p.team)?.leaderId ?? -1
       if (leader >= 0 && rs[leader].group === g.id) {
@@ -1772,6 +1789,7 @@ function choosePuller(race: Race, g: GroupState, r: Rng, km: number): void {
         break
       }
       const p = profileOf(race, id)
+      if (data.director && groups.slice(0, groups.indexOf(g)).some(a => teamInGroup(race, p.team, a))) continue
       const tr = TRAITS[p.personality]
       if (m.bat.blown || batteryShare(m.bat) < 0.25 || tr.pull < 0.2) continue
       if (km < 30 * race.k && pelBehind(p.team)) continue
@@ -1828,7 +1846,7 @@ export function coordinateTeams(race: Race): void {
     for (const id of bunch.members) {
       const p = field.riders[id]
       const r = riders[id]
-      if (p.team !== team.id || p.role !== 'domestique' || id === bunch.pullerId ||
+      if (id === race.data.userId || p.team !== team.id || p.role !== 'domestique' || id === bunch.pullerId ||
           (exposed && Math.abs(r.d - leader.d) > 15) || r.intent !== 'sit' || r.bat.blown || batteryShare(r.bat) < 0.45 || (r.escortUntil ?? 0) > t) continue
       if (!best || batteryShare(r.bat) > batteryShare(best.bat)) best = r
     }
@@ -1886,14 +1904,16 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
     }
     case 'escort': {
       const leader = data.riders[r.target]
-      if (!leader.finished && leader.v >= 3 && t < r.intentEnd && share > 0.22 && toGoM > 800 &&
-          (!(leader.group === g.id && g.mode === 'peloton') || t - r.intentT < 12)) return
+      if (!leader.finished && leader.id !== r.id && leader.v >= 3 && t < r.intentEnd && share > 0.22 && toGoM > 800 &&
+          (!!data.director || !(leader.group === g.id && g.mode === 'peloton') || t - r.intentT < 12)) return
       setIntent(r, 'sit', t)
       break
     }
     case 'follow': {
       const a = data.riders[r.target]
-      if (!a || a.finished || t > r.intentEnd || share < 0.15 || (a.group === r.group && a.d - r.d < 4)) setIntent(r, 'sit', t)
+      const onDuty = data.director && (r.target === data.userId && data.director.workUntil > t ||
+        a?.intent === 'attack' || (r.target === data.userId && a?.surgeS >= 3))
+      if (!a || a.finished || t > r.intentEnd || share < 0.15 || (!onDuty && a.group === r.group && a.d - r.d < 4)) setIntent(r, 'sit', t)
       else return
       break
     }
@@ -2036,7 +2056,7 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
     } else if (g.mode === 'break' || g.mode === 'chase' || g.mode === 'wait') {
       situation *= km < 15 * race.k && g.members.length > 1 ? 1.5 : race.short ? 0.5 : 0.03
     } else situation *= 0.1
-    if (p.team === 0 && data.userId === 0) situation = 0
+    if (p.team === 0 && data.userId === 0 && p.role !== 'leader') situation = 0
     // A stage race: the GC men ride quietly on a flat stage; the KOM men go for the break on a climbing day
     const stg = data.config.standing
     if (stg && gcGapOf(race, r.id) <= GC_MAN_S && race.day === 'flat') situation *= 0.05
@@ -2061,7 +2081,7 @@ function decide(race: Race, r: RiderState, events: RaceEvent[]): void {
     const ahead = data.groups[groupIdx - 1]
     const head = data.riders[ahead.members[0]]
     const gapS = timeGapBetween(race, head.d, r.d, r.v)
-    if (gapS > 4 && gapS < 45 && ahead.members.length <= 8 && !teamInGroup(race, p.team, ahead) && !(p.team === 0 && data.userId === 0)) {
+    if (gapS > 4 && gapS < 45 && ahead.members.length <= 8 && !teamInGroup(race, p.team, ahead) && !(p.team === 0 && data.userId === 0 && p.role !== 'leader')) {
       const quiet = !!data.config.standing && race.day === 'flat' && gcGapOf(race, r.id) <= GC_MAN_S ? 0.05 : 1
       if (t - g.lastAttackT > 10 && t >= r.cooldownUntil && r.bat.cp > r.cp0 * TIRED_CP && chance(rng, 0.0006 * race.tune.aggression * tr.bridge * quiet)) {
         setIntent(r, 'bridge', t)
@@ -2186,11 +2206,13 @@ function forceEchelon(race: Race, g: GroupState, km: number): void {
 }
 
 /**
- * The rider a team leads out among its riders in a group (front first): the user, for the user's
- * team; else its fastest sprinter; -1 when it has none
+ * Lead out the designated captain on the home team, or the fastest available sprinter elsewhere.
  */
 function trainSprinter(race: Race, ids: readonly number[]): number {
   const data = race.data
+  const home = data.director?.home
+  if (home && ids.length && profileOf(race, ids[0]).team === home.team)
+    return ids.includes(home.leader) && !data.riders[home.leader].bat.blown ? home.leader : -1
   let best = -1
   for (const id of ids) {
     if (id === data.userId && data.userId >= 0) return id
@@ -2222,12 +2244,13 @@ function trains(race: Race): void {
     const toGo = L - rs[g.members[0]].d
     // Inside the sprint itself the trains run as they are (each rider's decide ends his part)
     if (toGo <= SPRINT_LAUNCH_M[1] + 20) continue
-    const active = g.mode !== 'gruppetto' && g.members.length >= TRAIN_MIN_GROUP && toGo <= trainFrom(race)
+    const active = g.mode !== 'gruppetto' && g.members.length >= TRAIN_MIN_GROUP
     const byTeam = new Map<number, number[]>()
     for (const id of g.members) {
       const m = rs[id]
       if (m.finished || id === data.userId) continue
-      if (!active || m.bat.blown || batteryShare(m.bat) < TRAIN_MIN_SHARE || !TRAIN_FREE.has(m.intent)) {
+      const early = data.director?.home.sprint && data.director.home.team === profileOf(race,id).team
+      if (!active || toGo > (early ? 4000 : trainFrom(race)) || m.bat.blown || batteryShare(m.bat) < TRAIN_MIN_SHARE || !TRAIN_FREE.has(m.intent)) {
         if (m.intent === 'train' || m.intent === 'leadout') setIntent(m, 'sit', t)
         continue
       }
@@ -2239,6 +2262,11 @@ function trains(race: Race): void {
     if (!active) continue
     let front = -1
     for (const [team, ids] of byTeam) {
+      // A sprint train would drag rivals back to our own break.
+      if (data.director && data.groups.slice(0, data.groups.indexOf(g)).some(a => teamInGroup(race, team, a))) {
+        for (const id of ids) if (rs[id].intent === 'train' || rs[id].intent === 'leadout') setIntent(rs[id], 'sit', t)
+        continue
+      }
       const all = data.userId >= 0 && rs[data.userId].group === g.id && profileOf(race, data.userId).team === team ? [...ids, data.userId] : ids
       const sp = trainSprinter(race, all)
       const crew = ids.filter((id) => id !== sp)

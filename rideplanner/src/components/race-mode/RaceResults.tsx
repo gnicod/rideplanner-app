@@ -13,6 +13,7 @@ import type { StandingKind } from '../../lib/race/stage-race'
 import { StandingsTable } from './StandingsTable'
 import './race-results.css'
 import { finishRows } from './finish-rows'
+import { TeamReport } from './TeamReport'
 import { ResultsTable } from './ResultsTable'
 import { RiderFicheView } from './RiderFicheView'
 
@@ -110,6 +111,7 @@ export function RaceResults({
               <ResultsTable lines={finishRows(lines)} onSelectRider={setSelectedRider} />
               <div className="px-2"><RaceGoals goals={me?.goals} /></div>
               {me?.finished && recording && <FtpPrompt key={recording.id} ride={recording} race />}
+              {me?.report && <TeamReport report={me.report} />}
             </>}
         </div>
         <footer className="flex justify-end border-t border-border px-3 py-2">

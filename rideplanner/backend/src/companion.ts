@@ -17,6 +17,7 @@ interface Room {
   absentSince?: number
 }
 
+const teamOrders = new Set(['protect', 'chase', 'pace', 'sprint', 'send', 'weak', 'strong', 'work'])
 const actions = new Set([
   'harder',
   'softer',
@@ -185,6 +186,10 @@ export function relay(socket: Socket, host: boolean, peer: () => Socket | undefi
     socket.on('press', (action: unknown, stamp: unknown) => {
       if (typeof action === 'string' && actions.has(action) && Number.isSafeInteger(stamp))
         peer()?.emit('press', action, stamp)
+    })
+    socket.on('teamOrder', (cmd: unknown, stamp: unknown) => {
+      if (typeof cmd === 'string' && teamOrders.has(cmd) && Number.isSafeInteger(stamp))
+        peer()?.emit('teamOrder', cmd, stamp)
     })
     socket.on('raceErg', (cmd: unknown, stamp: unknown) => {
       if (!Number.isSafeInteger(stamp)) return

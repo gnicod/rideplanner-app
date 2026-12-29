@@ -1,3 +1,5 @@
+import { TeamCall } from './TeamCall'
+import type { Command } from '../lib/race/team-commands'
 import { track } from '../lib/analytics'
 import { CadenceGuide } from '../components/indoor/CadenceTarget'
 import { validCadence } from '../lib/indoor/cadence-target'
@@ -110,6 +112,11 @@ export function Companion() {
     setFeedback(action === 'lap' ? 'Lap requested' : action.startsWith('turn') ? 'Turn requested' : '')
   }
 
+  function sendOrder(cmd: Command) {
+    if (!frame?.race?.team || frame.blocked || frame.paused || !socket.current?.connected || Date.now() - received.current > 2000) return
+    socket.current.emit('teamOrder', cmd, frame.stamp)
+  }
+
   function sendRaceErg(cmd: RaceErgCommand) {
     if (!frame || frame.blocked || !frame.raceErg?.available || !socket.current?.connected || Date.now() - received.current > 2000) return
     socket.current.emit('raceErg', cmd, frame.stamp)
@@ -183,6 +190,8 @@ export function Companion() {
       <span>{f.training ? clock(f.elapsed) : 'Practice'}</span>
       <button className="flex min-h-11 items-center gap-1 font-semibold text-accent" onClick={() => setTab('Edit')}><SlidersHorizontal size={16}/> Edit buttons</button>
     </header>
+    {f.race?.team && !f.race.finished && <TeamCall key={f.race.team.serial} team={f.race.team}
+      raceTab={active === 'Race'} disabled={f.blocked || f.paused} send={sendOrder} />}
     {f.race && (f.radioVolume ?? 0) > 0 && !radioReady && <button className="min-h-11 text-sm font-semibold text-accent">Tap for Race Radio on phone</button>}
     <nav className={SEGMENT_TRACK + ' flex'}>
       {(['Remote','Map','Workout','Race','Scene'] as const).filter(name => (name !== 'Race' || f.race) && (name !== 'Scene' || f.scene)).map(name => <button key={name} onClick={() => setTab(name)}

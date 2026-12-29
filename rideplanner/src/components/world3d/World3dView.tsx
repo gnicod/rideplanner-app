@@ -1558,7 +1558,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
             state: { weather: weatherPick, season: seasonPick, time: timePick, solar: solarMinutes, night: nightWorld, live: !scenicWorld, raceMode: raceActive && (race.hud?.broadcast || race.hud?.tt) ? raceViewMode : null },
             weather: pickWeather, season: pickSeason, time: pickTime, solar: pickSolar, raceMode: pickRaceViewMode,
           }}
-          openEnded={openEnded} localM={hud?.distanceM ?? 0} race={race.results ? null : race.hud} raceErg={raceErg} ride={ride} name={routeName || raceStage?.raceName || 'RidePlanner Ride'}
+          openEnded={openEnded} localM={hud?.distanceM ?? 0} race={race.results ? null : race.hud} onTeamOrder={race.order} raceErg={raceErg} ride={ride} name={routeName || raceStage?.raceName || 'RidePlanner Ride'}
           paused={paused} blocked={!ready || ride.endAsk || ride.setupOpen || counting || !!hud?.finished}
           hidden={hudHidden} speedKmh={hud?.speedKmh} power={trainerRide ? trainerData?.power3s ?? null : power}
           distance={(around?.offset ?? 0) + (hud?.distanceM ?? 0)} grade={hud?.grade ?? 0}
@@ -1661,7 +1661,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
         </div>
       )}
 
-      {status.kind === 'ready' && race.hud && !race.hud.tt && !race.results && !hudHidden && !broadcastShown && (
+      {status.kind === 'ready' && race.hud && !race.hud.tt && !race.results && !hudHidden && !broadcastShown && !tvShot && (
         <div className={`absolute ${racePanelPlace()} pointer-events-none`} data-testid="race-hud-place">
           <RaceHud hud={race.hud} onHop={race.hopWheel} roomy={broadcastRoomy}
             finishCamera={race.hud.kmToGo <= 1 && tvPick !== 'off' ? race.finishCamera : undefined} />

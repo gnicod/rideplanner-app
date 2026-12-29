@@ -1,9 +1,10 @@
+import type { Director } from '../race/team-director'
 import type { Advice } from '../race/director'
 import type { RadioKey } from '../race/race-view'
 import { getRadioVoice, subscribeSound } from './sound-settings'
 
 export interface RadioCall {
-  key: RadioKey | Advice | 'teamWin' | 'fight' | 'launch' | 'victory'
+  key: RadioKey | `team${Director['call']}` | Advice | 'teamWin' | 'fight' | 'launch' | 'victory'
   variant: number
   language: string
 }
@@ -15,6 +16,9 @@ const clips = import.meta.glob<string>('./director/*.mp3', { eager: true, import
 export function transmission({ language, key, variant }: RadioCall) {
   const code = language.slice(0, 2).toLowerCase()
   const lang = code === 'fr' || code === 'es' ? code : 'en'
+  // The escort and sit-in instructions already exist in the tactical library.
+  if (key === 'teamwheel') key = 'helper'
+  if (key === 'teamsit') key = 'cover'
   const count = key === 'attack' ? 3 : key === 'mark' ? 2 : 1
   const take = variant % count
   return clips[`./director/${lang}-${key}${take ? take + 1 : ''}.mp3`]

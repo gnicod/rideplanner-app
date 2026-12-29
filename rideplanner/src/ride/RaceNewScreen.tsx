@@ -145,7 +145,7 @@ export default function RaceNewScreen({
   const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(worlds ? 40 : 20)
   const [difficulty, setDifficulty] = useState<RaceDifficulty>(DEFAULT_DIFFICULTY)
   const [mix, setMix] = useState<PersonalityMix>(() => (calEvent ? calendarEventMix(calEvent.terrain) : 'balanced'))
-  const [teammates, setTeammates] = useState<(typeof TEAMMATES)[number]>(0)
+  const [teammates, setTeammates] = useState<(typeof TEAMMATES)[number]>(2)
   const [ftpOverride, setFtpOverride] = useState('')
   const [busy, setBusy] = useState(false)
 

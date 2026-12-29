@@ -47,7 +47,8 @@ it('merges offline results across devices and rejects a late response after logo
 })
 
 it('sends one helper for a dropped captain and rotates the work', () => {
-  const race = createRace({ size: 20, teammates: 2, difficulty: 'amateur', user: { ftpW: 140, weightKg: 70 } },
+  // A strong sprint makes the player captain for this flat stage.
+  const race = createRace({ size: 20, teammates: 2, difficulty: 'amateur', user: { ftpW: 140, sprintW: 900, weightKg: 70 } },
     syntheticProfile('flat', 3, 8), 3)
   const { groups, riders } = race.data
   race.data.t = 110

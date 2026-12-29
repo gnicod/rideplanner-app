@@ -1,5 +1,8 @@
 import { readNation } from '../../lib/race/nationality'
 import { nationalChampionships } from '../../lib/race/nationals'
+import { requestOrder } from '../../lib/race/team-director'
+import type { Command } from '../../lib/race/team-commands'
+import { readHierarchy, saveHierarchy } from '../../lib/race/team-season'
 import { Director, readMove } from '../../lib/race/director'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { finaleCall } from '../../lib/race/finale-call'
@@ -133,6 +136,7 @@ export interface RaceMode {
   /** The user's watts now (the power the world rides on) */
   setPower(w: number): void
   /** Hop onto the wheel on the left (-1) or right (1) */
+  order(cmd: Command): void
   hopWheel(dir: -1 | 1): void
   /** The world's weather changed (live update or a new pick): the running race eases into it */
   setWeather(weather: RaceWeather | undefined): void
@@ -165,7 +169,7 @@ export function useRace(
   const { t, i18n } = useTranslation()
   const enabled = !!stage || (flagOn('world3d') && flagOn('race'))
   // A stage of a stage race is always a race
-  const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 0, format: 'road', controlMode: 'sim', ftpOverride: '' })
+  const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 2, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
   const national = useRef<WorldTitle[]>([])
   const titles = useRef<WorldTitle[]>([])
@@ -230,6 +234,15 @@ export function useRace(
   const setupRef = useRef(setup)
   useEffect(() => { setupRef.current = setup })
 
+  const heard = useRef(0)
+  const directorRadio = useCallback((r: Race) => {
+    const ds = r.data.director
+    if (!ds || ds.serial === heard.current) return
+    heard.current = ds.serial
+    radioAt.current = Date.now()
+    onRadioRef.current?.('urgent', { key: `team${ds.call}`, variant: 0, language: i18n.language })
+  }, [i18n])
+
   const say = useCallback((r: Race, events: ReturnType<typeof step>['events']) => {
     const now = Date.now()
     let selected: ReturnType<typeof radioFor> = null
@@ -272,7 +285,10 @@ export function useRace(
       key: me.position === 1 ? 'victory' : teamWin ? 'teamWin' : 'finish', variant: 0, language: i18n.language,
     })
     const calc = r.data.adaptive ? estimatedRaceFtp(r) : null
-    if (me?.finished && raceOwner.current === currentOwner()) rememberRace(r, me.position, calc ?? 0)
+    if (me?.finished && raceOwner.current === currentOwner()) {
+      rememberRace(r, me.position, calc ?? 0)
+      if (me.report) saveHierarchy(r.data.config.seasonYear ?? currentSeasonYear(), me.report.hierarchy)
+    }
     if (stageRef.current) stageRef.current.onFinish(r)
     else if (builtRef.current) oneDayRef.current?.(r, builtRef.current.config, builtRef.current.seed)
     const stage = stageRef.current
@@ -319,9 +335,10 @@ export function useRace(
           if (cue === 'launch') launchUntil.current = radioAt.current + 2800
           onRadioRef.current?.('urgent', { key: cue, variant: 0, language: i18n.language })
         } else if (!rider.finished && Date.now() >= launchUntil.current) {
-          if (f.events.length) say(r, f.events)
+          if (r.data.director) directorRadio(r)
+          else if (f.events.length) say(r, f.events)
           const now = Date.now()
-          const advice = remaining > 250 && tactics.current.update(r, now - radioAt.current >= 6000)
+          const advice = !r.data.director && remaining > 250 && tactics.current.update(r, now - radioAt.current >= 6000)
           if (advice) {
             radioAt.current = now
             onRadioRef.current?.('info', { key: advice, variant: 0, language: i18n.language })
@@ -375,7 +392,7 @@ export function useRace(
       }
       return stream
     }
-  }, [race, results, say, finish, t, i18n])
+  }, [race, results, say, finish, t, i18n, directorRadio])
 
   const start = useCallback((profile: ElevationSample[], offsetM: number, world?: RaceWorld) => {
     setArmed(false)
@@ -424,6 +441,7 @@ export function useRace(
       const hasRanks = Object.keys(ranks).length > 0
       return {
         ...c,
+        hierarchy: readHierarchy(c.seasonYear ?? currentSeasonYear()),
         worldKits: stageKits(titles.current, c.format ?? 'road', national.current),
         ...(world?.headingDeg || world?.curvature
           ? { course: { ...c.course, ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
@@ -449,6 +467,8 @@ export function useRace(
     offsetRef.current = offsetM
     tactics.current = new Director()
     radioAt.current = launchUntil.current = 0
+    heard.current = 0
+    directorRadio(r)
     raceRef.current = r
     doneRef.current = null
     focusGroupRef.current = null
@@ -462,7 +482,7 @@ export function useRace(
     }
     setHud(initial)
     setRace(r)
-  }, [t, history])
+  }, [t, history, directorRadio])
 
   // The ramp countdown: one a second, then the go shown for a moment
   useEffect(() => {
@@ -529,6 +549,13 @@ export function useRace(
       // (no weather known, a failed live fetch: the race keeps the weather it has)
       const r = raceRef.current
       if (r && weather) setRaceWeather(r, weather)
+    },
+    order: (cmd) => {
+      const r = raceRef.current
+      if (!r || countdownRef.current || !r.data.director) return
+      requestOrder(r, cmd)
+      directorRadio(r)
+      setHud(raceHud(r))
     },
     hopWheel: (dir) => {
       const r = raceRef.current

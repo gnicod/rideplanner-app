@@ -94,3 +94,15 @@ describe('companion race radio', () => {
     expect(host.emit).toHaveBeenLastCalledWith('radioReady', false, 124)
   })
 })
+
+describe('team radio', () => {
+  it('only relays known orders with an integer frame timestamp', () => {
+    const { phone, host } = createPair()
+    phone.emit('teamOrder', 'work', 101)
+    phone.emit('teamOrder', 'protect', 102)
+    phone.emit('teamOrder', 'unknown', 103)
+    phone.emit('teamOrder', 'weak', '104')
+    phone.emit('teamOrder', {}, 105)
+    expect(host.emit.mock.calls).toEqual([['teamOrder', 'work', 101], ['teamOrder', 'protect', 102]])
+  })
+})

@@ -1,3 +1,4 @@
+import { teamView, debrief } from './team-director'
 import { championBase } from './jerseys'
 import { worldKit } from './championships'
 // What the race shows: the HUD race panel, the riders for the 3D world, the race-radio lines
@@ -60,6 +61,7 @@ export interface NearRider {
 }
 
 export interface RaceHud {
+  team?: ReturnType<typeof teamView>
   card?: import('./tv-director').TvCard | null
   goals?: Goal[]
   /** Place in the race now (1 = leading) and the field size */
@@ -195,6 +197,7 @@ export function raceHud(race: Race): RaceHud | null {
   return {
     goals: raceGoals(race),
     position,
+    team: teamView(race),
     field: data.riders.length,
     gapToFrontS: g ? Math.round(g.gapS) : 0,
     gapBehindS: g && behind ? Math.max(0, Math.round(behind.gapS - g.gapS)) : null,
@@ -423,6 +426,7 @@ export function radioFor(race: Race, e: RaceEvent): RadioLine | null {
 }
 
 export interface ResultLine {
+  report?: ReturnType<typeof debrief>
   elapsed?: string
   rawSeconds?: number
   goals?: Goal[]
@@ -474,6 +478,7 @@ export function resultLines(race: Race): ResultLine[] {
       points: res.points[row.id] ?? 0,
       kom: res.kom[row.id] ?? 0,
       isUser: row.id === data.userId,
+      ...(row.id === data.userId && data.director ? { report: debrief(race, res.rows.filter(x => x.finished).map(x => x.id)) } : {}),
       ...(row.id === data.userId ? { goals: raceGoals(race, res) } : {}),
       finished: row.finished,
       ...(data.tt ? { splits: ttSplitTimes(race, row.id).map((t) => (t === null ? '' : clockText(t))) } : {}),
