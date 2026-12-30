@@ -178,7 +178,17 @@ window.snap = async (index, options = {}) => {
         renderer.render(scene, camera)
       }
       const { domElement, info } = dev.renderer
+      const roadside = {}
+      if (options.crowds) {
+        let scene = dev.rider
+        while (scene.parent) scene = scene.parent
+        scene.traverse((m) => {
+          if (!['summit-fans', 'summit-campers', 'summit-runners', 'summit-flags', 'road-chalk'].includes(m.name)) return
+          roadside[m.name] = (roadside[m.name] ?? 0) + (m.count ?? 1)
+        })
+      }
       frames.push({
+        ...(options.crowds ? { roadside } : {}),
         metres,
         calls: info.render.calls,
         triangles: info.render.triangles,
