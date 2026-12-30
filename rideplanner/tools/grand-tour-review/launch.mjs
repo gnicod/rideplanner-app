@@ -1,0 +1,61 @@
+// Exercise the full React route and stored race. The rider-camera review
+// mounts createWorld directly and can't detect a restarting stage effect.
+import { chromium } from '../../e2e/node_modules/playwright/index.mjs'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+const [out, base = 'http://localhost:5173/ride/', ...selected] = process.argv.slice(2)
+if (!out) throw Error('Provide a directory for the stage screenshots')
+await mkdir(out, { recursive: true })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN || undefined,
+  args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl'],
+})
+try {
+  for (const id of selected.length ? selected : ['regions-2027', 'giro-2027']) {
+    if (!['regions-2027', 'giro-2027'].includes(id)) throw Error('Unknown tour')
+    const page = await browser.newPage({
+      locale: 'fr-FR',
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 1.5,
+      viewport: { width: 393, height: 851 },
+    })
+    page.setDefaultTimeout(45000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.addInitScript(() => {
+      for (const [k, v] of Object.entries({ time: 'morning', season: 'winter', weather: 'snow' }))
+        localStorage.setItem('rideplanner:world3d-' + k, v)
+    })
+    await page.goto(new URL('#/tour/' + id + '?minutes=20', base).href, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Créer la course', exact: true }).click()
+    await page.locator('a[href$="/stage/1"]').first().click()
+    const loader = page.getByTestId('world3d-loader')
+    async function checkRide(step, started) {
+      await page.waitForURL(/\/stage\/1$/)
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('[data-testid="world3d-loader"]') &&
+          Array.from(document.querySelectorAll('canvas')).some((c) => c.clientWidth > 310 && c.clientHeight > 350),
+      )
+      await page.getByText('Puissance', { exact: true }).first().waitFor({ state: 'visible' })
+      if (await loader.isVisible()) throw Error('Loader reappeared')
+      if (errors.length) throw Error(errors.join('\n'))
+      console.log(id, 'stage 1', step, Date.now() - started, 'ms')
+    }
+    try {
+      await checkRide('ready', Date.now())
+      const saved = page.url()
+      const start = Date.now()
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await checkRide('reopened', start)
+      if (page.url() !== saved) throw Error('Stage changed on reload')
+    } finally {
+      await page.screenshot({ path: join(out, id + '.png') })
+      await page.close()
+    }
+  }
+} finally {
+  await browser.close()
+}

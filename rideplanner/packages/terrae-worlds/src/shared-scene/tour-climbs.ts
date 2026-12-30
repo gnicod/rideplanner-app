@@ -1,3 +1,4 @@
+import { stageAudience } from './stage-audience'
 import * as THREE from 'three'
 import { seeded } from '@terrae/engine/scene-kit'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
@@ -35,6 +36,7 @@ const clamp = THREE.MathUtils.clamp
 export function tourClimbs(road: Roadside) {
   const { key, root, track, start, finish, surface, open, place } = road
   const total = finish - start
+  const audience = stageAudience(total)
   const [, colour, type] = banks[key]
   const pass = type === 'pass'
   const hill = type === 'hill'
@@ -130,6 +132,7 @@ export function tourClimbs(road: Roadside) {
       post(s + 2.7, side, 6.27, 5.63, 1.44, pick(flags))
       if (rand() < 0.68) {
         for (const x of [-0.6, 0.46]) {
+          audience.add(s + x - start, side)
           const u = at(s + x, side * 7.55)
           place('fan', u.x, u.y + 3.13, u.z, 0.96, 0.96, 0.96, pick(palette), p.yaw + (side < 0 ? Math.PI : 0))
         }
@@ -165,6 +168,7 @@ export function tourClimbs(road: Roadside) {
               if (Math.abs(p.y - trackAt(track, u).y) > 1.04 || (j === 2 && reserved(p.x, p.z))) continue
               const yaw = p.yaw + (dir < 0 ? Math.PI : 0) + dir * (0.18 + rand() * 0.72)
               const size = (rand() < 0.11 ? 0.71 : 0.884) + 0.197 * rand()
+              audience.add(u - start, dir)
               const tee = pick(palette)
               if (!j && rand() < 0.36) place('walker', p.x, p.y + 0.065, p.z, size, size, size, tee, yaw)
               else people.push(model(p, yaw, tee, size, (rand() - 0.5) * 0.216))
@@ -208,6 +212,7 @@ export function tourClimbs(road: Roadside) {
   }
   return {
     dress,
+    audienceAt: audience.at,
     reserved,
     update(m: number, dt: number) {
       art.update(dt)

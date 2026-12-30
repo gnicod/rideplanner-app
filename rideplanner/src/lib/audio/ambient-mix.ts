@@ -1,3 +1,4 @@
+import type { StageAudience } from '../../../packages/terrae-worlds'
 // The ambient mix: which sound layers play, and how loud, for the state of the ride. Pure (no Web
 // Audio): the engine (ambient-engine.ts) only turns these numbers into node parameters, so the
 // rules are tested without a sound card. Every layer is driven by something the world knows:
@@ -42,6 +43,7 @@ export interface AmbientState {
   crowd: number
   /** The crowd is a race's (louder, denser) */
   crowdRace: boolean
+  stageAudience?: StageAudience
   reaction?: number
   /** Proximity to a small group of visible roadside fans, independent of finish crowds. */
   roadsideCrowd?: number
@@ -68,6 +70,7 @@ export interface Mix {
   water: { river: number; waves: number }
   village: number
   rain: { gain: number; bright: number }
+  stageAudience?: StageAudience
   crowd: { roar: number; applause: number }
   engines: { moto: number; motoHz: number; car: number; carHz: number }
   peloton: { whirr: number; whirrHz: number; clicks: number; clickRate: number }
@@ -217,6 +220,25 @@ export function mixFor(s: AmbientState, set: SoundSettings): Mix {
   }
   const cheer = { rate: crowdOn ? c * ((race ? 0.5 : 0.2) + .32 * reaction) * open : 0, level: 0.7 * vol('crowd') }
 
+  // The wide recording follows both verges. The close recording leans
+  // towards the denser side and recedes quickly once the rider passes.
+  const audience = s.stageAudience
+  let stageAudience: AmbientState['stageAudience']
+  if (audience) {
+    const level = s.riding || c > 0 ? open * vol('crowd') : 0
+    crowd.roar = level * Math.max(audience.distant * .61, fans * .33, finish * .68)
+    crowd.applause = 0
+    cheer.rate = 0
+    stageAudience = {
+      distance: audience.distance,
+      distant: crowd.roar,
+      nearby: level * Math.max(audience.nearby, fans * .65, finish * .6) * (.83 + .17 * reaction),
+      pan: audience.pan,
+    }
+    wind.gain *= 1 - .18 * crowd.roar
+    bird.rate *= Math.max(0, 1 - 2 * crowd.roar)
+  }
+
   // Engines: the race moto ahead (heard from 140 m), a team car close behind (heard from 50 m)
   const near = (gap: number | null, ahead: number, behind: number) => {
     if (gap === null) return 0
@@ -250,6 +272,7 @@ export function mixFor(s: AmbientState, set: SoundSettings): Mix {
     village,
     rain: rainMix,
     crowd,
+    stageAudience,
     engines,
     peloton,
     events: { bird, cowbell, cheer, thunder, bell },
@@ -270,7 +293,7 @@ export function activeLayers(m: Mix): LayerId[] {
     village: m.village > EPS || m.events.bell.rate > 0,
     cowbells: m.events.cowbell.rate > 0,
     rain: m.rain.gain > EPS || m.events.thunder.rate > 0,
-    crowd: m.crowd.roar > EPS || m.events.cheer.rate > 0,
+    crowd: m.crowd.roar > EPS || (m.stageAudience?.nearby ?? 0) > EPS || m.events.cheer.rate > 0,
     engines: m.engines.moto + m.engines.car > EPS,
     peloton: m.peloton.whirr > EPS || m.peloton.clicks > EPS,
     radio: false,

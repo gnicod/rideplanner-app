@@ -242,3 +242,13 @@ WARM_MS=3200 SAMPLE_MS=6000 REST_MS=5500 node tools/grand-tour-review/benchmark.
 ```
 
 This interleaves six race segments with five open-world loops and Costa Brava. It skips the aerial intro, samples the chase camera at 1280 × 720, and records the actual drawing buffer sizes. Solo rides use 280 W at 36% of the route. Race segments use 445 W with a bunch except in the time trial. Each PNG is taken before the timed window. Each JSON includes the frame intervals, draw calls, triangle count and scenery inventory. Check the images, inventories and buffer sizes alongside frame times.
+
+## Stage launch on mobile
+
+With the ride app running and the Playwright dependencies installed in `e2e/`, run
+`node tools/grand-tour-review/launch.mjs /tmp/tour-launch http://localhost:5173/ride/`.
+This opens a fresh French guest profile per tour, creates the 20-minute edition
+and starts stage 1 in winter morning snow. It checks that the loading screen
+gives way to the ride canvas and power controls on first launch and after
+reloading the saved race, then saves screenshots.
+Use this check alongside the camera review, which bypasses the React stage page.

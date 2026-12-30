@@ -1,0 +1,91 @@
+import { expect, it, vi } from 'vitest'
+import * as THREE from 'three'
+import { prepareRiderShadows, RideShadows } from './ride-shadows'
+import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
+
+it('keeps stable shadow variants and leaves cutouts, custom depth and ordinary draws untouched', () => {
+  const cache = new RideShadows()
+  const make = () => {
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), 12)
+    m.castShadow = true
+    return m
+  }
+  const a = make(),
+    b = make(),
+    c = make(),
+    d = make(),
+    e = make()
+  const custom = (d.customDepthMaterial = new THREE.MeshDepthMaterial())
+  b.setColorAt(0, new THREE.Color('gold'))
+  e.material.alphaTest = 0.2
+  for (const m of [a, b, c, d, e]) cache.prepare(m)
+  expect(a.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial)
+  expect(a.customDepthMaterial).toBe(c.customDepthMaterial)
+  expect(b.customDepthMaterial).not.toBe(a.customDepthMaterial)
+  expect(d.customDepthMaterial).toBe(custom)
+  expect(e.customDepthMaterial).toBeUndefined()
+  const done = vi.fn()
+  for (const m of [a, b, d]) m.customDepthMaterial!.addEventListener('dispose', done)
+  cache.dispose()
+  expect(done).toHaveBeenCalledTimes(2)
+})
+
+it('preserves both windings for matched outlines and leaves offset outlines independent', () => {
+  const root = new THREE.Group()
+  const add = (offset: number) => {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial())
+    const ink = new THREE.Mesh(part.geometry, new THREE.MeshBasicMaterial({ side: THREE.BackSide }))
+    ink.position.x = offset
+    root.add(part)
+    part.add(ink)
+    return { part, ink }
+  }
+  const a = add(0),
+    b = add(0.1)
+  prepareRiderShadows(root)
+  expect(a.ink.visible).toBe(true)
+  expect(a.ink.userData.caster).toBe(false)
+  expect(b.ink.userData.caster).toBe(true)
+  const depth = new THREE.MeshDepthMaterial()
+  a.part.onBeforeShadow(null!, null!, null!, null!, a.part.geometry, depth, null!)
+  expect(depth.side).toBe(THREE.DoubleSide)
+  expect(a.part.material.side).toBe(THREE.FrontSide)
+  expect(a.ink.material.side).toBe(THREE.BackSide)
+})
+
+it('matches individual visibility tests in original order across grouped runs, light views and seeks', () => {
+  const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), 257)
+  source.userData.caster = true
+  const boxes: THREE.Box3[] = []
+  for (let i = 0; i < source.count; i++) {
+    const x = i * 28 - 3400
+    source.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))
+    source.setColorAt(i, new THREE.Color())
+    boxes.push(new THREE.Box3(new THREE.Vector3(x - 2.1, -2.1, -2.1), new THREE.Vector3(x + 2.1, 2.1, 2.1)))
+  }
+  const sun = new THREE.Frustum()
+  const receiver = { intersectsBox: (b: THREE.Box3) => b.min.x < 190 }
+  clipBatch(source, sun, receiver)
+  const [main, depth] = source.children as THREE.InstancedMesh[]
+  const camera = new THREE.OrthographicCamera(-580, 580, 80, -80, 0.1, 800)
+  for (const dx of [0, 5, 0]) {
+    source.position.x = dx
+    source.updateMatrixWorld()
+    for (const x of [0, -2800, 0, 2980, 340, -800, 3500, 10000]) {
+      camera.position.set(x, 0, 100)
+      camera.updateMatrixWorld()
+      for (const draw of [main, depth]) {
+        const v = draw === main ? new THREE.Frustum() : sun
+        v.setFromProjectionMatrix(camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
+        const expected = boxes.flatMap((b, i) => {
+          const w = b.clone().applyMatrix4(draw.matrixWorld)
+          return v.intersectsBox(w) && (draw === main || receiver.intersectsBox(w)) ? [i * 28 - 3400] : []
+        })
+        const got = draw.intersectsFrustum(v)
+          ? Array.from({ length: draw.count }, (_, i) => draw.instanceMatrix.array[i * 16 + 12])
+          : []
+        expect(got).toEqual(expected)
+      }
+    }
+  }
+})
