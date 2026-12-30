@@ -13,7 +13,8 @@ import { racerPositions } from '../../src/lib/race/race-view'
 import { buildCourse } from '../../src/lib/race/course'
 import { GRAND_TOURS, grandStages } from '../../src/ride/grand-tours'
 import { riderFrom } from '../../src/lib/ride-time'
-import { scenicRoute } from '../../src/ride/scenic-routes'
+import { scenicRoute, SCENIC_ROUTES } from '../../src/ride/scenic-routes'
+import { compiledWorld, routeOrigin } from '../../packages/terrae-worlds'
 import { prepareModels } from '../../packages/terrae-worlds/content'
 
 const stages = (minutes) =>
@@ -25,12 +26,22 @@ await prepareModels('grand-2027', true)
 window.snap = async (index, options = {}) => {
   document.body.style.width = options.high ? '1280px' : ''
   document.body.style.height = options.high ? '720px' : ''
-  const stage = stages(options.minutes ?? 20)[index]
+  const solo = typeof index === 'string' && options.benchmark
+  const region = solo && SCENIC_ROUTES.find(r => r.id === index)
+  let openWorld
+  if (solo && !region) {
+    await prepareModels(index, false)
+    const world = compiledWorld(index)
+    openWorld = { world, origin: routeOrigin(world, 'loop') }
+  }
+  const stage = region ? { ...region, style: region.landscape }
+    : openWorld ? { id: index, name: index, world: { id: index, route: 'loop' } }
+    : stages(options.minutes ?? 20)[index]
   const points = scenicRoute(stage).elevationData
   const route = prepareRoute(points)
   const total = route.track.total
-  const key = stage.style.landmark
-  const stops = sequence(key, total)
+  const key = solo ? stage.id : stage.style.landmark
+  const stops = solo ? [] : sequence(key, total)
   const raceLines = options.raceLines ? buildCourse(points, {
     timeTrial: stage.format === 'itt',
     sprintsAt: grandSprintPlan(key, total)?.sprintsAt,
@@ -52,8 +63,8 @@ window.snap = async (index, options = {}) => {
     if (!stop) throw Error(options.relativeTo)
     options.fractions = options.metres.map((u) => (stop.station + u) / total)
   }
-  const approach = approachPlan(key)?.previewM ?? (key === 'gt-peyrou' ? 58 : 75)
-  const sight = sightStation(key, total)
+  const approach = solo ? 0 : approachPlan(key)?.previewM ?? (key === 'gt-peyrou' ? 58 : 75)
+  const sight = solo ? total * 0.36 : sightStation(key, total)
   const offsets =
     options.offsets ??
     (options.minutes === 30
@@ -109,6 +120,7 @@ window.snap = async (index, options = {}) => {
     debug: readW3dQuery(),
     onHud() {},
     scenic: stage.style,
+    openWorld,
     paused: true,
     gpuRenderer: gpu?.renderer,
     detail: gpu ? detailFor('auto', gpu) : options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium,
@@ -150,8 +162,7 @@ window.snap = async (index, options = {}) => {
       const { warmMs, durationMs } = options.benchmark
       const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
       dev.seek(sights[0])
-      await frame()
-      await frame()
+      for (let i = 0; i < (options.benchmark.settleFrames ?? 2); i++) await frame()
       const photo = renderer.domElement.toDataURL('image/png')
       const inventory = {}
       let root = dev.rider

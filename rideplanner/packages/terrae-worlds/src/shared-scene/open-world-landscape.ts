@@ -623,6 +623,11 @@ export function openWorldLandscape(
       seasonal.set(mesh, original)
       recolour(mesh, original)
     }
+    // The geometry and instance attributes are shared by static tile batches.
+    // Boats need their own moving transforms and independent reflections.
+    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit)) {
+      mesh.userData.sharedScenery = true
+    }
     village.register(k, mesh)
     parent.add(mesh)
   }

@@ -231,3 +231,14 @@ and `tools/grand-regions.py`. These original assets and generators use the
 repository licence, AGPL-3.0-only. Reference photographs are not distributed
 with the game. The source and attribution notes above apply to the geographic
 references and comparison tools.
+
+
+## Shared renderer benchmark
+
+To compare the same 12 rider views across two builds, run the following command on each build with a separate output directory. Keep the browser, window size, GPU and power profile the same.
+
+```sh
+WARM_MS=3200 SAMPLE_MS=6000 REST_MS=5500 node tools/grand-tour-review/benchmark.mjs /tmp/ride-mixed http://localhost:5173 --mixed
+```
+
+This interleaves six race segments with five open-world loops and Costa Brava. It skips the aerial intro, samples the chase camera at 1280 × 720, and records the actual drawing buffer sizes. Solo rides use 280 W at 36% of the route. Race segments use 445 W with a bunch except in the time trial. Each PNG is taken before the timed window. Each JSON includes the frame intervals, draw calls, triangle count and scenery inventory. Check the images, inventories and buffer sizes alongside frame times.

@@ -207,6 +207,7 @@ export function scenicLandscape(
   meadow?: Meadow,
   broadcast = false,
   shadowFrustum?: THREE.Frustum,
+  casters?: Pick<THREE.Frustum, 'intersectsBox'>,
 ) {
   const region = typeof setting === 'string' ? setting : setting.region
   const city = region === 'paris' || region === 'roma' || region === 'madrid' || region === 'milano' || region === 'toulouse'
@@ -377,8 +378,9 @@ export function scenicLandscape(
       shapes.spruce = treeModel(biome === 'pyrenees' ? 'silver-fir' : 'jura-spruce')
     }
   }
-  if (site) {
-    for (const shape of ['fan', 'walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock'] as const) {
+  if (shadowFrustum || site) {
+    if (site) indexStageModel(shapes.fan)
+    for (const shape of ['walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock'] as const) {
       indexStageModel(shapes[shape])
     }
   }
@@ -751,7 +753,7 @@ export function scenicLandscape(
   updateTerrain?.(30 + rows * RUNOUT / track.total)
   const ground = new THREE.Mesh(terrain, land)
   root.add(ground)
-  if (monument) {
+  if (shadowFrustum || monument) {
     // Let riders, village fronts and spectators fill the depth buffer
     // before shading the terrain and sea behind them. The sky draws at .25.
     ground.renderOrder = .125
@@ -829,7 +831,7 @@ export function scenicLandscape(
     ocean.setAttribute('wClass', new THREE.BufferAttribute(new Float32Array(n), 1))
     ocean.setAttribute('wFlow', new THREE.BufferAttribute(new Float32Array(n * 3), 3))
     const seaMesh = new THREE.Mesh(ocean, mats.water)
-    if (monument) seaMesh.renderOrder = .2
+    if (shadowFrustum || monument) seaMesh.renderOrder = .2
     root.add(seaMesh)
   }
 
@@ -977,7 +979,7 @@ export function scenicLandscape(
         )
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
-      if (monument && shadowFrustum && !moorings.has(mesh)) mesh.userData.stageBatch = true
+      if (shadowFrustum && !moorings.has(mesh)) mesh.userData.stageBatch = true
       repaint(palette)
       if (props.some((v) => typeof v.colour === 'number')) repaints.push(repaint)
       parent.add(mesh)
@@ -2323,14 +2325,14 @@ export function scenicLandscape(
     }
     flush(group, (start + end) / 2 - RUNOUT)
   }
-  if (monument && shadowFrustum) {
+  if (shadowFrustum) {
     const batches: THREE.InstancedMesh[] = []
     root.traverse(o => {
       if (o instanceof THREE.InstancedMesh && (o.userData.stageBatch || o.name === 'summit-fans')) batches.push(o)
     })
     for (const mesh of batches) {
       if (mesh.name === 'summit-fans' || mesh.name === 'fan' || mesh.name === 'walker') mesh.renderOrder = -.125
-      clipBatch(mesh, shadowFrustum)
+      clipBatch(mesh, shadowFrustum, casters)
     }
   }
   meadow?.set(root, vergeSites)

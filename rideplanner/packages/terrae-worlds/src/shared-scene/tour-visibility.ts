@@ -39,7 +39,11 @@ function boundsFor(mesh: THREE.InstancedMesh) {
   return runs
 }
 
-export function clipBatch(source: THREE.InstancedMesh, shadow: THREE.Frustum) {
+export function clipBatch(
+  source: THREE.InstancedMesh,
+  shadow: THREE.Frustum,
+  casters?: Pick<THREE.Frustum, 'intersectsBox'>,
+) {
   if (source.count < 12 || !source.instanceColor || source.morphTexture) return
   const caster = !!source.userData.caster
   const colors = source.instanceColor
@@ -55,6 +59,7 @@ export function clipBatch(source: THREE.InstancedMesh, shadow: THREE.Frustum) {
     const draw = new THREE.InstancedMesh(geometry, source.material, 0)
     draw.name = source.name + (depth ? '/depth' : '/view')
     draw.userData.caster = depth
+    draw.userData.sharedScenery = !depth
     draw.matrixAutoUpdate = false
     draw.renderOrder = source.renderOrder
     source.add(draw)
@@ -84,7 +89,8 @@ export function clipBatch(source: THREE.InstancedMesh, shadow: THREE.Frustum) {
       let length = 0
       for (let i = 0; i < runs.length; i++) {
         const run = runs[i]
-        const show = inside(frustum, run.bounds, world) ? 1 : 0
+        const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
+        const show = frustum.intersectsBox(bounds) && (!depth || !casters || casters.intersectsBox(bounds)) ? 1 : 0
         if (visible[i] !== show) {
           visible[i] = show
           changed = true
