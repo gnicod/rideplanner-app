@@ -1,8 +1,9 @@
 import { io } from 'socket.io-client'
-import type { Link } from './protocol'
+import type { LaunchMenu, Link } from './protocol'
 
 const storage = 'rideplanner:companion-session'
 export interface Account {
+  menu?: LaunchMenu
   name?: string
   getToken(): Promise<string | null>
 }
@@ -19,7 +20,7 @@ async function ticketFor(account: Account) {
   return data.ticket
 }
 
-export function connect(role: 'host' | 'phone', code: string, update: (link: Link) => void, account?: Account) {
+export function connect(role: 'host' | 'phone' | 'launcher', code: string, update: (link: Link) => void, account?: Account) {
   let token: string | undefined
   if (!account && role === 'phone' && !code) {
     try { token = sessionStorage.getItem(storage) ?? undefined } catch { /* Optional on reload */ }
@@ -28,7 +29,7 @@ export function connect(role: 'host' | 'phone', code: string, update: (link: Lin
     path: '/api/v1/companion', forceNew: true,
     auth: done => {
       if (!account) return done({ role, token, code: token ? undefined : code })
-      ticketFor(account).then(ticket => done({ role, ticket, name: account.name })).catch(() => {
+      ticketFor(account).then(ticket => done({ role, ticket, name: account.name, menu: account.menu })).catch(() => {
         socket.disconnect()
         update({ status: 'authError' })
       })

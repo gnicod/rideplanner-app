@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { Socket } from 'socket.io'
+import { AccountRides, launchMenu } from './companion-account'
 import { relay } from './companion'
 
 function createPair() {
@@ -104,5 +105,102 @@ describe('team radio', () => {
     phone.emit('teamOrder', 'weak', '104')
     phone.emit('teamOrder', {}, 105)
     expect(host.emit.mock.calls).toEqual([['teamOrder', 'work', 101], ['teamOrder', 'protect', 102]])
+  })
+})
+
+describe('account race launcher', () => {
+  function peer(id: string) {
+    return Object.assign(new EventEmitter(), { id, volatile: { emit: jest.fn() } })
+  }
+
+  it('only accepts bounded menus', () => {
+    expect(launchMenu({ phase: 'choose', choices: ['Coast'] })).toBeDefined()
+    for (const choices of [[], [null], [''], ['x'.repeat(161)], Array(65).fill('test')]) {
+      expect(launchMenu({ phase: 'ready', choices })).toBeUndefined()
+    }
+    expect(launchMenu({ phase: 'other', choices: ['test'] })).toBeUndefined()
+  })
+
+  it('only accepts matching cards with local artwork identifiers', () => {
+    const card = { kind: 'free', cover: 'jura', detail: 'Open world' }
+    const menu = { phase: 'choose', choices: ['Jura'], cards: [card] }
+    expect(launchMenu(menu)).toEqual(menu)
+    expect(launchMenu({ ...menu, phase: 'ready' })).toBeUndefined()
+    expect(launchMenu({ ...menu, cards: [] })).toBeUndefined()
+    for (const invalid of [{ cover: '../external' }, { kind: 'other' }, { detail: 1 }]) {
+      expect(launchMenu({ ...menu, cards: [{ ...card, ...invalid }] })).toBeUndefined()
+    }
+  })
+
+  it('launches the scheduled PC action without accepting a substitute session', () => {
+    const accounts = new AccountRides()
+    const pc = peer('pc')
+    const phone = peer('phone')
+    const menu = launchMenu({
+      phase: 'choose', choices: ['Tempo'], workouts: 'enabled',
+      cards: [{ kind: 'today', cover: 'today', detail: '30 min' }],
+    })
+    expect(menu).toBeDefined()
+    accounts.join('a', pc as unknown as Socket, true, 'Home', menu)
+    accounts.join('a', phone as unknown as Socket, false, '')
+    phone.emit('launchWorkout', 'pc', 0, 'threshold', 'erg')
+    expect(pc.volatile.emit).not.toHaveBeenCalled()
+    phone.emit('launchRace', 'pc', 0)
+    expect(pc.volatile.emit).toHaveBeenCalledWith('launchRace', 0)
+  })
+
+  it('only relays workout modes to an enabled world on the same account', () => {
+    const accounts = new AccountRides()
+    const pc = peer('pc')
+    const phone = peer('phone')
+    const other = peer('other')
+    const menu = launchMenu({
+      phase: 'choose', choices: ['Race', 'Jura'], workouts: 'enabled',
+      cards: [{ kind: 'race', cover: 'jura', detail: 'Road' }, { kind: 'free', cover: 'jura', detail: 'Open world' }],
+    })!
+    accounts.join('a', pc as unknown as Socket, true, 'Home', menu)
+    accounts.join('b', other as unknown as Socket, false, '')
+    accounts.join('a', phone as unknown as Socket, false, '')
+    other.emit('launchWorkout', 'pc', 1, 'form', 'erg')
+    phone.emit('launchWorkout', 'pc', 0, 'form', 'erg')
+    phone.emit('launchWorkout', 'pc', 1, 'form', 'invalid')
+    phone.emit('launchWorkout', 'pc', 1, {}, 'pacer')
+    phone.emit('launchWorkout', 'pc', 2, 'form', 'group')
+    expect(pc.volatile.emit).not.toHaveBeenCalled()
+    phone.emit('launchWorkout', 'pc', 1, 'form', 'group')
+    expect(pc.volatile.emit).toHaveBeenCalledWith('launchWorkout', 1, 'form', 'group')
+    menu.workouts = 'needsFtp'
+    phone.emit('launchWorkout', 'pc', 1, 'form', 'erg')
+    expect(pc.volatile.emit).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps launches scoped to idle phones, current menus and the same account', () => {
+    const accounts = new AccountRides()
+    const pc = peer('pc')
+    const phone = peer('phone')
+    const other = peer('other')
+    const host = peer('ride')
+    const status = jest.fn()
+    phone.on('status', status)
+    accounts.join('a', pc as unknown as Socket, true, 'Home', { phase: 'choose', choices: ['Coast'] })
+    accounts.join('b', other as unknown as Socket, false, '')
+    const partner = accounts.join('a', phone as unknown as Socket, false, '')
+    expect(status).toHaveBeenLastCalledWith({ status: 'idle', rides: [], launchers: [
+      { id: 'pc', name: 'Home', phase: 'choose', choices: ['Coast'] },
+    ] })
+    phone.emit('selectRide', 'pc')
+    expect(partner()).toBeUndefined()
+    other.emit('launchRace', 'pc', 0)
+    for (const index of [-1, 1, 0.1, '0', null]) phone.emit('launchRace', 'pc', index)
+    expect(pc.volatile.emit).not.toHaveBeenCalled()
+    phone.emit('launchRace', 'pc', 0)
+    expect(pc.volatile.emit).toHaveBeenCalledWith('launchRace', 0)
+    accounts.join('a', host as unknown as Socket, true, 'Live')
+    expect(partner()).toBe(host)
+    phone.emit('launchRace', 'pc', 0)
+    host.emit('disconnect')
+    pc.emit('disconnect')
+    phone.emit('launchRace', 'pc', 0)
+    expect(pc.volatile.emit).toHaveBeenCalledTimes(1)
   })
 })

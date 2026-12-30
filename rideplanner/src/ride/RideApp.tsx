@@ -21,6 +21,7 @@ import RideWhatsNew from './RideWhatsNew'
 
 // The ride screen brings three.js (through World3dView): its own chunk, loaded when a route opens
 const RemoteMcp = lazy(() => import('./RemoteMcp'))
+const RaceLauncher = lazy(() => import('../companion/RaceLauncher'))
 const RideMcp = lazy(() => import('./RideMcp'))
 const AroundScreen = lazy(() => import('./AroundScreen'))
 const RideRouteScreen = lazy(() => import('./RideRouteScreen'))
@@ -115,6 +116,9 @@ export function RideApp() {
   return (
     // The scroll container: index.css locks html, body and #root (overflow hidden, for the planner's map)
     <div data-testid="ride-scroll" className={`h-full overflow-y-auto overscroll-contain bg-bg-main text-text-main ${isTab ? 'bg-[#10181b]! scroll-pb-24 lg:scroll-pb-0 [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]' : ''}`}>
+      {isAuthenticated && ((route.name === 'home' && route.page) || route.name === 'race') && (
+        <Suspense fallback={null}><RaceLauncher key={hrefFor(route)} raceId={route.name === 'race' ? route.id : undefined} /></Suspense>
+      )}
       {isTab ? (
         <RideHome syncWaiting={waiting} page={route.name === 'garage' ? 'garage' : route.page} />
       ) : route.name === 'whatsNew' ? (
@@ -123,7 +127,7 @@ export function RideApp() {
         <Suspense fallback={<div className="app-loading" role="status" aria-label={t('rideApp.loading')} />}>
           {route.name === 'strava' && <StravaLanding key={route.id} rideId={route.id} />}
           {route.name === 'route' && <RideRouteScreen key={hrefFor(route)} start={route.start} routeId={route.id} fromRace={route.fromRace} />}
-          {route.name === 'scenic' && <ScenicRideScreen key={route.id} scenicId={route.id} />}
+          {route.name === 'scenic' && <ScenicRideScreen key={hrefFor(route)} initialRace={route.race} scenicId={route.id} />}
           {route.name === 'raceNew' && <RaceNewScreen tourId={route.tour} initialMinutes={route.minutes} key={route.tour ? `${route.tour}-${route.minutes}` : route.calendar ?? `${route.preset ?? ''}-${route.scenic ?? ''}`} preset={route.preset} scenic={route.scenic} calendar={route.calendar} calendarYear={route.calendarYear} />}
           {route.name === 'race' && <RacePage key={route.id} clientId={route.id} />}
           {route.name === 'stage' && <RaceStageScreen key={`${route.id}-${route.n}`} clientId={route.id} n={route.n} />}

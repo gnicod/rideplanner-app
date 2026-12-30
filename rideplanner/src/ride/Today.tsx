@@ -3,7 +3,7 @@ import { RideLaunch } from './RideLaunch'
 import { WorkoutPreviewContext, type WorkoutPreview } from '../components/indoor/use-workout-preview'
 import { WorldStartMap } from './WorldStartMap'
 import { accountsEnabled, DEVICE } from '../lib/access'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Bike, Dumbbell, Earth, Activity, ChevronDown, ChevronRight, Shuffle, Shirt } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { challenge, passport, passportStorage } from '../lib/free-ride/passport'
@@ -32,6 +32,8 @@ import { CARD, HINT, PAGE_TITLE } from './ride-ui'
 import { WORLD_RIDES, WORLD_TOURS } from './scenic-tours'
 import { hrefFor, navigate } from './use-hash-route'
 import { lastWorld, rememberWorld } from './world-selection'
+
+const RaceLauncher = lazy(() => import('../companion/RaceLauncher'))
 
 interface History extends DailyHistory {
   owner: string
@@ -216,6 +218,10 @@ export function Today({ calendar = false, section }: { calendar?: boolean; secti
   </>
   return (
     <section aria-label={t(calendar ? 'rideApp.navCoach' : 'rideApp.navToday')}>
+      {!calendar && isAuthenticated && <Suspense fallback={null}>
+        <RaceLauncher key={owner} today={current ? workout : null} date={date}
+          destination={onTour ? t('rideApp.tour') : OPEN_WORLDS[world.world].title} />
+      </Suspense>}
       {!calendar && <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h1 className={PAGE_TITLE}>{t('rideApp.navToday')}</h1>
         <span className="text-sm capitalize text-text-muted">{new Date(date + 'T12:00:00').toLocaleDateString(i18n.language, { weekday: 'long', month: 'short', day: 'numeric' })}</span>

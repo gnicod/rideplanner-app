@@ -12,7 +12,7 @@ export type MenuPage = typeof menuPages[number]
 export type RideRoute =
   | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'raceCalendar' | 'raceTours' | 'ucr' | 'ucrTeams' | 'palmares' | 'rivals' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
   | { name: 'route'; id: string; fromRace?: string; start?: Heading }
-  | { name: 'scenic'; id: string }
+  | { name: 'scenic'; id: string; race?: boolean }
   | { name: 'raceNew'; tour?: string; minutes?: StageRaceDuration; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string; calendar?: string; calendarYear?: number }
   | { name: 'race'; id: string }
   | { name: 'stage'; id: string; n: number }
@@ -74,8 +74,8 @@ export function parseHash(hash: string): RideRoute {
   }
   m = h.match(/^\/race\/([^/?#]+)\/practice\/([^/?#]+)\/?$/)
   if (m) return { name: 'route', id: decodeURIComponent(m[2]), fromRace: decodeURIComponent(m[1]) }
-  m = h.match(/^\/scenic\/([^/?#]+)\/?$/)
-  if (m) return { name: 'scenic', id: decodeURIComponent(m[1]) }
+  m = h.match(/^\/scenic\/([^/?#]+)\/?(\?race=1)?$/)
+  if (m) return { name: 'scenic', id: decodeURIComponent(m[1]), ...(m[2] ? { race: true } : {}) }
   m = h.match(/^\/race\/new\/?(?:\?(.+))?$/)
   if (m) {
     const q = m[1] ? new URLSearchParams(m[1]) : null
@@ -111,7 +111,7 @@ export function hrefFor(route: RideRoute): string {
       const { road, s, dir } = route.start
       return path + '?' + new URLSearchParams({ road, s: String(s), dir: String(dir) })
     }
-    case 'scenic': return `#/scenic/${encodeURIComponent(route.id)}`
+    case 'scenic': return `#/scenic/${encodeURIComponent(route.id)}${route.race ? '?race=1' : ''}`
     case 'raceNew':
       if (route.tour) return `#/tour/${route.tour}` + (route.minutes ? `?minutes=${route.minutes}` : '')
       if (route.calendar) {

@@ -13,7 +13,7 @@ import { BUTTON_SECONDARY, CARD, PAGE } from './ride-ui'
 const World3dView = lazy(() => import('../components/world3d/World3dView'))
 
 /** Full-screen handcrafted scenic ride (#/scenic/<id>) loading directly without backend route/tile queries */
-export default function ScenicRideScreen({ scenicId }: { scenicId: string }) {
+export default function ScenicRideScreen({ scenicId, initialRace }: { scenicId: string; initialRace?: boolean }) {
   registerWorld3dStrings()
   const { t } = useTranslation()
   const { getToken, isAuthenticated } = useAuth()
@@ -47,6 +47,7 @@ export default function ScenicRideScreen({ scenicId }: { scenicId: string }) {
   return (
     <Suspense fallback={<div role="dialog" aria-modal="true" aria-label={t('world3d.title')} aria-busy="true" className="fixed inset-0 z-[60] bg-bg-main" />}>
       <World3dView
+        initialRace={initialRace}
         points={built.points}
         routeName={routeName}
         scenicWorld={spec}

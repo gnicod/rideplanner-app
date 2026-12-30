@@ -11,7 +11,7 @@ export function Workout({ frame, pause }: { frame: Frame; pause(): void }) {
   return <div className="flex flex-1 flex-col justify-evenly gap-4">
     {!w ? <div className="text-center">
       <h2 className="text-2xl font-bold">{frame.finished ? 'Workout finished' : 'No active workout'}</h2>
-      <p className="mt-2 text-text-muted">{frame.finished ? 'Continue riding on the Remote screen.' : 'Choose a workout on your PC before starting a ride.'}</p>
+      <p className="mt-2 text-text-muted">{frame.finished ? 'Continue riding on the Remote screen.' : 'Choose a workout in Companion or on your PC before starting a ride.'}</p>
     </div> : <>
       <div>
         <h2 className="truncate text-xl font-bold">{w.name}</h2>
