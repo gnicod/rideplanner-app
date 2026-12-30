@@ -113,6 +113,14 @@ describe('account race launcher', () => {
     return Object.assign(new EventEmitter(), { id, volatile: { emit: jest.fn() } })
   }
 
+  it('bounds device status and only shares it during setup', () => {
+    const menu = { phase: 'ready', choices: ['Connect saved devices'], devices: 'Trainer · Saved' }
+    expect(launchMenu(menu)).toEqual(menu)
+    expect(launchMenu({ ...menu, phase: 'choose' })).toBeUndefined()
+    expect(launchMenu({ ...menu, devices: { id: 'unknown' } })).toBeUndefined()
+    expect(launchMenu({ ...menu, devices: 'x'.repeat(513) })).toBeUndefined()
+  })
+
   it('only accepts bounded menus', () => {
     expect(launchMenu({ phase: 'choose', choices: ['Coast'] })).toBeDefined()
     for (const choices of [[], [null], [''], ['x'.repeat(161)], Array(65).fill('test')]) {

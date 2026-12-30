@@ -21,8 +21,11 @@ export function RideMenu({ pc, launch }: {
   const [query, setQuery] = useState('')
   if (pc.phase === 'ready') return <section className={CARD + ' grid gap-4 p-4'}>
     <h2 className="font-display text-2xl font-bold">{pc.name}</h2>
-    {pc.choices.length === 1 && <p className="text-sm text-text-muted">Connect a power source on your PC for a live ride. ERG also needs trainer control. Simulation uses virtual power.</p>}
-    {pc.choices.map((label, i) => <button key={i} className={i ? BUTTON_SECONDARY : BUTTON_PRIMARY} onClick={() => launch(i)}>{label}</button>)}
+    {pc.devices !== undefined ? <div className="grid gap-1 text-sm text-text-muted" role="status">
+      <h3 className="font-semibold text-text">PC devices</h3>
+      {pc.devices.split('\n').map(line => <p key={line} className={line.endsWith('· Connected') ? 'text-accent' : ''}>{line}</p>)}
+    </div> : pc.choices.length === 1 && <p className="text-sm text-text-muted">Connect a power source on your PC for a live ride. ERG also needs trainer control. Simulation uses virtual power.</p>}
+    {pc.choices.map((label, i) => <button key={i} className={i || /simulat/i.test(label) ? BUTTON_SECONDARY : BUTTON_PRIMARY} onClick={() => launch(i)}>{label}</button>)}
   </section>
 
   // Keep the original PC index through filtering and sorting.

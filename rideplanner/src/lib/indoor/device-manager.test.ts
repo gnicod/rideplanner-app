@@ -73,3 +73,27 @@ describe('heart rate reconnect', () => {
     manager.dispose()
   })
 })
+
+describe('Companion device setup', () => {
+  it('only connects granted saved devices and leaves active links alone', async () => {
+    const { manager: local, requestDevice, gatt } = strap()
+    local.dispose()
+    const device = await requestDevice()
+    requestDevice.mockClear()
+    const connect = vi.spyOn(gatt, 'connect')
+    const getDevices = vi.fn(async () => [device])
+    getDevices.mockResolvedValueOnce([])
+    const manager = new DeviceManager({ requestDevice, getDevices }, {
+      autoConnect: false,
+      loadRemembered: async () => [{ kind: 'hr', name: 'HR', id: 'strap', lastUsed: 0 }],
+    })
+    await expect(manager.connectSaved()).resolves.toBe(false)
+    expect(manager.getSnapshot().hr.link.status).toBe('idle')
+    await expect(manager.connectSaved()).resolves.toBe(true)
+    expect(manager.getSnapshot().hr.link.status).toBe('connected')
+    await manager.connectSaved()
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(requestDevice).not.toHaveBeenCalled()
+    manager.dispose()
+  })
+})

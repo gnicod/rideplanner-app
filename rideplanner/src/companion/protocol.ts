@@ -21,6 +21,7 @@ export interface WorkoutLaunch {
 export interface LaunchMenu {
   phase: 'choose' | 'ready'
   choices: string[]
+  devices?: string
   workouts?: 'enabled' | 'needsFtp'
   cards?: { kind: 'race' | 'stage' | 'free' | 'today'; cover: string; detail: string }[]
 }

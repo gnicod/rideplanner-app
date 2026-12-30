@@ -31,16 +31,21 @@ export class CompanionTickets {
 interface LaunchMenu {
   phase: 'choose' | 'ready'
   choices: string[]
+  devices?: string
   workouts?: 'enabled' | 'needsFtp'
   cards?: { kind: 'race' | 'stage' | 'free' | 'today'; cover: string; detail: string }[]
 }
 
 export function launchMenu(input: unknown): LaunchMenu | undefined {
   if (!input || typeof input !== 'object') return
-  const { phase, choices, cards, workouts } = input as Partial<LaunchMenu>
+  const { phase, choices, cards, workouts, devices } = input as Partial<LaunchMenu>
   if (phase !== 'choose' && phase !== 'ready') return
   if (!Array.isArray(choices) || !choices.length || choices.length > (cards ? 100 : 64) ||
       !choices.every(label => typeof label === 'string' && label.length > 0 && label.length <= 160)) return
+  if (devices !== undefined) {
+    if (phase !== 'ready' || cards !== undefined || typeof devices !== 'string' || devices.length > 512) return
+    return { phase, choices, devices }
+  }
   if (cards === undefined) return { phase, choices }
   if (phase !== 'choose' || !Array.isArray(cards) || cards.length !== choices.length) return
   if (!cards.every(c => c && ['race', 'stage', 'free', 'today'].includes(c.kind) &&

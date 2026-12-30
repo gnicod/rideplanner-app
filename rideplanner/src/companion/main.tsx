@@ -176,7 +176,7 @@ export function Companion() {
           setPending('Loading workout on PC…')
           socket.current.volatile.emit('launchWorkout', pc.id, index, workout.session, workout.mode)
         } else {
-          setPending(pc.cards?.[index]?.kind === 'today' ? 'Starting today’s workout…' : pc.phase === 'choose' ? 'Loading course on PC…' : 'Starting ride…')
+          setPending(pc.cards?.[index]?.kind === 'today' ? 'Starting today’s workout…' : pc.phase === 'choose' ? 'Loading course on PC…' : 'Updating Ride on PC…')
           socket.current.volatile.emit('launchRace', pc.id, index)
         }
       }} />)}

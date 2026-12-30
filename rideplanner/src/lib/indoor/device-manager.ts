@@ -261,6 +261,36 @@ export class DeviceManager {
     await this.attach(slot, false)
   }
 
+  /** Companion has no PC user gesture. Only use previously granted devices,
+   * and let local pairing, auto-connect and running links take precedence. */
+  async connectSaved(): Promise<boolean> {
+    if (!this.bt || this.disposed) return false
+    let granted: BtDevice[] = []
+    try {
+      granted = await this.bt.getDevices?.() ?? []
+    } catch { /* An existing GATT handle may still work. */ }
+    if (this.disposed) return false
+    let permitted = true
+    await Promise.all(DEVICE_KINDS.map(async kind => {
+      const slot = this.slots[kind]
+      if (slot.link.status !== 'idle' && slot.link.status !== 'failed') return
+      const saved = this.remembered.find(r => r.kind === kind)
+      if (!saved) return
+      const device = slot.device?.id === saved.id ? slot.device : granted.find(d => d.id === saved.id)
+      if (!device) {
+        permitted = false
+        return
+      }
+      this.optOut.delete(kind)
+      if (slot.device && slot.device !== device) this.release(slot)
+      slot.device = device
+      this.clearRetry(slot)
+      this.step(slot, { type: 'connect' })
+      await this.attach(slot, false)
+    }))
+    return permitted
+  }
+
   /** Reconnect after a failure: the same device object, no chooser; else the remembered one */
   async reconnect(kind: DeviceKind): Promise<void> {
     const slot = this.slots[kind]
