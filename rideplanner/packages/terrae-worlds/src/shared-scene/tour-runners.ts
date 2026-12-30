@@ -19,6 +19,7 @@ export function runners(parent: THREE.Group, track: Track, material: THREE.Mater
   const kit = new THREE.InstancedMesh(box, material, capacity * 24)
   kit.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   kit.name = 'summit-runners'
+  kit.userData.caster = true
   kit.frustumCulled = false
   kit.count = 0
   parent.add(kit)

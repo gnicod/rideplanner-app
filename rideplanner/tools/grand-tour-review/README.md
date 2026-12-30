@@ -195,6 +195,34 @@ review page to inspect a particular approach. The optional roadside totals count
 instanced fans, motorhomes, articulated runner parts and the flag and chalk meshes
 for the whole stage, including hidden sectors.
 
+## Frame rate and image comparisons
+
+Run the app and e2e packages as above. With a quiet GPU, repeat the same course positions on the
+two builds under test. Keep the viewport, graphics setting, browser and GPU driver the same.
+Use the same review scripts in both checkouts. On thermally limited devices, set
+`REST_MS` to an equal cooldown between stages on each build. It defaults to zero.
+The optional stage indices start at zero,
+with Giro 0–20 followed by Tour des Régions 21–41.
+
+```sh
+node tools/grand-tour-review/benchmark.mjs /tmp/grand-tour-frames http://localhost:5173
+WARM_MS=6000 SAMPLE_MS=15000 FLAT=1 node tools/grand-tour-review/benchmark.mjs /tmp/grand-tour-long http://localhost:5173 19 39 3
+MINUTES=45 node tools/grand-tour-review/benchmark.mjs /tmp/grand-tour-45 http://localhost:5173 19 34 41
+```
+
+The default run samples a busy stretch of each 20-minute stage for five seconds after three
+seconds of warm-up. `FLAT=1` uses the coastal stretch of Misano for comparison with the
+original three-route test. `CHROME_BIN` overrides the executable on Linux. Check `gpu` in
+the output to distinguish a hardware run from software rendering.
+
+Each pair of files contains a rider-camera PNG taken before the timed interval and a JSON
+record of real frame intervals, p95 and worst frame time in milliseconds, frames over 100 ms,
+average draw calls and triangles including the shadow pass, dynamic buffer sizes, distance
+ridden and the full-stage inventory of fans, walkers and camper vans. The camera, 445 W power
+input, race updates and graphics are from the game. Time trials run solo. Road stages use
+12 racers. No React dashboard is mounted. A sample is a short test of a particular approach.
+Keep isolated hitches visible and rerun affected stages to see if they recur.
+
 ## Game assets
 
 The procedural geometry and stage artwork were made for RidePlanner.

@@ -2,7 +2,7 @@ import { jerseyPalette } from '../../packages/terrae-cycling/src/engine/jerseys'
 import { sequence } from '../../packages/terrae-worlds/src/shared-scene/tour-sequence'
 import photos from './route-photos.json'
 import { approachPlan, sightStation } from '../../packages/terrae-worlds/src/shared-scene/stage-approaches'
-import { DETAIL_LEVELS } from '@terrae/engine/environment'
+import { DETAIL_LEVELS, probeGpu, detailFor } from '@terrae/engine/environment'
 import { createWorld } from '../../src/components/world3d/world-scene'
 import { prepareRoute } from '../../src/components/world3d/world-stream'
 import { rideEndpoints } from '../../src/config/world-endpoints'
@@ -103,13 +103,15 @@ window.snap = async (index, options = {}) => {
       sights.push(Math.max(0, p.station - approach), Math.max(0, p.station - (p.nav ? 139 : close)))
     }
   for (const d of options.remaining ?? []) sights.push(Math.max(0, total - d))
+  const gpu = options.benchmark ? probeGpu() : null
   const world = createWorld(document.body, route, points, {
     endpoints: rideEndpoints(),
     debug: readW3dQuery(),
     onHud() {},
     scenic: stage.style,
     paused: true,
-    detail: options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium,
+    gpuRenderer: gpu?.renderer,
+    detail: gpu ? detailFor('auto', gpu) : options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium,
     startM: sights[0],
     light: options.light ?? 'midday',
     season: options.season ?? 'summer',
@@ -141,6 +143,43 @@ window.snap = async (index, options = {}) => {
   const dev = world.dev()
   const frames = []
   try {
+    if (options.benchmark) {
+      // Keep time, simulation and WebGL on the browser's real clocks. Capture
+      // one image before starting, never read pixels during the timed window.
+      const { renderer } = dev
+      const { warmMs, durationMs } = options.benchmark
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
+      dev.seek(sights[0])
+      await frame()
+      await frame()
+      const photo = renderer.domElement.toDataURL('image/png')
+      const inventory = {}
+      let root = dev.rider
+      while (root.parent) root = root.parent
+      root.traverse(m => {
+        if (m.isInstancedMesh && ['summit-fans', 'summit-campers', 'walker', 'fan'].includes(m.name))
+          inventory[m.name] = (inventory[m.name] ?? 0) + m.count
+      })
+      const sizes = new Set(), intervals = []
+      world.setPower(options.watts ?? 445)
+      world.setPaused(false)
+      const initial = await frame()
+      while ((await frame()) - initial < warmMs) { /* allow shader compilation */ }
+      const startM = dev.at(), start = await frame()
+      let last = start, calls = 0, triangles = 0, frameId = renderer.info.render.frame
+      while (last - start < durationMs) {
+        const now = await frame()
+        if (renderer.info.render.frame === frameId) continue
+        frameId = renderer.info.render.frame
+        intervals.push(now - last)
+        last = now
+        calls += renderer.info.render.calls
+        triangles += renderer.info.render.triangles
+        sizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
+      }
+      return { photo, inventory, intervals, sizes: [...sizes], name: stage.name, key, startM, endM: dev.at(),
+        gpu: gpu.renderer, warmMs, durationMs, calls: Math.round(calls / intervals.length), triangles: Math.round(triangles / intervals.length) }
+    }
     // Review continuous movement with the same corner speed caps, pedal
     // motion, camera damping and world update used during a live ride.
     if (options.ride) {
