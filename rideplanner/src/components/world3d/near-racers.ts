@@ -11,9 +11,37 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
   const rider = makeRider(kit ? toon : (opts, rim) => tintWhiteOnly(toon(opts, rim)), hiPoly ? 1 : 0.7,
     kit ?? { body: '#ffffff', band: '#222938', frame: '#ffffff', helmet: '#ffffff' })
   const parts = new Map<THREE.Mesh, THREE.InstancedMesh>()
+  const batches = new Set<THREE.InstancedMesh>()
+  const outlines = new Set<THREE.InstancedMesh>()
   const world = new THREE.Matrix4()
+  const identity = new THREE.Matrix4()
   const addPart = (source: THREE.Mesh) => {
-    const mesh = new THREE.InstancedMesh(source.geometry, source.material, capacity)
+    // The leg pair, wheels and spokes each share a geometry. Allocate one
+    // slot per occurrence per rider, including parts hidden in the TT pose.
+    const parent = source.parent
+    const base = parent instanceof THREE.Mesh && source.geometry === parent.geometry &&
+      source.matrix.equals(identity) && source.material instanceof THREE.MeshBasicMaterial
+      ? parts.get(parent) : undefined
+    const matches = (part: THREE.Mesh) => part.geometry === source.geometry &&
+      part.material === source.material && part.renderOrder === source.renderOrder
+    for (const batch of batches) {
+      if (matches(batch) && (base ? batch.instanceMatrix === base.instanceMatrix : !outlines.has(batch))) {
+        parts.set(source, batch)
+        return batch
+      }
+    }
+    let copies = 0
+    rider.group.traverse(part => {
+      if (part instanceof THREE.Mesh && matches(part)) copies++
+    })
+    const mesh = new THREE.InstancedMesh(source.geometry, source.material, capacity * copies)
+    if (base) {
+      // Ink children have identity local transforms and follow their parent
+      // in traversal order. Use exactly the same GPU buffer for both draws.
+      mesh.instanceMatrix = base.instanceMatrix
+      outlines.add(mesh)
+    }
+    batches.add(mesh)
     mesh.name = source.name
     mesh.renderOrder = source.renderOrder
     mesh.count = 0
@@ -29,7 +57,7 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
     reset() {
       // Empty kit and equipment batches otherwise still reach the render
       // list and shadow pass after a split or a change of time trial kit.
-      for (const mesh of parts.values()) {
+      for (const mesh of batches) {
         mesh.count = 0
         mesh.visible = false
       }
@@ -41,21 +69,25 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
       rider.group.traverseVisible(source => {
         if (!(source instanceof THREE.Mesh)) return
         const mesh = parts.get(source) ?? addPart(source)
-        mesh.setMatrixAt(mesh.count, world.multiplyMatrices(matrix, source.matrixWorld))
+        const slot = mesh.count++
+        mesh.visible = true
+        if (outlines.has(mesh)) return
+        mesh.setMatrixAt(slot, world.multiplyMatrices(matrix, source.matrixWorld))
+        if (slot === 0) mesh.instanceMatrix.needsUpdate = true
         if (!kit && source.material instanceof THREE.MeshLambertMaterial) {
           const equipmentPart = source.name === 'road-helmet' || source.name === 'tt-helmet' || source.name === 'bike-frame'
-          mesh.setColorAt(mesh.count, equipmentPart ? equipment : colour)
+          const paint = equipmentPart ? equipment : colour
+          const a = mesh.instanceColor?.array
+          const i = slot * 3
+          if (!a || a[i] !== Math.fround(paint.r) || a[i + 1] !== Math.fround(paint.g) || a[i + 2] !== Math.fround(paint.b)) {
+            mesh.setColorAt(slot, paint)
+            mesh.instanceColor!.needsUpdate = true
+          }
         }
-        if (mesh.count === 0) {
-          mesh.visible = true
-          mesh.instanceMatrix.needsUpdate = true
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-        }
-        mesh.count++
       })
     },
     dispose() {
-      for (const mesh of parts.values()) {
+      for (const mesh of batches) {
         scene.remove(mesh)
         mesh.dispose()
       }

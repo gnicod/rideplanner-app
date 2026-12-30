@@ -1,3 +1,4 @@
+import { indexRigidPart } from '../../../packages/terrae-cycling/riders'
 import { championBase, type ChampionKit } from '../../lib/race/jerseys'
 // Ghost riders on our road (Camille's step2-ux.md §4, the gouache-alps mock): Previous ride is a
 // silver, translucent rider with a magenta rim; Estimated you is a dotted teal outline. One mesh
@@ -314,6 +315,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   const shins = new THREE.InstancedMesh(shinGeo, legMat, max * 2)
   const lightParts = [bodies, heads, standingBodies, thighs, shins]
   for (const m of lightParts) {
+    indexRigidPart(m.geometry)
     m.count = 0
     m.frustumCulled = false
     m.userData.caster = true
@@ -503,7 +505,10 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
     setTT(on) {
       if (on === tt) return
       tt = on
-      if (on && !ttGeo) ttGeo = lightTTRiderGeometry(hiPoly ? 1.6 : 0.6)
+      if (on && !ttGeo) {
+        ttGeo = lightTTRiderGeometry(hiPoly ? 1.6 : 0.6)
+        indexRigidPart(ttGeo)
+      }
       bodies.geometry = on && ttGeo ? ttGeo : bodyGeo
       if (on) heads.count = standingBodies.count = 0
       hipAt = on ? TT_FRAME.HIP : HIP

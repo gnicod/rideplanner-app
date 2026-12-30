@@ -37,6 +37,21 @@ it('shares the player equipment across teammates and keeps opponents and distant
       rival.getColorAt(0, colour)
       expect(colour.getHexString()).toBe((part === 'rider-torso' ? other.colour : other.secondary!).slice(1))
     }
+    // Both legs of each near rider survive instancing. Each ink draw
+    // uses its own parent's exact transform, including after a pack split.
+    const thighs = active('left-thigh')
+    expect(thighs.map(m => m.count).sort()).toEqual([2, 4])
+    for (const thigh of thighs) {
+      expect(thigh.instanceMatrix.count).toBeGreaterThanOrEqual(thigh.count)
+      expect(scene.children.filter(m => (m as InstancedMesh).instanceMatrix === thigh.instanceMatrix)).toHaveLength(2)
+      expect(thigh.instanceMatrix.array.slice(0,16)).not.toEqual(thigh.instanceMatrix.array.slice(16,32))
+    }
+    const rivalFrame = active('bike-frame').find(m => m.count === 1)!
+    const version = rivalFrame.instanceColor!.version
+    rig.update(pack, 50, 0.016, false)
+    expect(rivalFrame.instanceColor!.version).toBe(version)
+    rig.update(pack.map(r => r.teammate ? r : {...r, secondary:'#ee3388'}), 50, 0.016, false)
+    expect(rivalFrame.instanceColor!.version).toBeGreaterThan(version)
     const teamJersey = { primary: '#a331c9', secondary: '#ffcb35' }
     race.data.config.playerTeam = { name: 'Test Club', kit: teamJersey }
     const selected = racerPositions(race, 50).filter(r => r.teammate)

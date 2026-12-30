@@ -1,3 +1,4 @@
+import { indexRigidPart } from './index-rigid'
 import { paintRainbowEquipment, rainbowBand, timeTrialCuff, torsoBand } from './rainbow'
 import { championBase, kitNation, type WorldKitProps } from '../engine/jerseys'
 import { SEATED_HIP as HIP, ROAD_SHOULDER as SH, SADDLE_TOP } from './rider-fit'
@@ -394,6 +395,9 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   head.name = 'road-helmet'
   const joints = arms.map(a=>({ side:a.side, upper:add(a.upper,roadFrame), lower:add(a.lower,roadFrame) }))
   geos.push(head.geometry,bottle.geometry,...arms.flatMap(a=>[a.upper,a.lower]))
+  for (const part of [frame, wheel, cranks, spokes, thigh, shin, shoe, bottle.geometry, ...arms.map(a => a.lower)]) {
+    indexRigidPart(part)
+  }
   const idle = new RiderMotion()
   const wheels = [WR, WF].map((p) => {
     const w = new THREE.Group()
@@ -427,6 +431,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     const helmet = mergeTTParts(fixed.filter(x => x.role === 'helmet'), r => pal[r])
     const tb = mergeTTParts(fixed.filter(x => riderRoles.has(x.role) && x.role !== 'helmet'), r => pal[r])
     const chassis = mergeTTParts(fixed.filter(x => !riderRoles.has(x.role)), r => pal[r])
+    indexRigidPart(chassis)
     geos.push(tb, chassis, helmet)
     const torso = add(tb, tg)
     add(helmet, torso).name = 'tt-helmet'
@@ -435,6 +440,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
       const c = piece === 'rear' ? TT_FRAME.WR : TT_FRAME.WF
       const wg = mergeTTParts(parts.filter((x) => x.piece === piece), (r) => pal[r])
       wg.translate(-c.x, -c.y, -c.z)
+      indexRigidPart(wg)
       geos.push(wg)
       const w = new THREE.Group()
       w.position.copy(c)
