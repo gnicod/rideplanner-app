@@ -1,0 +1,146 @@
+import * as THREE from 'three'
+import { LIFE_UNIFORMS, WIND_UNIFORMS } from '@terrae/engine/scene'
+import { lodFade, withCloudShadow, type makeToon } from '@terrae/engine/scene-kit'
+
+// A stand shares the crown mesh across thousands of placements. Bake
+// sheltered needles and sunlit tips once, before the per-stand fade wrappers.
+// The seasonal palette stays on the instances and bark never takes leaf dye.
+export function paintCrown(g: THREE.BufferGeometry) {
+  const { position: p, normal: n, color: c } = g.attributes
+  if (g.hasAttribute('aLeaf') || !c || !n) return
+  const leaf = new Uint8Array(p.count)
+  if (!g.boundingBox) g.computeBoundingBox()
+  const top = Math.max(0.1, g.boundingBox!.max.y)
+  for (let i = 0; i < p.count; i++) {
+    if (Math.min(c.getX(i), c.getY(i), c.getZ(i)) < 0.98) continue
+    leaf[i] = 1
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i)
+    const cap = THREE.MathUtils.smoothstep(n.getY(i), -0.26, 0.8)
+    const tip = THREE.MathUtils.smoothstep(y / top, 0.21, 1)
+    const broken = Math.sin(x * 3.4 + z * 2.3 + y * 4.12) * 0.1 + Math.cos(x * 1.8 - y * 3.1 + z * 4.4) * 0.09
+    const light = 0.62 * cap + 0.38 * tip + broken
+    c.setXYZ(i, 0.58 + light * 1.36, 0.72 + light * 0.85, 0.9 + light * 0.13)
+  }
+  g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 1))
+}
+
+// Only for the landscape's orthogonal TRS placements. Their three columns
+// are perpendicular even for unequal scales. Project wind onto each axis
+// instead of inverting a general 3x3 matrix for every leaf every frame.
+export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolean, atlas?: THREE.Texture) {
+  const m = toon({ vertexColors: true }, true)
+  m.userData.isFoliage = true
+  const before = m.onBeforeCompile,
+    key = m.customProgramCacheKey()
+  m.customProgramCacheKey = () => key + (atlas ? '|canopy-paint' : '|canopy')
+  m.onBeforeCompile = (sh, renderer) => {
+    before.call(m, sh, renderer)
+    if (atlas) {
+      // The brush coordinates belong to the branch, not the camera. The
+      // terrain atlas supplies mip-filtered flecks right down to the verge.
+      sh.uniforms.leafMarks = { value: atlas }
+      const decl = 'varying vec3 vBranch;\n'
+      sh.vertexShader =
+        decl +
+        sh.vertexShader.replace(
+          '#include <project_vertex>',
+          `
+          vBranch = vec3(position.x*.27 + position.z*.14, position.y*.25 - position.z*.16, aLeaf);
+          #include <project_vertex>`,
+        )
+      sh.fragmentShader =
+        decl +
+        'uniform sampler2D leafMarks;\n' +
+        sh.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+        {
+          vec4 brush = texture2D(leafMarks, vBranch.xy);
+          float pad = .46*brush.r + .25*brush.g + .29*brush.a;
+          vec3 tips = mix(vec3(.48,.64,.84),vec3(1.74,1.42,1.08),smoothstep(.24,.76,pad));
+          diffuseColor.rgb *= mix(vec3(1.),tips,vBranch.z);
+        }`,
+        )
+    }
+    sh.uniforms.lifeTime = LIFE_UNIFORMS.lifeTime
+    sh.uniforms.windDir = WIND_UNIFORMS.windDir
+    sh.uniforms.windK = WIND_UNIFORMS.windK
+    sh.vertexShader =
+      `
+      attribute float aLeaf;
+      uniform float lifeTime, windK;
+      uniform vec2 windDir;
+    ` +
+      sh.vertexShader
+        .replace(
+          '#include <color_vertex>',
+          THREE.ShaderChunk.color_vertex.replace(
+            'vColor.rgb *= instanceColor.rgb;',
+            'vColor.rgb *= mix(vec3(1.),instanceColor.rgb,aLeaf);',
+          ),
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        mat3 axes = mat3(instanceMatrix);
+        vec2 siteXZ = (instanceMatrix * vec4(position,1.)).xz;
+        float gust = sin(lifeTime*1.3 - dot(siteXZ,windDir)*.056)*.6+.4;
+        float sway = sin(lifeTime*(1.4+.7*windK)+dot(siteXZ,vec2(.31,.23)))*.6+gust;
+        float h = clamp(position.y,0.,12.);
+        vec3 breeze = vec3(windDir.x,0.,windDir.y) * (sway*.0004*windK*h*h);
+        vec3 scale2 = vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
+        transformed += (breeze * axes) / max(scale2,vec3(1.e-12));
+      #endif`,
+        )
+  }
+  return withCloudShadow(fading ? lodFade(m) : m)
+}
+
+// Broad groups follow the terrain. A smaller variation between trees
+// prevents rows of identical crowns without advancing the course RNG.
+export function tintStand(c: THREE.Color, matrix: THREE.Matrix4, biome: string | undefined, season: string) {
+  const x = matrix.elements[12],
+    z = matrix.elements[14]
+  const patch = Math.sin(0.042 * x + 0.018 * z) * 0.55 + Math.sin(0.094 * z - 0.025 * x) * 0.45
+  const glint = 0.24 * Math.sin(2.94 * x + 5.37 * z)
+  const warmth = patch + glint
+  const cool = biome === 'alps' || biome === 'dolomites' || biome === 'pyrenees'
+  const summer = season === 'summer' || season === 'spring'
+  const tone = summer ? warmth : warmth * 0.42
+  c.r *= (cool ? 1.18 : 1.04) + 0.36 * tone
+  c.g *= 1.04 + 0.14 * tone
+  c.b *= (cool ? 1.07 : 0.98) - 0.22 * tone
+}
+
+// Keep the trunk, peak and all the original branch faces. Sweep the
+// outer boughs unevenly about their whorls to break up regular skirts.
+export function weatherSpruce(g: THREE.BufferGeometry) {
+  const { position: p, aCrown: crown } = g.attributes
+  if (!crown) return
+  g.computeBoundingBox()
+  const top = g.boundingBox!.max.y
+  for (let i = 0; i < p.count; i++) {
+    if (!crown.getX(i)) continue
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i)
+    const r = Math.hypot(x, z)
+    if (r < 0.2) continue
+    const angle = Math.atan2(z, x)
+    const wind = Math.sin(3 * angle + y * 0.94) * 0.5 + Math.cos(7 * angle - y * 1.7) * 0.5
+    const length = 0.98 + 0.18 * wind
+    const turn = 0.125 * Math.cos(angle * 5 + y * 1.6)
+    const sweep = r * length
+    p.setXYZ(
+      i,
+      sweep * Math.cos(angle + turn),
+      THREE.MathUtils.clamp(y + r * (0.19 * wind - 0.07), 0.08, top),
+      sweep * Math.sin(angle + turn),
+    )
+  }
+  g.computeBoundingBox()
+  g.computeBoundingSphere()
+}

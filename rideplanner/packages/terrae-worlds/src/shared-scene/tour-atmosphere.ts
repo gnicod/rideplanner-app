@@ -6,13 +6,13 @@ import type { ScenicStyle } from './scenic-landscape'
 type Stage = Extract<ScenicStyle, object>['landmark']
 // Zenith, sky, horizon, sunshine, bounce from the ground, visibility (m).
 const skies = {
-  sea: ['#185eae', '#64c7ed', '#fff0d6', '#fff1c8', '#c9a175', 4800],
-  fields: ['#3165ad', '#8bbce0', '#fff0cb', '#ffdda3', '#cf975f', 3700],
-  pass: ['#114a92', '#64abdc', '#d6f1ff', '#fff8e6', '#9ea897', 6600],
-  valley: ['#235d9e', '#83bdd9', '#f6f7df', '#ffebbc', '#a3ac67', 4400],
-  moor: ['#375582', '#85a9bc', '#e3ebdb', '#ffedc7', '#889564', 3200],
-  atlantic: ['#1e5c92', '#82c4d2', '#fff7db', '#ffefc3', '#aba479', 3900],
-  city: ['#3b63aa', '#97bbec', '#ffe3bd', '#ffda9d', '#ca9780', 3400],
+  sea: ['#165890', '#68cbdb', '#ffe6c1', '#fff1c8', '#c9a175', 4800],
+  fields: ['#33568a', '#83bfdb', '#ffdfb3', '#ffdda3', '#cf975f', 3700],
+  pass: ['#164780', '#79b6ce', '#fff0d9', '#fff0cd', '#9ea897', 6600],
+  valley: ['#254e83', '#74b9ce', '#ffe6c3', '#ffebbc', '#a3ac67', 4400],
+  moor: ['#384e72', '#89afbd', '#f9ead8', '#ffedc7', '#889564', 3200],
+  atlantic: ['#225682', '#82bfca', '#ffe6c5', '#ffefc3', '#aba479', 3900],
+  city: ['#395c95', '#97c2e5', '#ffd9a8', '#ffda9d', '#ca9780', 3400],
 } as const
 
 // The stage world runs along +X. Use side light across the road, varying
@@ -83,8 +83,16 @@ export function tourAtmosphere(stage: Stage) {
       l.hemiGround.lerp(new Color(bounce), 0.63)
       l.hemiI += 0.15
       l.sunI -= 0.06 * cover
-      l.grade.hazeKm = far * 0.0014
-      l.haze = region === 'pass' ? 0.11 : region === 'moor' ? 0.24 : 0.18
+      // The sky dome, shaded crowns and the distant ridges share the
+      // same air colour. Keep the route's sight distance and weather.
+      const pass = region === 'pass'
+      const ocean = region === 'sea' || region === 'atlantic'
+      l.hemiSky.lerp(l.mid, .22)
+      l.rim.lerp(l.sun, .4)
+      l.rimAmt *= 1.14
+      l.grade.hazeKm = far * (pass ? .00065 : .00086)
+      l.grade.hazeAmt = pass ? .56 : ocean ? .42 : .48
+      l.haze = pass ? .15 : region === 'moor' ? .26 : .19
       return l
     },
   }

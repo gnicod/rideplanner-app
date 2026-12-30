@@ -67,6 +67,28 @@ function stands() {
 }
 
 describe('Scenery draw sharing', () => {
+  it('uses early depth only when every stand in a page has full coverage', () => {
+    const { queue, make, camera } = stands()
+    const a = make(2, 1)
+    const b = make(7, 0.6)
+    const solid = new THREE.MeshLambertMaterial()
+    a.material.userData.fullCoverage = solid
+    const render = (...meshes: THREE.InstancedMesh[]) => {
+      queue.begin()
+      for (const mesh of meshes) expect(mesh.intersectsFrustum(camera)).toBe(false)
+      const draw = queue.children[0] as THREE.InstancedMesh
+      expect(draw.count).toBe(3 * meshes.length)
+      queue.end()
+      return draw.material
+    }
+    expect(render(a)).toBe(solid)
+    expect(render(a, b)).toBe(a.material)
+    expect(render(b, a)).toBe(a.material)
+    expect(render(a)).toBe(solid)
+    queue.dispose()
+    solid.dispose()
+  })
+
   it('copies every transform, colour and complementary fade, leaving the sun view alone', () => {
     const { queue, make, camera, light } = stands()
     const a = make(2, 0.25),
