@@ -1,4 +1,5 @@
 import { parisQuay } from './paris-quay'
+import { tourClimbs } from './tour-climbs'
 import { localSupporters } from './tour-supporters'
 import { tourCorridor } from './tour-passage'
 import { mountainCrossing } from './mountain-crossings'
@@ -641,6 +642,7 @@ export function scenicLandscape(
     dashes: !dales && !beach,
   })
   const asphalt = stripMesh(base, mats.ourBase)
+  const pavement = asphalt ? roadHeight(asphalt.geometry) : undefined
   const markings = stripMesh(paint, mats.ourOver)
   if (asphalt) root.add(asphalt)
   if (markings) root.add(markings)
@@ -851,8 +853,26 @@ export function scenicLandscape(
   const tunnelEnd = monument === 'gt-portet' ? trackAt(track, finish - 900).x : -Infinity
   const townStart = urban ? trackAt(track, finish - 3100).x : Infinity
   let batch = new Map<Shape, Prop[]>()
+  const onLand = (d: number) => !(coast && d < -6) && !(jura && !inland && d < -6) && !(beach && d < 0)
+  const climbs = monument && pavement && typeof document !== 'undefined' ? tourClimbs({
+    key: monument, root, track, start: RUNOUT, finish, floor: pavement,
+    fan: shapes.fan, shirts: village.material('fan', painted), lit, painted,
+    surface: (s, d) => surface(s, limestoneCoast ? -d : d),
+    place: (shape, x, y, z, w, h, depth, ink, yaw, lean) =>
+      place(shape, x, y, z, w, h, depth, ink, yaw, lean, .96),
+    open: (s, d) => {
+      if (s > finish - 145 || Math.abs(s - sight) < 87 || nav?.intensity(s)) return false
+      if (crossing && Math.abs(s - crossing.station) < 144) return false
+      if (monument === 'gt-portet' && s > finish - 1076 && s < finish - 928) return false
+      if (monument === 'gt-chambord' && s > sight - 990) return false
+      return !d || (onLand(limestoneCoast ? -d : d) && !crossing?.shade(s, d))
+    },
+    turnout: (s, d, p) => !city && Math.abs(s - sight) > 168 && !corridor?.inside(s)
+      && !urban?.inside(s) && !town?.street(s, d) && (townIndex?.nearest(p.x, p.z, 10).d ?? 10) > 6.6,
+  }) : undefined
   function prop(...args: Parameters<typeof place>) {
     const [shape, x, , z, , h] = args
+    if (climbs?.reserved(x, z)) return
     if (tarn && x>centre.x-255 && x<centre.x+170 && Math.abs(z-centre.z)<340) return
     if (corridor?.protectedArea(x,z))return
     if (nav && Math.abs(x-nav.origin.x)<510 && Math.abs(z-nav.origin.z)<560) return
@@ -1640,7 +1660,6 @@ export function scenicLandscape(
     ? { mid: ['wind-larch', 'fir', 'arolla'] as Shape[], shrub: ['dwarf-pine', 'gneiss'] as Shape[], far: 'fir' as Shape, tufts: .83, groves: 3, farN: 48 }
     : FLORA[style]
   const pick = <T,>(list: T[]) => list[Math.floor(rand() * list.length)]
-  const onLand = (d: number) => !(coast && d < -6) && !(jura && !inland && d < -6) && !(beach && d < 0)
   const vergeSites: MeadowSite[] = []
   function fill(farGroup: THREE.Group, start: number, end: number) {
     // Verge tufts, both sides, thick by the road
@@ -2129,6 +2148,7 @@ export function scenicLandscape(
     corridor?.render(group,start,end)
     crossing?.render(start,end,surface)
     nav?.render(start,end)
+    climbs?.dress(group, start, end)
     if (monument) {
       if(site && !city && start>=RUNOUT && start<finish)tourFields({
         start, end:Math.min(end,finish), motif:site.motif, altitude:track.baseAlt, mountain:alpine,
@@ -2312,7 +2332,7 @@ export function scenicLandscape(
         if(weight>0) return {back:weight*1.72, up:weight*2.89, side:weight*1.29, yaw:first*.54+lower*.46, pitch:weight*.034}
       }
     },
-    pavement: asphalt ? roadHeight(asphalt.geometry) : undefined,
+    pavement,
     trees,
     houses,
     update(s: number, dt = 0, elevation = 45, fair = true) {
@@ -2322,6 +2342,7 @@ export function scenicLandscape(
       updateTerrain?.(30 + rows * (s + RUNOUT) / track.total)
       contacts.update(p.x, p.z)
       village.update(p.x, p.z, dt, season, elevation)
+      climbs?.update(RUNOUT + s, dt)
       tide += dt
       if (mirror) mirror.uniforms.tide.value = tide
       selectReflections?.(p.x, p.z)
@@ -2358,6 +2379,7 @@ export function scenicLandscape(
       moorings.clear()
       disposePlace?.()
       disposeFans?.()
+      climbs?.dispose()
       masonry?.dispose()
       quay?.dispose()
       corridor?.dispose()

@@ -186,11 +186,11 @@ negative offsets show the approach in metres.
 await window.snap(3, { raceLines: true, gate: 1, metres: [-320, -170, -68, -19, 9] })
 ```
 
-## Game assets
+### Climb approaches
 
-The procedural geometry and stage artwork were made for RidePlanner.
-The Blender generators are in `tools/grand-tours.py`, `tools/grand-giro.py`
-and `tools/grand-regions.py`. These original assets and generators use the
-repository licence, AGPL-3.0-only. Reference photographs are not distributed
-with the game. The source and attribution notes above apply to the geographic
-references and comparison tools.
+Run `node tools/grand-tour-review/ride-video.mjs /tmp/gt-climbs http://localhost:5173 --climbs`
+for continuous rider-camera passes in Ossau, on Zoncolan, on the Portet and in the Brenta.
+Use `window.snap(index, { raceLines: true, crowds: true, fractions: [0.43] })` in the
+review page to inspect a particular approach. The optional roadside totals count
+instanced fans, motorhomes, articulated runner parts and the flag and chalk meshes
+for the whole stage, including hidden sectors.

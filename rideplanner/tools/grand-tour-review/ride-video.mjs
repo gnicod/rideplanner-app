@@ -11,7 +11,15 @@ const [, , folder, origin = 'http://localhost:5173'] = process.argv
 // jersey colours. The default clips still run an entire landmark passage.
 const kits = process.argv.includes('--jerseys')
 const sprints = process.argv.includes('--sprints')
-const segments = sprints
+const climbs = process.argv.includes('--climbs')
+const segments = climbs
+  ? [
+      [39, [.426, .441], [], '1.mp4', 'yellow'],
+      [19, [.741, .759], [], '2.mp4', 'yellow'],
+      [38, [.838, .853], [], '3.mp4', 'polka'],
+      [17, [.766, .781], [], '4.mp4', 'polka'],
+    ]
+  : sprints
   ? [
       [3, 0, [-78, 16], '1.mp4', 'green'],
       [27, 0, [-52, 16], '2.mp4', 'yellow'],
@@ -109,8 +117,10 @@ try {
           const job = window.snap(index, {
             high: true,
             ride: true,
-            watts: typeof relativeTo === 'number' ? 510 : 318,
-            ...(typeof relativeTo === 'number'
+            watts: Array.isArray(relativeTo) ? 445 : typeof relativeTo === 'number' ? 510 : 318,
+            ...(Array.isArray(relativeTo)
+              ? { raceLines: true, fractions: relativeTo }
+              : typeof relativeTo === 'number'
               ? { raceLines: true, gate: relativeTo, bunch: true }
               : { relativeTo }),
             metres,

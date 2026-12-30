@@ -91,10 +91,16 @@ export function villageLife(root: THREE.Group) {
         float phase = dot(instanceMatrix[3].xz, vec2(.691,.123));
         float t = villageTime + phase;
         float nearK = villageMotion * (1. - smoothstep(65.,125.,distance(cameraPosition, (modelMatrix*instanceMatrix[3]).xyz)));
-        if (nearK > 0. && aPart < -.5) {
+        if (${kind === 'fan' ? '' : 'nearK > 0. && '}aPart < -.5) {
           ${kind === 'fan' ? `
-            float wave = .39 * nearK * sin(t*5.1 + sign(position.x)*.8);
-            transformed.xy = turnPart(position.xy,vec2(.17*sign(position.x),1.25),wave);
+            // Each shoulder has its own resting angle. Alternate a fist
+            // in the air with a low arm or a hand reaching over the rail.
+            float arm = sign(position.x);
+            float pose = fract(phase * .327 + arm * .241);
+            float wave = .32 * nearK * sin(t * 5.1 + arm * .8);
+            float lift = -.32 + .39 * sin(phase + arm) + .36 * step(.84,pose);
+            transformed.xy = turnPart(position.xy,vec2(.17*arm,1.25),arm*lift + wave);
+            transformed.yz = turnPart(transformed.yz,vec2(1.25,0.),step(.69,pose)*(1.23 + 1.53*step(.79,pose)));
           ` : kind === 'deer' ? `
             vec3 eye = cameraPosition - (modelMatrix*instanceMatrix[3]).xyz;
             float rangeM = length(eye);
