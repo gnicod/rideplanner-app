@@ -1,3 +1,4 @@
+import { windowRaceStructure } from './race-structure'
 // Race mode's props in the 3D world (race-mode-plan.md §3–4), drawn from lib/race/props.ts
 // (raceProps: a pure race state → props state). This file: the moto ardoisier, a race motorbike
 // with its rider and the pillion holding up the slate with the gaps in chalk, riding beside the
@@ -1388,6 +1389,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       if (Math.min(Math.hypot(p.x - cam.x, p.z - cam.z), Math.hypot(q.x - cam.x, q.z - cam.z)) > 3000) return
       const g = finishGeometry(track, props.finishM, props.flammeRougeM, groundY)
       const solid = new THREE.Mesh(g.solid, finishSolidMat)
+      windowRaceStructure(solid)
       const tex = new THREE.Mesh(g.textured, finishTexMat)
       solid.userData.caster = true
       solid.userData.kind = 'race-props'
@@ -1436,6 +1438,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
         items: lines.map((l) => {
           const g = lineGeometry(track, l, groundY, giro, flags)
           const solid = new THREE.Mesh(g.solid, finishSolidMat)
+          windowRaceStructure(solid)
           const tex = new THREE.Mesh(g.textured, finishTexMat)
           solid.userData.caster = true
           solid.userData.kind = 'race-props'
@@ -1512,6 +1515,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     dropPodium()
     const g = podiumGeometry(track, props.finishM, steps, props.worldsStartM != null, props.championshipNation)
     const solid = new THREE.Mesh(g.solid, finishSolidMat)
+    windowRaceStructure(solid)
     const tex = new THREE.Mesh(g.textured, finishTexMat)
     solid.userData.caster = true
     solid.userData.kind = 'race-props'

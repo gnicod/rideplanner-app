@@ -159,7 +159,8 @@ window.snap = async (index, options = {}) => {
       // Keep time, simulation and WebGL on the browser's real clocks. Capture
       // one image before starting, never read pixels during the timed window.
       const { renderer } = dev
-      const { warmMs, durationMs } = options.benchmark
+      const { warmMs, durationMs, gpuProfile } = options.benchmark
+      const profiler = gpuProfile ? await import('./ride-profile.mjs') : null
       const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
       dev.seek(sights[0])
       for (let i = 0; i < (options.benchmark.settleFrames ?? 2); i++) await frame()
@@ -178,17 +179,24 @@ window.snap = async (index, options = {}) => {
       while ((await frame()) - initial < warmMs) { /* allow shader compilation */ }
       const startM = dev.at(), start = await frame()
       let last = start, calls = 0, triangles = 0, frameId = renderer.info.render.frame
-      while (last - start < durationMs) {
-        const now = await frame()
-        if (renderer.info.render.frame === frameId) continue
-        frameId = renderer.info.render.frame
-        intervals.push(now - last)
-        last = now
-        calls += renderer.info.render.calls
-        triangles += renderer.info.render.triangles
-        sizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
+      const finish = profiler?.profileRide(renderer, root)
+      let profile, endM
+      try {
+        while (last - start < durationMs) {
+          const now = await frame()
+          if (renderer.info.render.frame === frameId) continue
+          frameId = renderer.info.render.frame
+          intervals.push(now - last)
+          last = now
+          calls += renderer.info.render.calls
+          triangles += renderer.info.render.triangles
+          sizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
+        }
+        endM = dev.at()
+      } finally {
+        if (finish) profile = await finish()
       }
-      return { photo, inventory, intervals, sizes: [...sizes], name: stage.name, key, startM, endM: dev.at(),
+      return { photo, inventory, intervals, sizes: [...sizes], name: stage.name, key, startM, endM, profile,
         gpu: gpu.renderer, warmMs, durationMs, calls: Math.round(calls / intervals.length), triangles: Math.round(triangles / intervals.length) }
     }
     // Review continuous movement with the same corner speed caps, pedal

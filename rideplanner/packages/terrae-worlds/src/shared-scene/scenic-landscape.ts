@@ -1,3 +1,5 @@
+import { groveModel } from './grove-model'
+import { canopyMaterial, paintCrown, tintStand, weatherSpruce } from './canopy-light'
 import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
 import { parisQuay } from './paris-quay'
 import { tourClimbs } from './tour-climbs'
@@ -39,7 +41,7 @@ import { groundContacts } from './ground-contacts'
 import { villageLife } from './village-life'
 import { rideModel } from './world-model'
 import { treeCoverage } from '@terrae/engine/scene-kit'
-import { windy, lodFade, makeToon, seeded, tintWhiteOnly, vnoise } from '@terrae/engine/scene-kit'
+import { makeToon, seeded, tintWhiteOnly, vnoise } from '@terrae/engine/scene-kit'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
 import { heroMaterial } from './hero-material'
 import type { SharedMats } from '@terrae/engine/scene-kit'
@@ -253,16 +255,17 @@ export function scenicLandscape(
   const lit = withCloudShadow(toon({}, true))
   const painted = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
   const tussocks = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })))
-  const leaves = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true }, true)), .00042, 'stand')))
-  leaves.userData.isFoliage = true
   const land = withCloudShadow(toon({ flatShading: limestoneCoast, vertexColors: true, side: THREE.DoubleSide }))
   land.userData.paintLand = true
   const contacts = groundContacts(land)
   rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
   const terrainPaint = biome && paintHillsides(land, biome)
+  const leaves = canopyMaterial(toon, true, terrainPaint || undefined)
+  const solidLeaves = canopyMaterial(toon, false, terrainPaint || undefined)
+  leaves.userData.fullCoverage = solidLeaves
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
-  const hero = heroMaterial(toon)
-  const HEROES = new Set<string>(['aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
+  const hero = heroMaterial(toon, false, terrainPaint || undefined)
+  const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
   const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
   const shapes: Record<Shape, THREE.BufferGeometry> = {
     ...(site ? {
@@ -291,14 +294,14 @@ export function scenicLandscape(
     drum: new THREE.CylinderGeometry(.5,.5,1,16),
     box: new THREE.BoxGeometry(),
     rock: new THREE.DodecahedronGeometry(1),
-    palm: rideModel('palm'),
+    palm: groveModel('palm'),
     margallo: rideModel('margallo'),
     xiringuito: rideModel('xiringuito'),
     walker: rideModel('walker'),
     llaut: rideModel('llaut'),
     rockcut: rideModel('rockcut'),
-    'garrigue-far': rideModel('garrigue-far'),
-    'parasol-far': rideModel('parasol-far'),
+    'garrigue-far': groveModel('garrigue-far'),
+    'parasol-far': groveModel('parasol-far'),
     scree: rideModel('scree'),
     chalet: rideModel('chalet'),
     sheep: rideModel('sheep'),
@@ -316,13 +319,13 @@ export function scenicLandscape(
     'red-dome': rideModel('red-dome'),
     'sandstone-rim': rideModel('sandstone-rim'),
     arch: rideModel('arch'),
-    beech: rideModel('beech'),
-    broadleaf: rideModel('broadleaf'),
+    beech: groveModel('beech'),
+    broadleaf: groveModel('broadleaf'),
     parapet: rideModel('parapet'),
-    parasol: rideModel('parasol'),
-    spruce: rideModel('spruce'),
+    parasol: groveModel('parasol'),
+    spruce: groveModel('spruce'),
     beacon: rideModel('beacon'),
-    blooms: rideModel('blooms'),
+    blooms: groveModel('blooms'),
     crag: rideModel('crag'),
     barn: rideModel('barn'),
     cow: rideModel('montbeliarde'),
@@ -331,10 +334,10 @@ export function scenicLandscape(
     tower: rideModel('tower'),
     tuft: rideModel('tuft'),
     aiguilles: rideModel('aiguilles'),
-    arolla: rideModel('arolla'),
-    'jura-spruce': rideModel('jura-spruce'),
-    'wind-larch': rideModel('wind-larch'),
-    'dwarf-pine': rideModel('dwarf-pine'),
+    arolla: groveModel('arolla'),
+    'jura-spruce': groveModel('jura-spruce'),
+    'wind-larch': groveModel('wind-larch'),
+    'dwarf-pine': groveModel('dwarf-pine'),
     gneiss: rideModel('gneiss'),
     snowrange: rideModel('snowrange'),
     escarpment: rideModel('escarpment'),
@@ -344,14 +347,14 @@ export function scenicLandscape(
     mesa: rideModel('mesa'),
     towers: rideModel('towers'),
     boulder: rideModel('boulder'),
-    shrub: rideModel('shrub'),
-    garrigue: rideModel('garrigue'),
-    cypress: rideModel('cypress'),
-    olive: rideModel('olive'),
-    'holm-oak': rideModel('holm-oak'),
-    fir: rideModel('fir'),
-    poplar: rideModel('poplar'),
-    hedge: rideModel('hedge'),
+    shrub: groveModel('shrub'),
+    garrigue: groveModel('garrigue'),
+    cypress: groveModel('cypress'),
+    olive: groveModel('olive'),
+    'holm-oak': groveModel('holm-oak'),
+    fir: groveModel('fir'),
+    poplar: groveModel('poplar'),
+    hedge: groveModel('hedge'),
     roof: new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4),
     sloop: rideModel('sloop'),
     casa_torre: rideModel('casa_torre'),
@@ -376,6 +379,7 @@ export function scenicLandscape(
     if (biome === 'pyrenees' || biome === 'alps' || biome === 'dolomites') {
       shapes.spruce.dispose()
       shapes.spruce = treeModel(biome === 'pyrenees' ? 'silver-fir' : 'jura-spruce')
+      weatherSpruce(shapes.spruce)
     }
   }
   if (shadowFrustum || site) {
@@ -399,7 +403,7 @@ export function scenicLandscape(
     if (fades) for (const fade of fades) fade(remaining)
   }
   const far = new Set<THREE.Group>()
-  const distantFir = broadcast && (ridgePass || dolomites) ? rideModel('fir-far') : null
+  const distantFir = broadcast && (ridgePass || dolomites) ? groveModel('fir-far') : null
   const vergeBatches: { mesh: THREE.InstancedMesh; mid: number; reach: number }[] = []
   const repaints: ((palette: string[]) => void)[] = []
   const palette = regionalPalette(style, season)
@@ -947,6 +951,8 @@ export function scenicLandscape(
         : geometry.hasAttribute('aPart') ? village.material(shape, material) : material
       const mesh = new THREE.InstancedMesh(geometry, surfaceMaterial, props.length)
       mesh.name = shape
+      if (tree) mesh.renderOrder = .0625
+      if (HEROES.has(shape)) mesh.renderOrder = .15625
       if (broadcast && mid !== undefined) {
         // Each batch spans 320 m. Leave at least 160 m of detail beyond its nearest edge.
         if (shape === 'tuft' || shape === 'blooms' || (redCentre && (shape === 'spinifex' || shape === 'ironstone'))) vergeBatches.push({ mesh, mid, reach: 320 })
@@ -964,6 +970,7 @@ export function scenicLandscape(
       if (tree) {
         trees += mesh.count
         const fades = treeFades.get(parent) ?? []
+        paintCrown(mesh.geometry)
         fades.push(treeCoverage(mesh))
         treeFades.set(parent, fades)
       }
@@ -974,9 +981,11 @@ export function scenicLandscape(
       contacts.register(mesh, tree)
       village.register(shape, mesh)
       const repaint = (p: string[]) => {
-        props.forEach((v, i) =>
-          mesh.setColorAt(i, colour.set(typeof v.colour === 'number' ? p[v.colour] : v.colour).multiplyScalar(v.shade)),
-        )
+        props.forEach((v, i) => {
+          colour.set(typeof v.colour === 'number' ? p[v.colour] : v.colour)
+          if (tree && typeof v.colour === 'number') tintStand(colour, v.matrix, biome, season)
+          mesh.setColorAt(i, colour.multiplyScalar(v.shade))
+        })
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
       if (shadowFrustum && !moorings.has(mesh)) mesh.userData.stageBatch = true
@@ -1767,6 +1776,25 @@ export function scenicLandscape(
         prop(maresme ? 'parasol-far' : kind, a.x, meshY(s, d) - 0.4, a.z, k, k * canopyScale(a.x, a.z), k, rand() < 0.6 ? 1 : 2, rand() * 6)
       }
     }
+    // Small copses along field edges, using the distant oak model.
+    // Keep an independent seed so new trees cannot move a spectator.
+    if (dales && biome && !nav) {
+      const row = seeded(397 + start)
+      for (const sign of [-1, 1]) {
+        const d0 = sign * (63 + row() * 125)
+        const s0 = start + (end - start) * (.2 + row() * .52)
+        const bend = row() * .63 - .32
+        for (let i = 0; i < 11; i++) {
+          const s = s0 + i * 7 + row() * 3
+          const d = d0 + (s - s0) * bend + row() * 6
+          const k = .48 + row() * .55
+          const a = side(s, d)
+          const y = meshY(s, d)
+          if (s > end || y < sea + 1 || Math.abs(y - meshY(s, d + 4)) > 2.8) continue
+          prop('oak-far', a.x, y - .32, a.z, k * 1.14, k, k, 1, row() * 6, 0, .78 + row() * .42)
+        }
+      }
+    }
     // Dots of trees on the far hills, big enough to read, kept in view to 1.6 km
     for (let i = 0; i < flora.farN; i++) {
       const s = start + rand() * (end - start)
@@ -2432,6 +2460,7 @@ export function scenicLandscape(
       for (const shape of Object.values(shapes)) shape.dispose()
       painted.dispose()
       leaves.dispose()
+      solidLeaves.dispose()
       tussocks.dispose()
       metal.dispose()
       lit.dispose()

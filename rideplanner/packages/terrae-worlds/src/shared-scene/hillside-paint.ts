@@ -12,6 +12,20 @@ const patterns: Record<Pattern, string> = {
     turf = mix(turf, accent, .22 * ledge * grade);`,
   pasture: `
     turf = mix(turf, accent, .42 * smoothstep(.57,.68,rock.r) * (1.-grade));
+    // Dry-stone boundaries and darker hedges between grazed plots.
+    // Tilt the parcels with the hillside, fading markings below pixel size.
+    vec2 acres=mat2(.0078,-.0031,.0024,.0064)*p.xz+vec2(.0013,.0009)*p.y;
+    acres += .145*(mass.rg-.5);
+    vec2 width=fwidth(acres);
+    vec2 border=abs(fract(acres+.5)-.5);
+    vec2 distanceToEdge=smoothstep(vec2(.003),vec2(.016)+width,border);
+    float edge=(1.-min(distanceToEdge.x,distanceToEdge.y))*(1.-smoothstep(.015,.085,max(width.x,width.y)));
+    float hay=fract(dot(floor(acres),vec2(.3247,.731)));
+    float plot=(1.-grade)*smoothstep(42.,135.,length(vViewPosition))*(1.-smoothstep(.08,.33,max(width.x,width.y)));
+    vec3 parcel=mix(vec3(.58,.78,.82),vec3(1.46,1.18,.74),hay);
+    parcel=mix(parcel,vec3(.18,.37,.31),edge);
+    base*=mix(vec3(1.),parcel,plot*.91);
+    turf*=mix(vec3(1.),parcel,plot*.8);
     m *= .28 + .72 * grade;`,
   chalk: `
     m = max(m, grade * (.56 + .4 * shale));

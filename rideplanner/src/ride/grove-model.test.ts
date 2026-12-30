@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import { Color, Matrix4, Vector3 } from 'three'
+import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
+import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
+import { treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
+import { paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
+
+describe('Regional vegetation', () => {
+  it('keeps every exported triangle, its winding and its face pigment across ink seams', () => {
+    for (const name of [
+      'fir',
+      'fir-far',
+      'spruce',
+      'jura-spruce',
+      'beech',
+      'arolla',
+      'wind-larch',
+      'broadleaf',
+      'poplar',
+      'holm-oak',
+      'shrub',
+      'hedge',
+      'palm',
+      'parasol',
+      'parasol-far',
+      'olive',
+      'cypress',
+      'blooms',
+      'garrigue',
+      'garrigue-far',
+      'dwarf-pine',
+    ] as const) {
+      const g = groveModel(name)
+      const { p, f, c } = models[name]
+      const inks = c.map((hex) => new Color('#' + hex).toArray())
+      const { position, normal, color } = g.attributes
+      expect(g.index!.count).toBe((f.length / 4) * 3)
+      expect(position.count).toBeLessThan(g.index!.count)
+      // Compare against the raw Blender face list, including any seam duplicates.
+      for (let i = 0; i < g.index!.count; i++) {
+        const face = 4 * Math.floor(i / 3)
+        const v = g.index!.getX(i)
+        const orig = f[face + (i % 3)]
+        for (let a = 0; a < 3; a++) {
+          if (
+            position.array[v * 3 + a] !== Math.fround(p[orig * 3 + a]) ||
+            color.array[v * 3 + a] !== Math.fround(inks[f[face + 3]][a])
+          ) {
+            throw new Error('Changed corner ' + i + ' on ' + name)
+          }
+        }
+      }
+      expect(Array.from(normal.array).every(Number.isFinite)).toBe(true)
+      g.dispose()
+    }
+  })
+  it('keeps the evergreen root, apex and bark while baking the leaf colours once', () => {
+    const g = treeModel('silver-fir')
+    const { position: p, color: c, aCrown: crown } = g.attributes
+    const xyz = p.array.slice()
+    const bark = c.array.slice()
+    g.computeBoundingBox()
+    const top = g.boundingBox!.max.y
+    weatherSpruce(g)
+    paintCrown(g)
+    const dye = c.array.slice()
+    paintCrown(g)
+    expect(c.array).toEqual(dye)
+    expect(g.boundingBox!.max.y).toBe(top)
+    expect(p.array).not.toEqual(xyz)
+    for (let i = 0; i < crown.count; i++) {
+      if (crown.getX(i)) continue
+      expect(p.array.slice(i * 3, i * 3 + 3)).toEqual(xyz.slice(i * 3, i * 3 + 3))
+      expect(c.array.slice(i * 3, i * 3 + 3)).toEqual(bark.slice(i * 3, i * 3 + 3))
+    }
+    g.dispose()
+  })
+  it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {
+    const tree = new Matrix4()
+      .makeRotationY(0.2)
+      .multiply(new Matrix4().makeRotationZ(-0.14))
+      .scale(new Vector3(1.3, 1.76, 0.94))
+    const wind = new Vector3(0.003, 0, -0.008)
+    const axes = [0, 1, 2].map((j) => new Vector3().setFromMatrixColumn(tree, j))
+    const local = new Vector3().fromArray(axes.map((axis) => wind.dot(axis) / axis.lengthSq()))
+    expect(local.applyMatrix4(tree).distanceTo(wind)).toBeLessThan(1e-10)
+    const palette = () => {
+      const green = new Color('#386d4a')
+      tintStand(green, tree, 'alps', 'summer')
+      return green
+    }
+    expect(palette()).toEqual(palette())
+    const before = palette()
+    tree.setPosition(83, 0, 35)
+    expect(palette()).not.toEqual(before)
+  })
+})

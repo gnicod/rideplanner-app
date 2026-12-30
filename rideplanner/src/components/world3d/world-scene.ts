@@ -619,7 +619,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   scene.onBeforeRender = (_renderer, _scene, activeCamera) => {
     farLayer?.prepareDraw?.(activeCamera)
     casters?.update(activeCamera, sunDir)
-    draws.begin()
+    draws.begin(activeCamera)
   }
   scene.onAfterRender = () => draws.end()
   let climbSigns: ReturnType<typeof buildClimbSigns> | null = null
@@ -815,6 +815,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   applyWeatherShade()
   own(clouds.geometry)
   own(clouds.material as THREE.Material)
+  // Opaque foreground and terrain already have depth by this point.
+  // Leave the far sky (.25) and transparent weather in their own passes.
+  clouds.renderOrder = 0.22
   scene.add(clouds)
   // Distant landmarks on the skyline (skyline.ts): Ventoux's mast, the Pic du Midi, the Eiffel Tower...
   const skyline = makeSkyline(landscape ? [] : skylineFor(points), route.proj, track.baseAlt, toon, (x, z) => tvTerrainY(x, z))
@@ -1825,7 +1828,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     cloudZ += WIND_UNIFORMS.windDir.value.y * dt * waterTimeScale(reducedMotion) * CLOUD_DRIFT_MS * WIND_UNIFORMS.windK.value
     clouds.position.set(cloudX, 0, cloudZ)
     clouds.setBanks?.({
-      camera: opts.openWorld ? camera : undefined,
+      // Two TV lenses can look in opposite directions. Keep the union
+      // for that pass, and trim only the draw list for single cameras.
+      camera: tv.duelActive() ? undefined : camera,
       dt,
       rider: rider.group.position,
       sunAz: Math.atan2(sunDir.x, sunDir.z),
