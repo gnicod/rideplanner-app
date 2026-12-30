@@ -13,29 +13,42 @@ function layer(ctx: AudioContext, bus: AudioNode, url: string, close: boolean) {
   let gain: GainNode | undefined
   let pan: StereoPannerNode | undefined
   let last = -Infinity
+  let retryAt = 0
+  let delay = 4
+  let target = NaN
+  let position = NaN
+  let disposed = false
   function stop() {
     source?.stop()
     source?.disconnect()
     gain?.disconnect()
     pan?.disconnect()
     source = gain = pan = undefined
+    target = position = NaN
   }
   return {
     drive(level: number, side: number, distance: number, now: number) {
+      if (disposed) return
       if (level > 0.002) {
         if (!load) {
+          if (now < retryAt) return
           load = new AbortController()
           void fetch(url, { signal: load.signal })
             .then((r) => {
               if (!r.ok) throw new Error('Crowd audio unavailable')
               return r.arrayBuffer()
             })
-            .then((data) => ctx.decodeAudioData(data))
+            .then((data) => (disposed ? undefined : ctx.decodeAudioData(data)))
             .then((b) => {
-              if (!load?.signal.aborted) buffer = b
+              if (!disposed) buffer = b
             })
             .catch(() => {
-              /* Keep riding if a clip isn't cached offline. */
+              // Let a ride recover from a dropped connection. No timers,
+              // requests or late playback in quiet sections or after exit.
+              if (disposed) return
+              load = undefined
+              retryAt = ctx.currentTime + delay
+              delay = Math.min(60, delay * 4)
             })
         }
         if (!buffer) return
@@ -58,11 +71,19 @@ function layer(ctx: AudioContext, bus: AudioNode, url: string, close: boolean) {
       } else if (source && now - last > 1.8) {
         stop()
       }
-      gain?.gain.setTargetAtTime(level, now, close ? 0.11 : 0.32)
-      pan?.pan.setTargetAtTime(side, now, 0.095)
+      // A scheduled ramp keeps running until its target changes.
+      if (gain && level !== target) {
+        gain.gain.setTargetAtTime(level, now, close ? 0.11 : 0.32)
+        target = level
+      }
+      if (pan && side !== position) {
+        pan.pan.setTargetAtTime(side, now, 0.095)
+        position = side
+      }
     },
     voices: () => (source ? 1 : 0),
     dispose() {
+      disposed = true
       load?.abort()
       stop()
       buffer = undefined

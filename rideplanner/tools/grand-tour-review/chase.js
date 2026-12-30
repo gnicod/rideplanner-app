@@ -115,10 +115,11 @@ window.snap = async (index, options = {}) => {
     }
   for (const d of options.remaining ?? []) sights.push(Math.max(0, total - d))
   const gpu = options.benchmark ? probeGpu() : null
+  let audioProbe
   const world = createWorld(document.body, route, points, {
     endpoints: rideEndpoints(),
     debug: readW3dQuery(),
-    onHud() {},
+    onHud(hud) { audioProbe?.onHud(hud) },
     scenic: stage.style,
     openWorld,
     paused: true,
@@ -159,7 +160,11 @@ window.snap = async (index, options = {}) => {
       // Keep time, simulation and WebGL on the browser's real clocks. Capture
       // one image before starting, never read pixels during the timed window.
       const { renderer } = dev
-      const { warmMs, durationMs, gpuProfile } = options.benchmark
+      const { warmMs, durationMs, gpuProfile, audio } = options.benchmark
+      if (audio) {
+        const { rideSound } = await import('./sound-probe.mjs')
+        audioProbe = await rideSound(total, !solo, options.bunch && stage.format !== 'itt', options.watts ?? 445)
+      }
       const profiler = gpuProfile ? await import('./ride-profile.mjs') : null
       const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
       dev.seek(sights[0])
@@ -179,6 +184,7 @@ window.snap = async (index, options = {}) => {
       while ((await frame()) - initial < warmMs) { /* allow shader compilation */ }
       const startM = dev.at(), start = await frame()
       let last = start, calls = 0, triangles = 0, frameId = renderer.info.render.frame
+      audioProbe?.begin()
       const finish = profiler?.profileRide(renderer, root)
       let profile, endM
       try {
@@ -197,6 +203,7 @@ window.snap = async (index, options = {}) => {
         if (finish) profile = await finish()
       }
       return { photo, inventory, intervals, sizes: [...sizes], name: stage.name, key, startM, endM, profile,
+        ...(audioProbe && { audio: audioProbe.result() }),
         gpu: gpu.renderer, warmMs, durationMs, calls: Math.round(calls / intervals.length), triangles: Math.round(triangles / intervals.length) }
     }
     // Review continuous movement with the same corner speed caps, pedal
@@ -255,6 +262,7 @@ window.snap = async (index, options = {}) => {
     }
     return { frames, ...(options.raceLines ? { raceLines, heights: stage.heights } : {}), jersey: options.jersey, total, sight, stops, name: stage.name, id: stage.id }
   } finally {
+    audioProbe?.dispose()
     world.dispose()
   }
 }

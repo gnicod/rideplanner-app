@@ -57,6 +57,54 @@ describe('Grand Tour roadside sound', () => {
     expect(quiet.stageAudience!.distant + quiet.stageAudience!.nearby).toBe(0)
     expect(mixFor(IDLE_STATE, DEFAULT_SOUND).stageAudience).toBeUndefined()
   })
+  it('follows fans in moving stage previews and goes quiet on pause or finish', () => {
+    const preview = (speedKmh: number, finished = false, stage = true) => ambientStateFrom({
+      hud: {
+        distanceM: 102, speedKmh, finished, scape: 0, heading: 0, altitudeM: 500, surfaceId: 0, tunnel: false,
+        stageAudience: stage ? route.at(102) : undefined,
+      },
+      riding: false, powerW: 200, climbs: [], mood: null, where: null, season: 'winter', sunElDeg: 8, race: null,
+    })
+    const moving = preview(28)
+    expect(moving.speedKmh).toBe(28)
+    expect(mixFor(moving, DEFAULT_SOUND).stageAudience!.nearby).toBeGreaterThan(0.5)
+    for (const stopped of [preview(0), preview(28, true)]) {
+      const people = mixFor(stopped, DEFAULT_SOUND).stageAudience!
+      expect(people.nearby + people.distant).toBe(0)
+    }
+    expect(preview(28, false, false).riding).toBe(false)
+  })
+  it('retries a dropped connection only for an audible stand and never after disposal', async () => {
+    const ctx = new FakeAudioContext()
+    const fetcher = vi.fn(async () => new Response(new Uint8Array([0]))).mockRejectedValueOnce(new Error('Offline'))
+    const decoder = vi.fn(async () => ctx.createBuffer(1, 48000, 48000))
+    Object.assign(ctx, { decodeAudioData: decoder })
+    vi.stubGlobal('fetch', fetcher)
+    const sound = crowdSound(ctx as unknown as AudioContext, ctx.destination as unknown as AudioNode)
+    try {
+      sound.drive(route.at(60), 0)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      sound.drive(route.at(60), 3)
+      sound.drive(undefined, 10)
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      sound.drive(route.at(60), 11)
+      await vi.waitFor(() => expect(decoder).toHaveBeenCalledTimes(1))
+      expect(fetcher).toHaveBeenCalledTimes(2)
+      expect(sound.voices()).toBe(0)
+      sound.drive(route.at(60), 12)
+      sound.drive(route.at(60), 13)
+      expect(sound.voices()).toBe(1)
+      expect(ctx.gains[0].gain.targets).toHaveLength(1)
+      sound.dispose()
+      sound.drive(route.at(102), 20)
+      expect(fetcher).toHaveBeenCalledTimes(2)
+      expect(ctx.live).toBe(0)
+    } finally {
+      sound.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('decodes only audible layers once and releases sources after leaving a stand', async () => {
     const ctx = new FakeAudioContext()
     const fetcher = vi.fn(async () => new Response(new Uint8Array([0])))

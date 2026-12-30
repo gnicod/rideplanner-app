@@ -43,10 +43,10 @@ describe('Ride scenery', () => {
   })
 })
 
-function stands() {
+function stands(prefill = false) {
   const light = new THREE.Frustum()
   const camera = new THREE.Frustum()
-  const queue = new SceneryDraws(light)
+  const queue = new SceneryDraws(light, prefill)
   const base = new THREE.BoxGeometry()
   const mat = new THREE.MeshLambertMaterial()
   function make(x: number, amount: number, count = 3) {
@@ -67,24 +67,84 @@ function stands() {
 }
 
 describe('Scenery draw sharing', () => {
-  it('uses early depth only when every stand in a page has full coverage', () => {
-    const { queue, make, camera } = stands()
+  it('keeps opaque canopies on the fast shader while neighbouring stands fade', () => {
+    const { queue, make, camera, light } = stands()
     const a = make(2, 1)
     const b = make(7, 0.6)
     const solid = new THREE.MeshLambertMaterial()
     a.material.userData.fullCoverage = solid
     const render = (...meshes: THREE.InstancedMesh[]) => {
       queue.begin()
-      for (const mesh of meshes) expect(mesh.intersectsFrustum(camera)).toBe(false)
-      const draw = queue.children[0] as THREE.InstancedMesh
-      expect(draw.count).toBe(3 * meshes.length)
+      for (const mesh of meshes) {
+        expect(mesh.intersectsFrustum(camera)).toBe(false)
+        expect(mesh.intersectsFrustum(light)).toBe(true)
+      }
+      const draws = queue.children.filter((c) => c.visible) as THREE.InstancedMesh[]
+      expect(draws.reduce((sum, d) => sum + d.count, 0)).toBe(3 * meshes.length)
       queue.end()
-      return draw.material
+      return draws
     }
-    expect(render(a)).toBe(solid)
-    expect(render(a, b)).toBe(a.material)
-    expect(render(b, a)).toBe(a.material)
-    expect(render(a)).toBe(solid)
+    expect(render(a)[0].material).toBe(solid)
+    for (const pair of [
+      [a, b],
+      [b, a],
+    ]) {
+      const draws = render(...pair)
+      expect(draws).toHaveLength(2)
+      const opaque = draws.find((d) => d.material === solid)!
+      const fading = draws.find((d) => d.material === a.material)!
+      expect(opaque.instanceMatrix.array[12]).toBe(2)
+      expect(fading.instanceMatrix.array[12]).toBe(7)
+      expect(fading.geometry.attributes.aFade.getX(0)).toBeCloseTo(0.6)
+    }
+    b.geometry.attributes.aFade.setX(0, 1)
+    expect(render(a, b)).toHaveLength(1)
+    a.geometry.attributes.aFade.setX(0, 0.9)
+    expect(render(a, b).find((d) => d.material === solid)!.instanceMatrix.array[12]).toBe(7)
+    queue.dispose()
+    solid.dispose()
+  })
+
+  it('prefills only dense, opaque nearby stands with the exact camera transforms', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(7, 1, 80)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    trees.geometry.setAttribute(
+      'aLeaf',
+      new THREE.BufferAttribute(new Uint8Array(trees.geometry.attributes.position.count), 1),
+    )
+    const eye = new THREE.PerspectiveCamera()
+    function prepare(lens: THREE.Camera) {
+      lens.updateMatrixWorld()
+      queue.begin(lens)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh
+      queue.end()
+      return page
+    }
+    const page = prepare(eye)
+    const cover = page.children[0] as THREE.InstancedMesh
+    expect((cover.material as THREE.Material).colorWrite).toBe(false)
+    expect((cover.material as THREE.Material).depthWrite).toBe(true)
+    expect(cover.renderOrder).toBeLessThan(page.renderOrder)
+    expect(cover.intersectsFrustum(camera)).toBe(true)
+    expect(cover.instanceMatrix).toBe(page.instanceMatrix)
+    expect(cover.geometry).toBe(page.geometry)
+    expect(cover.count).toBe(page.count)
+    expect(cover.castShadow).toBe(false)
+    // Only the edge of a distant grouping crosses the distance boundary.
+    eye.position.x = -54
+    prepare(eye)
+    expect(cover.intersectsFrustum(camera)).toBe(false)
+    eye.position.z = 700
+    prepare(eye)
+    expect(cover.intersectsFrustum(camera)).toBe(false)
+    prepare(new THREE.OrthographicCamera())
+    expect(cover.intersectsFrustum(camera)).toBe(false)
+    trees.geometry.attributes.aFade.setX(0, 0.5)
+    expect(prepare(eye).children).toHaveLength(0)
     queue.dispose()
     solid.dispose()
   })

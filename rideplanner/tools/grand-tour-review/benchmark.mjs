@@ -8,6 +8,7 @@ const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
 // GPU_PROFILE=1 node tools/grand-tour-review/benchmark.mjs /tmp/profile http://localhost:5173 19 39 34
 // Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
 const gpuProfile = process.env.GPU_PROFILE === '1'
+const audio = process.env.RIDE_AUDIO === '1'
 const approaches = [
   0.551, 0.356, 0.935, 0.678, 0.825, 0.856, 0.747, 0.161, 0.756, 0.649, 0.259, 0.798, 0.12, 0.868, 0.632, 0.534, 0.752,
   0.756, 0.656, 0.734, 0.645, 0.24, 0.161, 0.533, 0.536, 0.46, 0.565, 0.618, 0.675, 0.775, 0.694, 0.888, 0.315, 0.448,
@@ -31,7 +32,7 @@ if (!(warmMs >= 0 && restMs >= 0 && durationMs > 0 && Number.isFinite(warmMs + d
 await mkdir(out, { recursive: true })
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN || undefined,
-  args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl'],
+  args: [...(audio ? ['--autoplay-policy=no-user-gesture-required'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl'],
 })
 try {
   let page
@@ -51,7 +52,7 @@ try {
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
-        benchmark: { warmMs, durationMs, gpuProfile, settleFrames: mixed ? 6 : 2 },
+        benchmark: { warmMs, durationMs, gpuProfile, audio, settleFrames: mixed ? 6 : 2 },
         ride: true,
         bunch: race,
         raceLines: race,

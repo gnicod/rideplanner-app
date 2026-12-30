@@ -252,3 +252,15 @@ and starts stage 1 in winter morning snow. It checks that the loading screen
 gives way to the ride canvas and power controls on first launch and after
 reloading the saved race, then saves screenshots.
 Use this check alongside the camera review, which bypasses the React stage page.
+Set `RIDE_AUDIO=1` to also start the mobile preview at ×16, wait for both
+crowd recordings to play and check that pausing clears the crowd layer.
+
+## Timing with sound
+
+Run the following command for Monte Zoncolan, Laruns and Mende with the Web Audio mixer active.
+
+```sh
+RIDE_AUDIO=1 WARM_MS=3000 SAMPLE_MS=6000 node tools/grand-tour-review/benchmark.mjs /tmp/ride-sound http://localhost:5173 19 39 34
+```
+
+The test uses the rider's speed, position, surface and actual roadside crowd map. It holds the weather at a clear summer afternoon and uses a fixed nearby bunch level for road races. Time trials and solo rides have no bunch. The output JSON includes an `audio` object with elapsed audio seconds, HUD ticks, the number of ticks near roadside spectators and the final voice count. The run fails if the audio clock stalls. Use a separate run with `GPU_PROFILE=1` for GPU pass timings.

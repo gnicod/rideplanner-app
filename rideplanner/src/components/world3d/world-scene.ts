@@ -601,7 +601,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const stretches = env.stretches
   const world = new SceneryRoot()
   const shadows = new RideShadows()
-  const draws = new SceneryDraws(sun.shadow.getFrustum())
+  const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
   // Only for cameras that refresh the sun map on every render.
   const casters = opts.scenic && !opts.openWorld ? new ShadowBounds() : undefined
   world.name = 'world'

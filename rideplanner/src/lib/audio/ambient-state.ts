@@ -96,7 +96,10 @@ export function crowdAt(s: number, climbs: readonly ClimbMark[], race: AmbientIn
 export function ambientStateFrom(i: AmbientInputs): AmbientState {
   const h = i.hud
   const m = i.mood
-  const speed = h && i.riding ? h.speedKmh : 0
+  // A stage preview can be moving without an indoor session. The world
+  // reports zero speed on pause, while waiting for terrain and at the finish.
+  const riding = i.riding || !!(h?.stageAudience && !h.finished && h.speedKmh > 0)
+  const speed = h && riding ? h.speedKmh : 0
   const scape = h?.scape ?? 0
   const s = h?.distanceM ?? 0
   // The actual stands replace the generic last-kilometre crowd. The finish
@@ -109,10 +112,10 @@ export function ambientStateFrom(i: AmbientInputs): AmbientState {
     const level = race.done ? 1 : nearLine ? smooth(race.finishM - 155, race.finishM - 20, s) : 0
     crowd = { level, race: level > 0 }
   } else if (h && !stageAudience) crowd = crowdAt(s, i.climbs, race)
-  const quiet = h?.finished || (stageAudience && !i.riding)
+  const quiet = h?.finished || (stageAudience && !riding)
   const roadsideCrowd = quiet ? 0 : h?.roadsideCrowd ?? 0
   return {
-    riding: i.riding,
+    riding,
     speedKmh: speed,
     draft: h?.draft ?? 1,
     powerW: i.powerW,
