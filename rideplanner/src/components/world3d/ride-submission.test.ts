@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest'
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Mesh, OrthographicCamera, PerspectiveCamera } from 'three'
+import {
+  BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Mesh,
+  MeshBasicMaterial,
+  OrthographicCamera,
+  PerspectiveCamera,
+} from 'three'
 import { indexRigidPart } from '../../../packages/terrae-cycling/riders'
 import { windowRaceStructure } from './race-structure'
 
@@ -28,7 +36,7 @@ it('selects separate triangle windows for the race camera, shadow map, and rever
   }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  const mesh = new Mesh(geo)
+  const mesh = new Mesh(geo, new MeshBasicMaterial())
   mesh.position.x = -100
   mesh.updateMatrixWorld()
   windowRaceStructure(mesh)
