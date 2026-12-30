@@ -1,3 +1,4 @@
+import { GRAND_TOURS } from './grand-tours'
 import { NationalHonours, WorldsPanel } from './WorldChampionships'
 import { DurationLimit } from './DurationLimit'
 import { REGIONAL_STAGE_COUNT } from './regional-stages'
@@ -88,6 +89,19 @@ export default function RaceCalendarSection({ initialFilter }: { initialFilter: 
           </button>
         ))}
       </div>
+      {(filter === 'all' || filter === 'stage' || filter === 'world') && (
+        <>
+          <h2 className={`mt-6 ${H2}`}>{t('rideApp.grandTours')}</h2>
+          <div className={RACE_GRID} data-testid="grand-tours">
+            {GRAND_TOURS.map(tour => (
+              <RaceCard key={tour.id} title={tour.name} cover={tour.cover} stages={tour.stages.length}
+                href={hrefFor({ name: 'raceNew', tour: tour.id, minutes: limit === 20 || limit === 45 ? limit : 30 })}
+                time={STAGE_RACE_DURATIONS.filter(n => !limit || n <= limit).join(' / ') + ' min'}
+                detail={tour.via} />
+            ))}
+          </div>
+        </>
+      )}
       {/* Playable 20-event UCR Race Series */}
       {showCalendar && (
         <>

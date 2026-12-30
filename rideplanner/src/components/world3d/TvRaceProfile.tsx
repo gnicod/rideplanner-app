@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Track } from '@terrae/engine/routes'
-import { JERSEY_COLOURS } from '../../lib/race/jerseys'
+import { jerseyColours } from '../../lib/race/jerseys'
 import { slateGap } from '../../lib/race/props'
 import type { ProfileGroup, ProfileRacer } from '../../lib/race/race-view'
 import { PROFILE_H, PROFILE_W, profileMarkers, profileShape, profileYAt } from './ride-profile'
@@ -191,7 +191,7 @@ export function TvRaceProfile({
                   <span
                     key={j}
                     className="h-[10px] w-[4px] rounded-[1px] ring-1 ring-black/30"
-                    style={{ backgroundColor: JERSEY_COLOURS[j] }}
+                    style={{ backgroundColor: jerseyColours(p.group.jerseyPalette)[j] }}
                   />
                 ))}
               </span>

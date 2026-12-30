@@ -1,0 +1,91 @@
+import { tourSites } from './tour-sites'
+import { Color } from 'three'
+import type { Light, LightSpec } from '@terrae/engine/scene'
+import type { ScenicStyle } from './scenic-landscape'
+
+type Stage = Extract<ScenicStyle, object>['landmark']
+// Zenith, sky, horizon, sunshine, bounce from the ground, visibility (m).
+const skies = {
+  sea: ['#185eae', '#64c7ed', '#fff0d6', '#fff1c8', '#c9a175', 4800],
+  fields: ['#3165ad', '#8bbce0', '#fff0cb', '#ffdda3', '#cf975f', 3700],
+  pass: ['#114a92', '#64abdc', '#d6f1ff', '#fff8e6', '#9ea897', 6600],
+  valley: ['#235d9e', '#83bdd9', '#f6f7df', '#ffebbc', '#a3ac67', 4400],
+  moor: ['#375582', '#85a9bc', '#e3ebdb', '#ffedc7', '#889564', 3200],
+  atlantic: ['#1e5c92', '#82c4d2', '#fff7db', '#ffefc3', '#aba479', 3900],
+  city: ['#3b63aa', '#97bbec', '#ffe3bd', '#ffda9d', '#ca9780', 3400],
+} as const
+
+// The stage world runs along +X. Use side light across the road, varying
+// the sun's bearing, height and fraction of the sky covered by fair clouds.
+const stages: Record<Stage, [keyof typeof skies, number, number, number]> = {
+  'gt-miramare': ['sea', 288, 34, 0.34],
+  'gt-koper': ['sea', 225, 48, 0.46],
+  'gt-canova': ['fields', 298, 32, 0.39],
+  'gt-misano': ['sea', 239, 56, 0.21],
+  'gt-sibillini': ['pass', 315, 44, 0.64],
+  'gt-lanciano': ['fields', 211, 41, 0.29],
+  'gt-campo': ['pass', 229, 36, 0.48],
+  'gt-napoli': ['sea', 303, 30, 0.32],
+  'gt-livata': ['valley', 236, 38, 0.51],
+  'gt-norcia': ['fields', 305, 40, 0.63],
+  'gt-mugello': ['fields', 218, 33, 0.42],
+  'gt-due-santi': ['valley', 241, 37, 0.58],
+  'gt-reggio': ['fields', 313, 48, 0.33],
+  'gt-bobbio': ['valley', 224, 32, 0.55],
+  'gt-milano': ['city', 238, 45, 0.4],
+  'gt-aprica': ['pass', 308, 45, 0.58],
+  'gt-veneto': ['fields', 217, 36, 0.48],
+  'gt-campiglio': ['pass', 226, 48, 0.39],
+  'gt-sacile': ['valley', 293, 31, 0.6],
+  'gt-zoncolan': ['pass', 216, 37, 0.73],
+  'gt-colosseo': ['city', 296, 26, 0.29],
+  'gt-carlisle': ['moor', 233, 29, 0.91],
+  'gt-mersey': ['moor', 304, 36, 0.74],
+  'gt-cardiff': ['atlantic', 227, 40, 0.8],
+  'gt-cherbourg': ['atlantic', 288, 33, 0.69],
+  'gt-plumelec': ['moor', 311, 44, 0.77],
+  'gt-angers': ['valley', 219, 38, 0.39],
+  'gt-chambord': ['fields', 294, 34, 0.45],
+  'gt-forge': ['valley', 229, 40, 0.68],
+  'gt-colombier': ['valley', 302, 31, 0.59],
+  'gt-sallanches': ['pass', 225, 43, 0.45],
+  'gt-saisies': ['pass', 299, 39, 0.63],
+  'gt-valence': ['fields', 238, 47, 0.3],
+  'gt-peyrou': ['sea', 304, 49, 0.24],
+  'gt-mende': ['fields', 232, 47, 0.36],
+  'gt-albi': ['fields', 289, 37, 0.52],
+  'gt-capitole': ['city', 236, 41, 0.36],
+  'gt-pau': ['valley', 305, 39, 0.67],
+  'gt-portet': ['pass', 223, 35, 0.49],
+  'gt-laruns': ['pass', 320, 42, 0.61],
+  'gt-libourne': ['fields', 213, 31, 0.44],
+  'gt-sacre-coeur': ['city', 303, 27, 0.37],
+}
+
+export function tourAtmosphere(stage: Stage) {
+  const [region, az, el, cover] = stages[stage]
+  const [top, mid, bot, sun, bounce, far] = skies[region]
+  return {
+    cover,
+    far,
+    flags: tourSites[stage].flags,
+    light(l: Light, spec: LightSpec) {
+      // Work on this world's fresh preset before weather and theme grading.
+      // Custom sun bearings, solar time and other light picks stay intact.
+      if (spec !== 'midday') return l
+      l.az = az
+      l.el = el
+      l.top.set(top)
+      l.mid.set(mid)
+      l.bot.set(bot)
+      l.sun.set(sun)
+      l.fog.lerp(new Color(bot), 0.56)
+      l.hemiGround.lerp(new Color(bounce), 0.63)
+      l.hemiI += 0.15
+      l.sunI -= 0.06 * cover
+      l.grade.hazeKm = far * 0.0014
+      l.haze = region === 'pass' ? 0.11 : region === 'moor' ? 0.24 : 0.18
+      return l
+    },
+  }
+}

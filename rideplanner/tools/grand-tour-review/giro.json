@@ -1,0 +1,296 @@
+[
+  {
+    "landmark": "gt-miramare",
+    "fraction": 0.019,
+    "place": "Grignano promontory, Trieste",
+    "identity": "The race rolls out beside Miramare Castle before crossing the Karst and returning to Trieste.",
+    "treatment": "The white castle stands on the seaward side of the bend. Its square lookout rises above the crenellated terrace, opposite the park’s cypresses.",
+    "source": "https://www.turismofvg.it/events/giro-d-italia-2027",
+    "motif": "fishing",
+    "flags": [
+      "#c62a36",
+      "#fff5db",
+      "#247c99"
+    ]
+  },
+  {
+    "landmark": "gt-koper",
+    "fraction": 0.936,
+    "place": "Titov trg skyline, Koper",
+    "identity": "The last plunge from Markovec brings the Slovenian stage down to the Adriatic.",
+    "treatment": "Pale battlements and Gothic windows run between the towers of the Praetorian Palace. Benches line the opposite side of the square.",
+    "source": "https://www.giroditalia.it/en/news/heading-south-the-opening-week/",
+    "motif": "fishing",
+    "flags": [
+      "#fff7e2",
+      "#2850a9",
+      "#d43237"
+    ]
+  },
+  {
+    "landmark": "gt-canova",
+    "fraction": 0.971,
+    "place": "Tempio Canoviano, Possagno",
+    "identity": "The approach to Canova’s hometown rises again after the Mostaccin hills.",
+    "treatment": "The cypress avenue opens onto the wide staircase and eight columns of the temple.",
+    "source": "https://www.comune.possagno.tv.it/vivere-il-comune/luoghi/tempio-canoviano/",
+    "motif": "cypress",
+    "flags": [
+      "#b32836",
+      "#eebc44",
+      "#fff2dc"
+    ]
+  },
+  {
+    "landmark": "gt-misano",
+    "fraction": 0.985,
+    "place": "Pit straight, Misano Adriatico",
+    "identity": "A flat run across Romagna ends inside a motor racing circuit.",
+    "treatment": "Red and white kerbs lead between a covered grandstand and the glass pit building with red sunshades.",
+    "source": "https://www.giroditalia.it/en/news/heading-south-the-opening-week/",
+    "motif": "boulevard",
+    "flags": [
+      "#ec322c",
+      "#fff8eb",
+      "#1d2434"
+    ]
+  },
+  {
+    "landmark": "gt-sibillini",
+    "fraction": 0.987,
+    "place": "Sassotetto ski area, above Sarnano",
+    "identity": "The first summit finish rewards a sustained effort on the exposed Sibillini slopes.",
+    "treatment": "The forest thins near the operator’s hut. The suspended cabins mark the ski clearing above the final ramp.",
+    "source": "https://www.giroditalia.it/en/news/heading-south-the-opening-week/",
+    "motif": "pasture",
+    "flags": [
+      "#e64340",
+      "#fff8e6",
+      "#30759f"
+    ]
+  },
+  {
+    "landmark": "gt-lanciano",
+    "fraction": 0.973,
+    "place": "Ponte di Diocleziano, Lanciano",
+    "identity": "Lanciano’s church stands over the arches of a bridge at the edge of the old town.",
+    "treatment": "A passage separates the civic bell tower from the classical front of Madonna del Ponte. The bell tower stands to the left as you face the basilica.",
+    "source": "https://destinazionecostadeitrabocchi.it/luoghi/cattedrale-madonna-del-ponte-19648",
+    "motif": "stone",
+    "flags": [
+      "#2b9458",
+      "#fff8e6",
+      "#3079a7"
+    ]
+  },
+  {
+    "landmark": "gt-campo",
+    "fraction": 0.896,
+    "place": "Sant’Eustachio quarter, Campo di Giove",
+    "identity": "The time trial trades the Sulmona basin for a steady climb into a stone village in the Majella.",
+    "treatment": "The bell tower projects from the pale church wall beside the village street.",
+    "source": "https://www.parcomajella.it/campo-di-giove-1.htm",
+    "motif": "stone",
+    "flags": [
+      "#35784a",
+      "#fff9e7",
+      "#3780bb"
+    ]
+  },
+  {
+    "landmark": "gt-napoli",
+    "fraction": 0.736,
+    "place": "Coroglio hillside, Naples",
+    "identity": "The route rises from Bagnoli towards Via Manzoni with a view over the bay.",
+    "treatment": "Palms line the water opposite tall houses. Laundry hangs between their stacked balconies on the slope.",
+    "source": "https://www.rainews.it/tgr/campania/video/2026/11/ufficiale-il-giro-ditalia-torna-a-napoli-per-il-sesto-anno-di-fila-8dc9b614-c60a-4a25-a2b4-61f7432a6fac.html",
+    "motif": "terrace",
+    "flags": [
+      "#29a4db",
+      "#fff8df",
+      "#e9aa2c"
+    ]
+  },
+  {
+    "landmark": "gt-livata",
+    "fraction": 0.947,
+    "place": "Monte Livata resort, above Subiaco",
+    "identity": "A long ascent through the Simbruini woods reaches a mountain resort near Rome.",
+    "treatment": "A low dark roof shelters a timber terrace in a clearing among the beech trees.",
+    "source": "https://www.italia.it/en/lazio/rome/monte-livata",
+    "motif": "chalet",
+    "flags": [
+      "#286746",
+      "#f4db89",
+      "#9d3837"
+    ]
+  },
+  {
+    "landmark": "gt-norcia",
+    "fraction": 0.869,
+    "place": "Norcia town walls, Valnerina",
+    "identity": "The route drops from the open Castelluccio highlands towards the fortified town.",
+    "treatment": "Porta Ascolana opens in the stone wall on the left near the finish.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "pasture",
+    "flags": [
+      "#4d8548",
+      "#fff9dc",
+      "#b73034"
+    ]
+  },
+  {
+    "landmark": "gt-mugello",
+    "fraction": 0.962,
+    "place": "Mugello circuit, Scarperia",
+    "identity": "The folded Tuscan hills give way to a fast circuit finish.",
+    "treatment": "The red pit structure faces covered stands on the opposite side of the straight. Catch fencing runs above both barriers.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "cypress",
+    "flags": [
+      "#558b38",
+      "#e8c242",
+      "#b72c2f"
+    ]
+  },
+  {
+    "landmark": "gt-due-santi",
+    "fraction": 0.973,
+    "place": "Rifugio Zum Zeri, Passo dei Due Santi",
+    "identity": "The pass ends a succession of steep wooded ramps in Lunigiana.",
+    "treatment": "A stone refuge and timber outbuildings sit among the trees on the wooded approach.",
+    "source": "https://www.zumzeri.eu/index.html",
+    "motif": "pines",
+    "flags": [
+      "#982e35",
+      "#e9cb61",
+      "#38724b"
+    ]
+  },
+  {
+    "landmark": "gt-reggio",
+    "fraction": 0.908,
+    "place": "Piazza Prampolini district, Reggio Emilia",
+    "identity": "The road leaves the Parma Apennines for a flat sprint in the birthplace of the Italian tricolour.",
+    "treatment": "Market stalls face the arcaded civic palace. The flag and crest sit above its projecting central balcony.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "market",
+    "flags": [
+      "#188850",
+      "#fff9ef",
+      "#d6383f"
+    ]
+  },
+  {
+    "landmark": "gt-bobbio",
+    "fraction": 0.916,
+    "place": "Upper ski slopes, Piani di Bobbio above Valtorta",
+    "identity": "Repeated Prealpine climbs lead to ski lifts high above the Brembana valley.",
+    "treatment": "A dark cross sits high on the white gable of Regina dei Monti. A broad porch shelters the doorway below the steep roof.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "pasture",
+    "flags": [
+      "#2c9564",
+      "#fff6dc",
+      "#b63330"
+    ]
+  },
+  {
+    "landmark": "gt-milano",
+    "fraction": 0.955,
+    "place": "Duomo district, Milan",
+    "identity": "The time trial leaves the Monza racetrack for fast avenues into Milan.",
+    "treatment": "The street opens along the flank of the Duomo. Look left over the piazza for the tracery and spires.",
+    "source": "https://www.giroditalia.it/en/news/from-trieste-to-rome-giro-ditalia-2027-route-unveiled/",
+    "motif": "boulevard",
+    "flags": [
+      "#bf322e",
+      "#fff9ed",
+      "#bf322e"
+    ]
+  },
+  {
+    "landmark": "gt-aprica",
+    "fraction": 0.934,
+    "place": "Aprica resort, Valtellina",
+    "identity": "The return to Aprica follows two Mortirolo ascents separated by the Gavia.",
+    "treatment": "Ride under the curved timber welcome arch on Corso Roma. Shops and chalet balconies flank the two piers.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "chalet",
+    "flags": [
+      "#287955",
+      "#fcf4dc",
+      "#d93639"
+    ]
+  },
+  {
+    "landmark": "gt-veneto",
+    "fraction": 0.792,
+    "place": "Piazza Liberazione, Vo’",
+    "identity": "Short steep walls interrupt the flat approach to the volcanic Euganean Hills.",
+    "treatment": "The pale municipal building faces a paved forecourt with umbrella pines and vines beyond.",
+    "source": "https://npt-cms.veneto.eu/en/article/colli-euganei-doc",
+    "motif": "vineyard",
+    "flags": [
+      "#ac2937",
+      "#f2bd45",
+      "#598044"
+    ]
+  },
+  {
+    "landmark": "gt-campiglio",
+    "fraction": 0.946,
+    "place": "Madonna di Campiglio, Brenta Dolomites",
+    "identity": "Two crossings of Durone and one of Daone precede the climb to the resort.",
+    "treatment": "A curved hotel facade and dormers overlook the café terrace between the firs and chalets.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "chalet",
+    "flags": [
+      "#922e35",
+      "#fff5db",
+      "#326947"
+    ]
+  },
+  {
+    "landmark": "gt-sacile",
+    "fraction": 0.961,
+    "place": "Piazza del Popolo, Sacile",
+    "identity": "The two late walls give way to the arcades of a town built on the Livenza.",
+    "treatment": "A canal parapet leads into the square, where the upper windows sit over a Venetian loggia.",
+    "source": "https://www.italia.it/en/friuli-venezia-giulia/pordenone/sacile",
+    "motif": "market",
+    "flags": [
+      "#286f9e",
+      "#e7b63e",
+      "#fff4de"
+    ]
+  },
+  {
+    "landmark": "gt-zoncolan",
+    "fraction": 0.978,
+    "place": "Monte Zoncolan summit, Ovaro side",
+    "identity": "The Ovaro ascent is the decisive steep climb of the Carnic Alps.",
+    "treatment": "A low lift terminal and pitched roofs sit at the edge of the summit road above Ovaro.",
+    "source": "https://www.turismofvg.it/events/giro-d-italia-2027",
+    "motif": "pines",
+    "flags": [
+      "#247bbc",
+      "#ffd153",
+      "#227349"
+    ]
+  },
+  {
+    "landmark": "gt-colosseo",
+    "fraction": 0.96,
+    "place": "Via dei Fori Imperiali, Rome",
+    "identity": "A flat procession becomes a repeated city circuit in the capital.",
+    "treatment": "The road curves past the outer wall of the amphitheatre. The broken tiers reveal successive rows of open arches, with umbrella pines and low ruins opposite.",
+    "source": "https://www.giroditalia.it/en/the-route/",
+    "motif": "boulevard",
+    "flags": [
+      "#962939",
+      "#e7a92a",
+      "#fff0cd"
+    ]
+  }
+]

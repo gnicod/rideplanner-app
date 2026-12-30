@@ -1,0 +1,296 @@
+[
+  {
+    "landmark": "gt-carlisle",
+    "fraction": 0.989,
+    "place": "Castle Way, Carlisle Castle",
+    "identity": "Open Scottish grazing country gives way to a sprint beside the red sandstone fortress.",
+    "treatment": "A red curtain wall leads the eye towards the portcullis and sandstone keep across from the terraces.",
+    "source": "https://www.cumberland.gov.uk/tourdefrance/route",
+    "motif": "pasture",
+    "flags": [
+      "#1764b5",
+      "#fffbf2",
+      "#c84035"
+    ]
+  },
+  {
+    "landmark": "gt-mersey",
+    "fraction": 0.963,
+    "place": "Pier Head, Liverpool waterfront",
+    "identity": "The twin towers mark the change from the Lake District climbs to the flat Mersey waterfront.",
+    "treatment": "The quayside opens to the paired clocks and copper birds above the Royal Liver Building. Benches and lamps follow the water.",
+    "source": "https://www.visitliverpool.com/blog/post/tour-de-france-2027-full-route-for-historic-liverpool-leg-revealed/",
+    "motif": "stone",
+    "flags": [
+      "#ba2836",
+      "#fff5dd",
+      "#205a82"
+    ]
+  },
+  {
+    "landmark": "gt-cardiff",
+    "fraction": 0.969,
+    "place": "Cardiff Castle, North Road approach",
+    "identity": "A series of Welsh valley climbs ends in a rapid descent into Cardiff.",
+    "treatment": "Look above the park wall for the gilded clock faces and coloured niches of the castle tower.",
+    "source": "https://wales.org/tour-de-france-2027-stage-3-route/",
+    "motif": "terrace",
+    "flags": [
+      "#d32339",
+      "#fffff2",
+      "#168545"
+    ]
+  },
+  {
+    "landmark": "gt-cherbourg",
+    "fraction": 0.136,
+    "place": "La Hague headland, west of Cherbourg",
+    "identity": "The Cotentin loop meets the exposed western shore before returning along the eastern coast.",
+    "treatment": "A stone parapet follows the water. The unpainted masonry lighthouse stands above the rocks opposite low cottages and gorse.",
+    "source": "https://www.letour.fr/fr/actus/2027/etape-4/cherbourg-en-cotentin-cherbourg-en-cotentin/1356690",
+    "motif": "fishing",
+    "flags": [
+      "#cc302f",
+      "#f8c444",
+      "#fff1cf"
+    ]
+  },
+  {
+    "landmark": "gt-plumelec",
+    "fraction": 0.928,
+    "place": "Plumelec village above the Côte de Cadoudal",
+    "identity": "The Breton finale makes two passes over the Cadoudal climb.",
+    "treatment": "A granite clock tower rises above the central door of the church, framed by pale walls and slate roofs.",
+    "source": "https://www.letour.fr/fr/actus/2027/etape-5/pontorson-plumelec/1356691",
+    "motif": "stone",
+    "flags": [
+      "#252835",
+      "#fffaf1",
+      "#252835"
+    ]
+  },
+  {
+    "landmark": "gt-angers",
+    "fraction": 0.982,
+    "place": "Pont de la Basse-Chaîne, Château d’Angers",
+    "identity": "The Maine crossing frames the alternating dark and pale stone of the château at the finish.",
+    "treatment": "The river approach opens onto dark and pale bands of masonry. The taller Tour du Moulin breaks the line of round towers.",
+    "source": "https://presse.angers.fr/communique/angers-ville-etape-du-prochain-tour-de-france",
+    "motif": "orchard",
+    "flags": [
+      "#263f76",
+      "#f2c054",
+      "#db4436"
+    ]
+  },
+  {
+    "landmark": "gt-chambord",
+    "fraction": 0.984,
+    "place": "Château de Chambord, estate approach",
+    "identity": "A solo test leaves Blois and runs into the royal forest around Chambord.",
+    "treatment": "Watch the turrets appear across the lawn on the right. The road swings past the terraces of Place Saint-Louis and crosses the Cosson between stone parapets.",
+    "source": "https://www.chambord.org/actualites/tour-de-france-2027-chambord-arrivee-du-contre-la-montre",
+    "motif": "pines",
+    "flags": [
+      "#234f83",
+      "#fff6dd",
+      "#eeb846"
+    ]
+  },
+  {
+    "landmark": "gt-forge",
+    "fraction": 0.924,
+    "place": "Marteau-pilon, Le Creusot town entrance",
+    "identity": "After the rolling Burgundy roads the monumental steam hammer announces an industrial town.",
+    "treatment": "Brick workshops and tall chimneys frame the steam hammer. Its riveted legs support the ram and valve gear.",
+    "source": "https://www.letour.fr/fr/patrimoine/etape-8/sur-la-route",
+    "motif": "terrace",
+    "flags": [
+      "#9f3037",
+      "#e4ba4e",
+      "#204f8f"
+    ]
+  },
+  {
+    "landmark": "gt-colombier",
+    "fraction": 0.982,
+    "place": "Croix du Grand Colombier, ridge above the Culoz ascent",
+    "identity": "The first summit finish leaves the woods for an open Jura ridge.",
+    "treatment": "The exposed steel cross has cable stays and an orientation table beside it. The road turns across the open ridge.",
+    "source": "https://www.felesducolombier.fr/accueil",
+    "motif": "pines",
+    "flags": [
+      "#1c59a0",
+      "#f7f5e4",
+      "#de403e"
+    ]
+  },
+  {
+    "landmark": "gt-sallanches",
+    "fraction": 0.975,
+    "place": "Sallanches town centre, first passage before Domancy",
+    "identity": "The route passes through Sallanches before the closing circuit of steep climbs.",
+    "treatment": "Chalet roofs frame the clock, open belfry and slate spire of Saint-Jacques in the valley.",
+    "source": "https://www.letour.fr/fr/actus/2027/etape-10/annecy-sallanches/1356696",
+    "motif": "chalet",
+    "flags": [
+      "#d73237",
+      "#fffff4",
+      "#d73237"
+    ]
+  },
+  {
+    "landmark": "gt-saisies",
+    "fraction": 0.956,
+    "place": "Les Saisies resort, Bisanne approach",
+    "identity": "The Bastille Day mountain finish crosses Bisanne into a ski village.",
+    "treatment": "A suspended chair and the chapel stand against a dark line of spruce above the ski clearing.",
+    "source": "https://www.letour.fr/fr/patrimoine/etape-11/sur-la-route",
+    "motif": "chalet",
+    "flags": [
+      "#2255a0",
+      "#fffff4",
+      "#dd3238"
+    ]
+  },
+  {
+    "landmark": "gt-valence",
+    "fraction": 0.922,
+    "place": "Kiosque Peynet, Champ de Mars, Valence",
+    "identity": "The Rhône valley opens onto the bandstand and shaded promenades of Valence.",
+    "treatment": "A tree-lined walk leads to the bandstand. Look for low steps, pierced railings and the brackets beneath the roof.",
+    "source": "https://www.letour.fr/fr/patrimoine/etape-12/sur-la-route",
+    "motif": "orchard",
+    "flags": [
+      "#567239",
+      "#f6efcd",
+      "#e29e39"
+    ]
+  },
+  {
+    "landmark": "gt-peyrou",
+    "fraction": 0.841,
+    "place": "Porte du Peyrou, Montpellier",
+    "identity": "Mediterranean scrub gives way to the formal limestone gateway at the edge of the old town.",
+    "treatment": "Pass the Palais de Justice and curled iron lamps on Rue Foch. Ride under the tricolour on the Porte du Peyrou, then turn right before the promenade gates.",
+    "source": "https://inventaire.patrimoines.laregion.fr/dossier/IA34020026",
+    "motif": "cypress",
+    "flags": [
+      "#c73135",
+      "#ffc438",
+      "#c73135"
+    ]
+  },
+  {
+    "landmark": "gt-mende",
+    "fraction": 0.917,
+    "place": "Croix Neuve crest, Mende-Brenoux airfield",
+    "identity": "Look right for Navacelles on the descent to the Vis. After the climb out of the gorge, the route continues towards Mende and the steep ascent to the airfield.",
+    "treatment": "Follow the runway edge to a chequered hangar, parked light aircraft and windsock.",
+    "source": "https://www.lozere-tourisme.com/blog/temps-fort/tour-de-france-2027-arrivee-detape-a-mende/",
+    "motif": "pasture",
+    "flags": [
+      "#f2af31",
+      "#c53532",
+      "#fff5da"
+    ]
+  },
+  {
+    "landmark": "gt-albi",
+    "fraction": 0.905,
+    "place": "Sainte-Cécile Cathedral, Tarn riverfront, Albi",
+    "identity": "The red brick mass of Sainte-Cécile dominates the old riverside town.",
+    "treatment": "The river curves past the brick cathedral. Its round buttresses and recessed porch stand out against the tiled houses.",
+    "source": "https://www.letour.fr/fr/patrimoine/etape-15/sur-la-route",
+    "motif": "market",
+    "flags": [
+      "#b54230",
+      "#f0c067",
+      "#94322d"
+    ]
+  },
+  {
+    "landmark": "gt-capitole",
+    "fraction": 0.986,
+    "place": "Place du Capitole, Toulouse",
+    "identity": "The solo time trial returns from Pech David to the pink brick city centre.",
+    "treatment": "The café terraces and arcaded shopfronts open onto a broad square facing the rose-coloured central colonnade.",
+    "source": "https://www.lejournaltoulousain.fr/occitanie/haute-garonne/toulouse/tour-de-france-2027-toulouse-33km-cote-redoutable-parcours-sud-agglo-402146/",
+    "motif": "boulevard",
+    "flags": [
+      "#ba212c",
+      "#f8bb31",
+      "#ba212c"
+    ]
+  },
+  {
+    "landmark": "gt-pau",
+    "fraction": 0.897,
+    "place": "Château de Pau, upper town overlooking the Gave",
+    "identity": "Gentle Béarn hills lead to a flat sprint with the Pyrenees on the horizon.",
+    "treatment": "A line of tall trees frames the brick keep beside the pale Renaissance wing.",
+    "source": "https://www.letour.fr/fr/actus/2027/etape-17/muret-pau/1356703",
+    "motif": "pasture",
+    "flags": [
+      "#fed149",
+      "#b72831",
+      "#fed149"
+    ]
+  },
+  {
+    "landmark": "gt-portet",
+    "fraction": 0.986,
+    "place": "Col du Portet, summit above Saint-Lary-Soulan",
+    "identity": "The highest finish of the tour ends well above the forest at 2,215 metres.",
+    "treatment": "The climb runs through the 108 m gallery. The pass marker stands beyond the last bends, close to the summit.",
+    "source": "https://www.letour.fr/en/overall-route",
+    "motif": "stone",
+    "flags": [
+      "#bf3136",
+      "#fffff3",
+      "#247453"
+    ]
+  },
+  {
+    "landmark": "gt-laruns",
+    "fraction": 0.936,
+    "place": "Laruns village, Ossau valley floor",
+    "identity": "The descent from Marie Blanque opens onto the last mountain village of the tour.",
+    "treatment": "The market stalls face the village balconies and the fountain on the square.",
+    "source": "https://www.cyclingnews.com/pro-cycling/racing/tour-de-france-2027-route-the-complete-stage-by-stage-guide/",
+    "motif": "market",
+    "flags": [
+      "#bb362a",
+      "#f8ca42",
+      "#337055"
+    ]
+  },
+  {
+    "landmark": "gt-libourne",
+    "fraction": 0.738,
+    "place": "Wine estate on the Gironde approach to Libourne",
+    "identity": "Vineyards and limestone wine estates line the transition from countryside to the Dordogne port.",
+    "treatment": "Trellises lead towards a low limestone estate with pitched slate roofs.",
+    "source": "https://www.bordeaux-tourisme.com/agenda/tour-france-bordeaux",
+    "motif": "vineyard",
+    "flags": [
+      "#862844",
+      "#f6dda5",
+      "#4c743a"
+    ]
+  },
+  {
+    "landmark": "gt-sacre-coeur",
+    "fraction": 0.5833333333333334,
+    "place": "Sacré-Cœur, Butte Montmartre, Paris",
+    "identity": "One compressed climb represents the three Montmartre passages before the Champs-Élysées finish.",
+    "treatment": "Follow the cobbled bends of Rue Lepic past the Moulin de la Galette. Pass Rue Norvins and Place du Tertre, then turn below the stairs of Sacré-Cœur.",
+    "source": "https://www.letour.fr/fr/actus/2027/etape-21/saint-quentin-en-yvelines-paris-champs-elysees/1356707",
+    "motif": "boulevard",
+    "flags": [
+      "#234a94",
+      "#fffff2",
+      "#cd3539"
+    ]
+  }
+]

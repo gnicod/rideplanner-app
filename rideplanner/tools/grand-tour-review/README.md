@@ -1,0 +1,196 @@
+# Grand Tour stage review
+
+From `rideplanner/`, install the app and e2e packages and start the Vite dev server. In a second terminal run
+
+```sh
+node tools/grand-tour-review/review.mjs /tmp/gt http://localhost:5173
+```
+
+The review uses the app's 20-minute race profiles, scenery, shaders and model loaders. It renders a single frame per stage from the road, aimed toward its landmark. It omits the race field, interface and gameplay post-processing. Camera positions and light presets live in `views.json`. Indices 0–20 cover the Giro and 21–41 the Tour. Paris is captured at the Montmartre climb, before the final boulevard.
+
+Each frame has a numbered JPEG and route metadata file. Each complete tour also gets a labelled sheet. A repeat run skips existing frames. Pass a comma-separated list of indices to force selected replacements, or use a new directory for a fresh set.
+
+```sh
+node tools/grand-tour-review/review.mjs /tmp/gt http://localhost:5173 15,25,41
+node tools/grand-tour-review/review.mjs /tmp/gt sheets
+```
+
+## Editing the landmark collection
+
+`tools/grand-tours.blend` contains one main mesh per stage plus the separate windmill, equestrian statue and water tower for the French approaches. The object names match the landmark keys in `src/ride/grand-tours.ts`. The generator is the source for both the Blender library and `packages/terrae-worlds/src/shared-scene/grand-models.json`. Regenerating overwrites both, so save manual edits separately before running
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P tools/grand-tours.py
+```
+
+## Rider camera and placement roadbook
+
+Run the following with the same dev server. Use a separate capture directory for the chase view.
+
+```sh
+node tools/grand-tour-review/review.mjs /tmp/gt-chase http://localhost:5173 --chase
+node tools/grand-tour-review/roadbook.mjs /tmp/gt-chase /tmp/Roadbook.html
+```
+
+This mounts the actual game world, medium detail, with the rider paused in the default chase camera. Each stage gets three numbered JPEGs at 19%, 52% and a site-specific distance before the main landmark, plus JSON with the distances and rendering counts. There is no per-shot lens, rotation, or camera offset. A numerical list before `--chase` refreshes selected stages. Use `sheets --chase` to rebuild only the contact sheets.
+
+The two tour JSON files document the locations, research links and scenery ideas for every stage. Their fractions describe the miniature rides, without implying real GPS coordinates. Runtime stations use the finish offsets from `stage-bearings.json` or the proportions from `tour-sites.ts` for earlier passages. Changes to stage order or placement should update both and rerun the consistency test.
+
+
+## Checking Montpellier and Montmartre
+
+The two approaches use metre offsets from the stage landmark. The headings in
+`french-approaches.ts` set the line of sight. The placements in `french-streets.ts`
+use that same station at every duration. The Rue Foch model has a 4.70 m opening.
+Its in-game scale is 1.5 to leave clearance for the 6.50 m race lane. The hill,
+streets and 42 steps in Paris are compressed for the fictional course.
+
+Open `/tools/grand-tour-review/chase.html` on the dev server to inspect additional
+stations. In the console call `window.snap` with minutes set to 20, 30 or 45.
+Each frame has a JPEG data URL, its position in metres and renderer statistics.
+For example, the following views run from Rue Lepic to the base of the stairs
+and from Rue Foch through the opening to the turn beside the promenade.
+
+```js
+const paris = await window.snap(41, { minutes: 20, high: true, offsets: [-440, -391, -64, -35] })
+const peyrou = await window.snap(33, { minutes: 20, high: true, offsets: [-122, -51, -22, 21] })
+```
+
+The [regional inventory](https://inventaire.patrimoines.laregion.fr/dossier/IA34020026)
+identifies the medallions on each side of the arch. The
+[basilica guide](https://www.sacre-coeur-montmartre.com/decouvrir/patrimoine-et-art-sacre/lentree-et-sa-facade/)
+describes the porch, blessing figure and mounted statues.
+
+## Three-duration review
+
+For the optional longer samples use fresh output directories. The two
+additional sets inspect the entry bend, frontage and exit from the bike.
+The positions are offsets from the stage landmark, measured in metres.
+The roadbook includes all three sets when both extra folders are given.
+
+```sh
+node tools/grand-tour-review/review.mjs /tmp/gt-30 http://localhost:5173 --chase --minutes=30
+node tools/grand-tour-review/review.mjs /tmp/gt-45 http://localhost:5173 --chase --minutes=45
+node tools/grand-tour-review/roadbook.mjs /tmp/gt-chase /tmp/Roadbook.html /tmp/gt-30 /tmp/gt-45
+```
+
+Outside the two French street scenes, `stage-approaches.ts` defines each
+landmark’s bank, setback, facade angle, scale, height, road bends and viewing
+distance. `stage-places.ts` builds the neighbouring streets, fields, spectator
+stands and waterside details. The Blender generator applies the geometry in
+`grand-giro.py` and `grand-regions.py` to each base model.
+
+## Photo comparisons
+
+The photo viewer pairs unmodified Commons thumbnails with captures of the
+Giro and Tour. Each of the 42 entries in `photographs.json` includes the
+file page, author, licence, thumbnail URL and a note on viewpoint. A means
+a similar direction, B shows the site from another viewpoint and C provides
+context only. None of the photographs is a surveyed camera match.
+
+Place the three sets of numbered chase captures in `photo20`, `photo30` and
+`photo45` under the same output directory. Keep the prior 20-minute captures in
+`prephoto` and the licensed JPEG thumbnails in `references/00.jpg` through
+`references/41.jpg`, in manifest order. Run the following to produce an offline
+HTML viewer and attribution CSV.
+
+```sh
+node tools/grand-tour-review/compare-photos.mjs ~/GrandTours
+```
+
+## 2027 road evidence
+
+The [Giro](https://www.cyclingstage.com/giro-2027-gpx/) and [Tour](https://www.cyclingstage.com/tour-de-france-2027-gpx/) files are third-party reconstructions. The [Domaine de Chambord announcement](https://cdn1.chambord.org/fr/wp-content/uploads/sites/2/2026/10/CP-Tour-de-France-2027-Contre-la-montre-Blois-Chambord-VDEF.pdf) describes the time trial. Precise offsets are estimates from the traces. The miniatures soften bends, shorten setbacks, combine repeated passes and include scenic diversions. Libourne and Paris have significant differences between the listed and measured lengths.
+
+Each row of `passages.json` records a source link, a site coordinate, the selected passage and an excerpt of the trace in local east/south metres. The trace is sampled every 10 m between 720 m before and 300 m after the selected passage, clipped to the stage. Distances use a local projection at the finish latitude. Coordinates include data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). To recheck the positions, save the GPX links as 00.gpx through 41.gpx in stage order, then run
+
+```sh
+node tools/grand-tour-review/verify-gpx.mjs /path/to/tracks
+```
+
+The runtime uses signed bearings relative to the passage, sampled every 20 m from 1,200 m before it through 380 m after it. Detours use the finish for those samples. The local geometry honours the forward-only terrain generator, with stronger bends preserved through Chambord and special handling at the two French street scenes. `sightStation` uses metres to the finish on short approaches and route fraction on earlier passes. Portet has a separate tunnel crossing and summit marker.
+
+In addition to the Commons landmarks, preserve the credited photo derivatives under `route-references/<id>.jpg` using `route-photos.json`. Panoramax images are either original forward views or rectilinear crops from 360° panoramas, with the transformation and licence recorded per image. Derived photos remain under their indicated licences. Bearings and positions rely on provider metadata. Side paths and seasonal changes can affect the comparison.
+
+A fresh 20-minute chase run appends a frame per photo after the standard three. The photo viewer checks each position before export. Earlier on-course views are aligned by distance from the local passage or, where marked, by the fraction completed. The displayed GPX diagram always describes the selected landmark passage. These frames follow the live rider camera. On the exposed descent it eases upwards and looks across the right parapet. In Paris it tilts up towards the top of the tower.
+
+## Tour and Giro passages and Navacelles
+
+Use the same GPX directory as above. The trace generator records 241 smoothed changes of heading per stage. The game places the named passages in sequence and makes extra space for the descent to the Vis. The viewer reports the full-length GPX kilometre for each place. The two rider views per passage follow the photographic checks in the 20-minute capture files.
+
+```sh
+node tools/grand-tour-review/trace-tour.mjs /path/to/tracks
+node tools/grand-tour-review/review.mjs ~/GrandTours/tour20 http://localhost:5173 --chase
+node tools/grand-tour-review/route-gallery.mjs ~/GrandTours both
+```
+
+Both galleries read the same numbered directory. Use a fresh directory when changing the number of views per stage. Files 00–20 are Giro stages and 21–41 are Tour stages. Pass `giro` or `tour` instead of `both` for one gallery. Every chase review includes an approach and a closer frame for each named stop, after the three main frames and any 20-minute photo stations. The colours in this review are examples. Real races award jerseys from standings. The KOM and points keys remain `polka` and `green` in saves even when rendering blue and cyclamen.
+
+For the optional comparison, use `chase.html` and save each result's frames as `34-0.jpg`, `34-1.jpg` and so on, with metadata in `34.json`. Use these subfolders in `~/GrandTours/Navacelles`.
+
+| Folder | Options for `window.snap(34, options)` |
+|---|---|
+| bike | `{high:true, relativeTo:'Cirque de Navacelles', metres:[-316,-270,-240,-196,-153,-106,-14,44,171,287,389,518]}` |
+| rim | `{high:true, fractions:[1/3], overlook:true}` |
+| tour30, tour45 | `{minutes, high:true, relativeTo:'Cirque de Navacelles', metres:[-260,-153,44]}` |
+
+Keep the two original Panoramax images and their metadata as `61507.jpg`, `62544.jpg` and matching JSON files with the author, page, licenceURL, offset and GPX station s. The [first](https://panoramax.xyz/#pic=75f4fc1d-6085-4510-a946-225aadc6b0de) and [second](https://panoramax.xyz/#pic=3fa9c160-d4a3-4246-b3de-7f590d569d7e) photographs are by roxystar under CC BY-SA 4.0. Use [D. Villafruela’s overview](https://commons.wikimedia.org/wiki/File:Cirque_de_Navacelles-M%C3%A9andre_encaiss%C3%A9.jpg) under CC BY-SA 3.0 as `rim1.jpg` with the Commons imageinfo record in `view01.json`. Run `python3 tools/grand-tour-review/navacelles.py ~/GrandTours` before bundling the gallery and roadbook to include the local links.
+
+## Continuous rider footage
+
+With the dev server running, run `node tools/grand-tour-review/ride-video.mjs ~/GrandTours` to record La Caille, the Tourmalet, Navacelles, Ponte Real Ferdinando, the Gavia and the Eiffel Tower. This requires FFmpeg with libx264. The gallery links to the MP4s if present during export. Keep the four clips alongside the HTML files. The review uses the 20-minute stage at 318 W. Every 1/24-second simulation step runs through the normal steering, corner speed limit and camera smoothing.
+
+The [Hérault Geopark](https://geoparc.herault.fr/1975-le-cirque-de-navacelles-et-le-belvedere-de-la-baume-auriol.htm) describes the old bed of the Vis. The descent is on the D130E7, the climb to Blandas is on the D713. The GPX traces show a left hairpin near km 60.97, the balcony and two opposing hairpins at km 63.05 and 63.21. The game places the bridge a third of the way through the ride. Its switchbacks keep a minimum radius so the terrain edges stay clear. On stage 21 the avenue opens onto the Seine with the tower on the right, and the river on the left. The model scales the [tower dimensions](https://www.toureiffel.paris/fr/le-monument/chiffres-cle) to fit the compressed approach.
+
+
+### Mountain crossings
+
+Stage 10 uses the centre of the road bridge on the [D1201](https://www.openstreetmap.org/#map=17/46.01165/6.11147). The [Charles-Albert suspension bridge](https://www.cruseilles.fr/decouvrir/3476) converges from the left on the way to Cruseilles. On stages 9 and 11, the view opens to the right over [Nantua](https://www.openstreetmap.org/#map=15/46.16357/5.5904) and [Roselend](https://www.openstreetmap.org/#map=15/45.68426/6.61998). The shorelines, approaches and sight lines are compressed. Summit signs give the elevations of the real passes. The training gradients and sector durations stay unchanged. On the short Portet ride, the Hourquette is brought forward to keep the summit clear of the tunnel. Locations and elevations include data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+## Review the jersey colours
+
+For a 40-second reel, record five seconds in each kit. The rider and camera use the game simulation. The FFmpeg build needs the drawtext filter.
+
+```sh
+node tools/grand-tour-review/ride-video.mjs ~/GrandTours/Grand-rides/films http://localhost:5173 --jerseys
+node tools/grand-tour-review/jersey-reel.mjs ~/GrandTours/Grand-rides/films ~/GrandTours/Maillots.mp4
+```
+
+For the combined offline gallery, save the old 20-minute approach frames in `Grand-rides/before` and the new chase runs in `Grand-rides/20`, `Grand-rides/30` and `Grand-rides/45`. Run `node tools/grand-tour-review/stage-viewer.mjs ~/GrandTours`. Keep the numbered JPEGs under the gallery folder. The two passage galleries, photographic roadbook, kit contact sheet (`Maillots.jpg`) and optional video go beside the HTML.
+
+## Compare a passage at the same point on the road
+
+Copy a full 20-minute capture directory to `Grand-rides/previous` before updating the scenery. Include the numbered JSON records and their JPEGs. The viewer matches stops by name and checks that the two riders are within 10 cm of the same distance along the course. Select **Before & after** and use the arrow keys to visit a featured location on each stage. The previous captures are optional.
+
+For Giro stage 8, the reference GPX crosses the Garigliano on [Via Appia](https://www.openstreetmap.org/way/60236520). The [pedestrian suspension bridge](https://www.openstreetmap.org/way/301072718) is about 26 m downstream. The road and footbridge stay parallel over the water. The surrounding bends and floodplain are adapted for the shortened course. Save the continuous chase clip as `Ponte-Real-Ferdinando.mp4` beside the HTML before generating the gallery to enable playback.
+
+## Intermediate sprints and time checks
+
+The game uses sprint stations on the shortened stage profiles. The lines are
+fictional. The four time trials use the race engine's own split calculation.
+The gallery takes a previous 20-minute chase run as its baseline. Use a fresh
+output folder so the two sets of JPEGs stay separate. To regenerate just the
+contact sheets, pass `sheets` in place of the Vite origin.
+
+```sh
+node tools/grand-tour-review/review.mjs /tmp/gt-race http://localhost:5173 --race-days=/tmp/gt-chase
+node tools/grand-tour-review/race-days.mjs /tmp/gt-race /tmp/gt-chase /tmp/Race-days.html
+node tools/grand-tour-review/ride-video.mjs /tmp/gt-films http://localhost:5173 --sprints
+```
+
+The clips start a fresh group on the approach and use live race physics.
+For a specific sprint, the zero-based gate index selects the line and
+negative offsets show the approach in metres.
+
+```js
+await window.snap(3, { raceLines: true, gate: 1, metres: [-320, -170, -68, -19, 9] })
+```
+
+## Game assets
+
+The procedural geometry and stage artwork were made for RidePlanner.
+The Blender generators are in `tools/grand-tours.py`, `tools/grand-giro.py`
+and `tools/grand-regions.py`. These original assets and generators use the
+repository licence, AGPL-3.0-only. Reference photographs are not distributed
+with the game. The source and attribution notes above apply to the geographic
+references and comparison tools.

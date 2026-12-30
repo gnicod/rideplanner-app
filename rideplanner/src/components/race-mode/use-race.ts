@@ -1,3 +1,4 @@
+import type { SprintPlan } from '../../lib/race/grand-sprints'
 import { readNation } from '../../lib/race/nationality'
 import { nationalChampionships } from '../../lib/race/nationals'
 import { requestOrder } from '../../lib/race/team-director'
@@ -92,6 +93,7 @@ export interface RaceStageContext {
 
 /** What the world knows that the race needs: the road's headings, curvature and the weather */
 export interface RaceWorld {
+  grandSprint?: SprintPlan
   headingDeg?: number[]
   curvature?: number[]
   weather?: RaceWeather
@@ -438,14 +440,16 @@ export function useRace(
     builtRef.current = st ? null : { config, seed }
     // The road's headings, curvature, weather and live UCR ranks ride with this race only (the saved config stays small)
     const withWorld = (c: RaceConfig): RaceConfig => {
+      const sprint = world?.grandSprint
       const ranks = ucrRanksRef.current
       const hasRanks = Object.keys(ranks).length > 0
       return {
         ...c,
         hierarchy: readHierarchy(c.seasonYear ?? currentSeasonYear()),
         worldKits: stageKits(titles.current, c.format ?? 'road', national.current),
-        ...(world?.headingDeg || world?.curvature
-          ? { course: { ...c.course, ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
+        ...(sprint ? { jerseyPalette: sprint.palette } : {}),
+        ...(world?.headingDeg || world?.curvature || world?.grandSprint
+          ? { course: { ...c.course, ...(sprint ? { sprintsAt: sprint.sprintsAt } : {}), ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
           : {}),
         ...(world?.weather ? { weather: world.weather } : {}),
         ...(hasRanks ? { ucrRanks: ranks } : {}),

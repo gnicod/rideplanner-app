@@ -1,3 +1,4 @@
+import type { JerseyPalette } from '../../lib/race/jerseys'
 import { useTranslation } from 'react-i18next'
 import { standingRows, type StandingKind } from '../../lib/race/stage-race'
 import type { StageRaceState } from '../../lib/race/stage'
@@ -20,12 +21,14 @@ export function KitDot({ colour }: { colour: string }) {
  * the table, your place and gap to the jersey, so a rider 17th of 40 doesn't scroll to find it
  */
 export function StandingsTable({
+  palette,
   broadcast = false,
   state,
   kind,
   onSelectRider,
   riderHref,
 }: {
+  palette?: JerseyPalette
   broadcast?: boolean
   state: StageRaceState
   kind: StandingKind
@@ -65,7 +68,7 @@ export function StandingsTable({
               <td className="px-2 py-2.5 text-text-muted">{r.position}</td>
               <td className="px-2 py-2.5">
                 <span className="flex min-w-0 items-center gap-2">
-                  {r.jersey ? <JerseyBadge jersey={r.jersey} /> : <span className="grid w-[18px] shrink-0 place-items-center"><KitDot colour={r.colour} /></span>}
+                  {r.jersey ? <JerseyBadge palette={palette} jersey={r.jersey} /> : <span className="grid w-[18px] shrink-0 place-items-center"><KitDot colour={r.colour} /></span>}
                   {r.rosterId && riderHref ? (
                     <a href={riderHref(r.rosterId)} className="min-w-0 truncate rounded hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">
                       {r.isUser ? t('raceMode.you') : r.name}

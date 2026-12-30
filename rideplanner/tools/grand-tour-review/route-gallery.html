@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tour des Régions · On the road</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b1a;color:#f8f6ec;font:15px/1.45 system-ui,sans-serif}
+main{width:min(96%,1440px);margin:0 auto;padding:24px 10px 60px}
+header,nav,footer,.head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+small,b,a{color:#fed970}small,header{font-weight:bold;text-transform:uppercase;letter-spacing:1.75px;font-size:12px}
+h1{font-size:clamp(23px,3vw,42px);line-height:1.12;letter-spacing:-.03em;margin:8px 0 15px}
+header{border-top:4px solid #fed970;padding-top:16px}
+#days{display:grid;grid-template-columns:repeat(21,1fr);margin:20px auto}
+button{color:inherit;background:#20302d;border:1px solid #3c4c48;padding:9px 10px;cursor:pointer;font:600 14px system-ui;border-radius:6px}
+button[aria-pressed=true]{background:#fed970;color:#10201c;border-color:#fed970}
+button:focus-visible,button:hover{outline:2px solid #fff;outline-offset:1px}
+#grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 15px}
+figure{margin:0}img{width:100%;display:block;cursor:zoom-in;border-radius:6px;aspect-ratio:16/9;object-fit:contain}
+img:fullscreen{cursor:zoom-out;background:#090e0b}
+figcaption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 0;font-weight:650;font-size:17px}
+figcaption small{letter-spacing:.5px;flex-shrink:0}p{color:#c3d3cc;margin:6px 0 16px}
+footer{border-top:1px solid #405049;margin-top:24px;padding-top:12px}
+@media(max-width:900px){#days{grid-template-columns:repeat(7,1fr)}#grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:630px){#grid{grid-template-columns:1fr}#days{gap:4px}button{padding:9px 4px}}
+</style>
+<main><header><b>Tour des Régions &nbsp; / &nbsp; 2027</b><span>20 min &nbsp; · &nbsp; Rider camera</span></header>
+<nav id="days" aria-label="Stage"></nav>
+<section class="head"><div><small id="stage"></small><h1></h1></div><nav><button id="far">Approach</button><button id="near">Closer</button></nav></section>
+<p>Read left to right in race order. Kilometres refer to the full GPX. The game compresses distances and bends. Jerseys illustrate the four classifications.
+<a id="cirque" href="Cirque-de-Navacelles.html" hidden>Compare Navacelles with the real descent ↗</a>
+<a id="movie" hidden></a></p>
+<div id="grid"></div>
+<footer><button id="prev">← Previous</button><a id="gpx" target="_blank" rel="noopener">Stage GPX · Cyclingstage</a><button id="next">Next →</button></footer>
+<p id="note"></p><p>Mountain landmarks include location and elevation data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p></main>
+<script type="application/json" id="data">/* DATA */</script>
+<script>
+const rows=JSON.parse(document.getElementById('data').textContent)
+const $=q=>document.querySelector(q)
+let near=false,stage=0
+function go(i){location.hash='stage-'+((i+21)%21+1)}
+function draw(){
+ const i=Number(location.hash.replace('#stage-',''))-1
+ stage=rows[i]?i:0
+ const r=rows[stage]
+ $('#stage').textContent='Stage '+(stage+1)+'   /   '+r.points.length+' passages'
+ $('h1').textContent=r.name
+ $('#gpx').href=r.gpx;$('#note').textContent=r.note
+ $('#cirque').hidden=!r.cirque
+ $('#movie').hidden=!r.clip
+ if(r.clip){
+   $('#movie').href=r.clip
+   $('#movie').textContent=({
+     'Ponts-de-la-Caille.mp4':'Cross the Ponts de la Caille',
+     'Ponte-Real-Ferdinando.mp4':'Ride along the Garigliano',
+     'Passo-di-Gavia.mp4':'Ride over the Gavia',
+     'Col-du-Tourmalet.mp4':'Climb the Tourmalet',
+     'Navacelles-descent.mp4':'Watch the descent',
+     'Paris-Eiffel.mp4':'Ride past the Eiffel Tower',
+   }[r.clip] || 'Watch the ride')+' ▶'
+ }
+ $('#far').setAttribute('aria-pressed',String(!near))
+ $('#near').setAttribute('aria-pressed',String(near))
+ Array.from($('#days').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===stage)))
+ $('#grid').replaceChildren()
+ for(const p of [...r.points,{name:r.site,close:r.photo,entrance:r.photo}]){
+  const card=document.createElement('figure'),image=new Image(),caption=document.createElement('figcaption'),km=document.createElement('small')
+  image.alt=caption.textContent=p.name;image.src=near?p.close:p.entrance
+  image.onclick=()=>document.fullscreenElement?document.exitFullscreen():image.requestFullscreen()
+  km.textContent=p.km?'km '+p.km:r.mode==='Detour'?'Scenic detour':r.mode
+  caption.append(km);card.append(image,caption);$('#grid').append(card)
+ }
+}
+rows.forEach((r,i)=>{const b=document.createElement('button');b.textContent=String(i+1).padStart(2,'0');b.onclick=()=>go(i);$('#days').append(b)})
+$('#near').onclick=()=>{near=true;draw()};$('#far').onclick=()=>{near=false;draw()}
+$('#prev').onclick=()=>go(stage-1);$('#next').onclick=()=>go(stage+1)
+window.onhashchange=draw
+window.onkeydown=e=>{if(e.key==='ArrowRight')go(stage+1);if(e.key==='ArrowLeft')go(stage-1)}
+draw()
+</script></html>

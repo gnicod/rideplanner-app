@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rideplanner · 2027 Roadbook</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;background:#10171d;color:#faf8ed;max-width:1590px;font:16px/1.48 system-ui;--accent:#fa8ba6;padding:22px 4vw}
+button{color:inherit;cursor:pointer;background:#1f303a;border:1px solid #354950;border-radius:6px;padding:.59em .92em;font:600 14px system-ui}
+button:hover,button:focus-visible{outline:2px solid var(--accent)}
+[aria-pressed=true]{color:#111820;background:var(--accent);border-color:var(--accent)}
+header,nav,footer,.row,#duration{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+#duration button{padding:7px 11px}header{border-top:4px solid var(--accent);padding:18px 0}
+strong{font-size:13px;font-weight:750;letter-spacing:1.75px;text-transform:uppercase;color:var(--accent)}
+#days{display:grid;grid-template-columns:repeat(21,minmax(0,1fr));gap:5px}
+#days button{padding:9px 0;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(24px,3vw,45px);line-height:1.1;letter-spacing:-.036em;margin:9px 0 17px}
+main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(270px,1fr);gap:clamp(16px,3vw,36px);margin:26px 0}
+#frame{width:100%;display:block;aspect-ratio:16/9;border-radius:5px}
+figure{margin:0;min-width:0;align-self:center}
+figcaption{display:flex;gap:10px;justify-content:space-between;padding:6px 0 12px;color:#cad3d9;font-size:14px}
+#small{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#small button{padding:3px;font-size:13px}
+#small img{display:block;width:100%;margin-bottom:4px;border-radius:4px}
+h2{font-size:18px;line-height:1.3;margin:10px 0 5px}
+p{margin:6px 0 16px}
+aside{align-self:center}
+aside p{color:#d5dfe5}
+aside a{color:var(--accent);text-underline-offset:4px}
+#ruler{height:5px;border-radius:3px;margin:17px 0 8px;background:#42515b;position:relative}
+#ruler b{background:var(--accent);height:100%;display:block;border-radius:3px}
+#ruler i{position:absolute;height:15px;width:4px;top:-5px;background:#fff;transform:translateX(-2px)}
+small{color:#a7bac5;font-size:13px}
+footer{padding:13px 0;border-top:1px solid #344650}
+@media(max-width:900px){main{grid-template-columns:1fr}#days{grid-template-columns:repeat(7,1fr)}nav button{font-size:12px;padding:8px}header{gap:15px}aside{grid-row:1}h1{margin-bottom:10px}}
+</style>
+<header><strong>Rideplanner &nbsp; / &nbsp; 2027 Roadbook</strong><div id="duration" role="group" aria-label="Ride duration"></div><nav></nav></header>
+<div id="days"></div>
+<main>
+<figure><img id="frame" alt=""><figcaption><span id="caption"></span><span id="km"></span></figcaption><div id="small"></div></figure>
+<aside>
+<strong id="which"></strong><h1></h1>
+<p id="identity"></p>
+<h2 id="place"></h2>
+<div id="ruler"><b></b><i></i></div>
+<div class="row"><strong id="percent"></strong><small id="distance"></small></div>
+<h2>On the approach</h2><p id="ideas"></p><a id="source" target="_blank" rel="noopener">Local reference ↗</a>
+<div id="more"></div>
+</aside>
+</main>
+<footer><button id="prev">← Previous stage</button><small>Use ← → for stages and 1, 2, 3 for views</small><button id="next">Next stage →</button></footer>
+<small>These fictional courses use the game’s rider camera with the HUD hidden. Distances reflect a sample rider and vary with your settings. The streets and architecture are compressed interpretations.</small>
+<script>
+const days = /*STAGES*/[]
+let duration=0
+function caption(x, n){
+  if(x.minutes===20)return ['Early ride','Mid-ride','Landmark approach'][n]
+  const gap=x.images[n].offset
+  return Math.abs(gap)+' m '+(gap<0?'before':'past')
+}
+const tours = ['Giro delle Terre','Tour des Régions']
+const $ = q=>document.querySelector(q)
+const pad = n=>String(n).padStart(2,'0')
+function button(parent, text, click) {
+  const b=document.createElement('button')
+  b.textContent=text
+  b.onclick=click
+  $(parent).append(b)
+  return b
+}
+let pos=0, shot=2
+function active(selector,index){
+  Array.from($(selector).children).forEach((el,j)=>el.setAttribute('aria-pressed',j===index))
+}
+function frame(n){
+  shot=n
+  const x=days[pos].rides[duration]
+  $('#frame').src=x.images[n].src
+  $('#frame').alt=x.name+' · '+caption(x,n)
+  $('#caption').textContent=caption(x,n)+' · Rider camera'
+  $('#km').textContent=x.images[n].km+' km'
+  active('#small',shot)
+}
+function show(i){
+  pos=(i+days.length)%days.length
+  const t=Math.floor(pos/21), n=pos%21, x=days[pos]
+  const ride=x.rides[duration], pct=100*ride.sight/ride.total
+  active('#duration',duration)
+  document.body.style.setProperty('--accent',['#fa8ba6','#ffc95a'][t])
+  $('#which').textContent='Stage '+pad(n+1)+' / 21'
+  $('h1').textContent=ride.name
+  $('#identity').textContent=x.identity
+  $('#place').textContent=x.place
+  $('#ideas').textContent=x.treatment
+  $('#percent').textContent=pct.toFixed(1)+'% of route'
+  $('#distance').textContent=(ride.sight/1000).toFixed(2)+' of '+(ride.total/1000).toFixed(2)+' km'
+  $('#ruler b').style.width=$('#ruler i').style.left=pct+'%'
+  $('#source').href=x.source
+  $('#more').replaceChildren()
+  for(const [text,href] of x.extra){
+    const a=document.createElement('a')
+    a.textContent=text+' ↗'
+    a.href=href
+    a.target='_blank'
+    a.rel='noopener'
+    $('#more').append(document.createElement('br'),a)
+  }
+  active('nav',t)
+  active('#days',n)
+  $('#small').replaceChildren()
+  ride.images.forEach(({src},j)=>{
+    const img=new Image()
+    img.src=src
+    img.alt=''
+    button('#small',caption(ride,j),()=>frame(j)).prepend(img)
+  })
+  frame(shot)
+  location.hash='stage-'+(pos+1)
+}
+days[0].rides.forEach(({minutes},i)=>button('#duration',minutes+' min',()=>{
+  duration=i
+  shot=minutes===20?2:1
+  show(pos)
+}))
+tours.forEach((name,t)=>button('nav',name,()=>show(t*21)))
+for(let n=0;n<21;n++)button('#days',pad(n+1),()=>show(Math.floor(pos/21)*21+n))
+$('#prev').onclick=()=>show(pos-1)
+$('#next').onclick=()=>show(pos+1)
+onkeydown=e=>{
+  if(e.key==='ArrowRight')show(pos+1)
+  if(e.key==='ArrowLeft')show(pos-1)
+  if(['1','2','3'].includes(e.key))frame(Number(e.key)-1)
+}
+function jump(){const i=Number(location.hash.slice(7)); show(i>=1&&i<=days.length&&Number.isInteger(i)?i-1:0)}
+onhashchange=jump
+jump()
+</script></html>

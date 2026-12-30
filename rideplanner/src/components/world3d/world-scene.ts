@@ -27,7 +27,7 @@ import {
   WC_BARE_CODE, WC_SHRUB_CODE, type Chunk, type ChunkContent, type GroundLook, type SharedMats,
   type WorldEnv,
 } from '@terrae/engine/scene'
-import { livingLight } from '../../../packages/terrae-worlds/scenery'
+import { livingLight, tourAtmosphere } from '../../../packages/terrae-worlds/scenery'
 import { buildTraffic } from '../../../packages/terrae-cycling/riders'
 // The 3D world for one route: the renderer, sky, rider, ghosts and the fly loop (speed from the
 // planner physics at the chosen power, chase or drone camera), and the world itself streamed
@@ -149,6 +149,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const fjord = opts.openWorld?.world.def.id === 'norway' && enabled('w3dfjord')
   const sakura = opts.openWorld?.world.def.id === 'japan' && enabled('w3djapan')
   const broadcast = allStages || sakura || fjord || vignoble || redCentre || coastal || gardena || (opts.scenic === 'faucille' && enabled('w3dalpine'))
+  const scenicRegion = typeof opts.scenic === 'object' ? opts.scenic.region : opts.scenic
+  const stageSky = typeof opts.scenic === 'object' ? tourAtmosphere(opts.scenic.landmark) : undefined
   const introOn = !opts.scenic && new URLSearchParams(window.location.search).get('w3dintro') !== '0'
   if (introOn) {
     canvas.style.opacity = '0'
@@ -355,7 +357,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     const l = lightForSpec(spec, se)
     // Light across the limestone from open water. Leave solar and manual bearings alone.
-    if (!opts.openWorld && opts.scenic === 'garraf' && (spec === 'midday' || spec === 'morning')) l.az = 288
+    if (!opts.openWorld && scenicRegion === 'garraf' && (spec === 'midday' || spec === 'morning')) l.az = 288
     if (opts.openWorld && spec === 'midday') {
       // Raking light across the coast picks out the seaward faces of
       // village walls and throws the tree canopies across the lane.
@@ -368,7 +370,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       l.az = sakura ? 314 : fjord ? 320 : vignoble ? 120 : redCentre ? 216 : coastal ? 145 : gardena ? 151 : opts.openWorld || opts.scenic === 'garraf' ? l.az : 158
       l.el = sakura ? 36 : fjord ? 32 : vignoble ? 34 : redCentre ? 29 : gardena ? 39 : opts.openWorld ? 53 - .36 * latitude : 47
     }
-    const b = opts.openWorld ? scenicDaylight(l, spec) : skyInfo ? biomeSky(l, skyInfo, monthForPick(se, skyAt[1]), track.baseAlt) : l
+    const b = opts.openWorld ? scenicDaylight(l, spec) : stageSky ? stageSky.light(l, spec) : skyInfo ? biomeSky(l, skyInfo, monthForPick(se, skyAt[1]), track.baseAlt) : l
     return tuneThemeLight(weather ? weatherSky(b, weather) : b, theme)
   }
   const L = lightOf(lightSpec, season)
@@ -381,8 +383,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const k = visibility
     const f = scene.fog as THREE.Fog
     f.near = det.fogNearM * Math.min(1, k * 2)
-    f.far = (opts.scenic ? SCENIC_FOG.far : det.fogFarM) * k
-    if (opts.scenic) f.near = SCENIC_FOG.near * Math.min(1, k * 2)
+    f.far = (opts.scenic ? stageSky?.far ?? SCENIC_FOG.far : det.fogFarM) * k
+    if (opts.scenic) f.near = (stageSky ? stageSky.far * 0.05 : SCENIC_FOG.near) * Math.min(1, k * 2)
   }
   weatherFog()
   // e2e and review: the weather the world draws (the sky kind, or fair when none applies)
@@ -789,8 +791,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   let cloudX = 0
   let cloudZ = 0
-  const cover = skyInfo ? cloudCover(skyInfo, monthForPick(season, skyAt[1]), season) : 1
-  const clouds = makeClouds(track, toon, cover, det.tier === 'epic', opts.openWorld ? 'cumulus' : false, true)
+  const cover = stageSky ? stageSky.cover : skyInfo ? cloudCover(skyInfo, monthForPick(season, skyAt[1]), season) : 1
+  const clouds = makeClouds(track, toon, cover, det.tier === 'epic', opts.openWorld || stageSky ? 'cumulus' : false, true)
   // The shade of the clouds overhead follows the same cover (a near-empty desert sky casts little);
   // real weather sets it from its cloud cover, none under a sky with no sun to cast it
   const applyWeatherShade = () => {
@@ -831,7 +833,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let racerProvider: RacerProvider | null = null
   // ...and its props (race-props-scene.ts). Review: ?w3dprops=moto rides the moto with a sample slate
   const raceGround = landscape && 'groundY' in landscape ? landscape.groundY : groundY
-  const raceProps = buildRaceProps(scene, track, toon, raceGround, gd.hiPolyRiders ? 2.5 : 1)
+  const raceProps = buildRaceProps(scene, track, toon, raceGround, gd.hiPolyRiders ? 2.5 : 1, stageSky?.flags)
   let racePropsProvider: RacePropsProvider | null = null
   // A time trial (tt-scene.ts): the start ramp and house, the clock, the following car; the
   // racers and our rider on TT bikes. `ttNow`: last frame's (our rider is placed before the props are read)
@@ -1233,7 +1235,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const checkSide = () => {
     if (sideParam === 'left' || sideParam === 'right') return setDrivingSide(sideParam)
     const [lng, lat] = route.proj.toLngLat(rider.group.position.x, rider.group.position.z)
-    setDrivingSide(opts.openWorld ? (['japan', 'dales', 'outback', 'bali', 'newzealand', 'scotland', 'nepal', 'cape', 'marches'].includes(opts.openWorld.world.def.id) ? 'left' : 'right') : opts.scenic ? (opts.scenic === 'outback' || opts.scenic === 'dales' ? 'left' : 'right')
+    setDrivingSide(opts.openWorld ? (['japan', 'dales', 'outback', 'bali', 'newzealand', 'scotland', 'nepal', 'cape', 'marches'].includes(opts.openWorld.world.def.id) ? 'left' : 'right') : opts.scenic ? (opts.scenic === 'outback' || scenicRegion === 'dales' ? 'left' : 'right')
       : biomeAt(lng, lat, track.baseAlt + rider.group.position.y).drivingSide)
   }
   // At a chunk seam one wheel can be on the next mesh. Reject other
@@ -1306,13 +1308,20 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   function updateCamera(dt: number) {
     const R = rider.group.position
     const inTunnel = stretchAt(stretches, state.s, 'tunnel', 8) !== null
+    const framing = state.cam === 'chase' && !inTunnel && landscape && 'chaseFrame' in landscape
+      ? landscape.chaseFrame(state.s) : undefined
     const close = broadcast && state.cam === 'chase' && !inTunnel && !ttNow && camera.aspect > 1.2
     const grade = gradeAt(track, state.s)
     if (state.cam === 'chase' || inTunnel) {
       const [tx, tz] = tangentAt(track, state.s + (reducedMotion || inTunnel ? 4 : previewDistance(state.v, state.lean)), 10)
       const gr = Math.max(0, grade)
-      const boom = close ? CLOSE_CHASE.back : opts.openWorld ? CHASE_BACK_M + .71 : CHASE_BACK_M
-      want.set(R.x - tx * boom, R.y + CHASE_UP_M + (opts.openWorld ? .46 : 0) + gr * 6 + (reducedMotion || inTunnel ? 0 : surfaceMotion(surface.idAt(state.s), state.s, state.v)), R.z - tz * boom)
+      const boom = close ? CLOSE_CHASE.back : opts.openWorld ? CHASE_BACK_M + .71 : CHASE_BACK_M + (framing?.back ?? 0)
+      want.set(R.x - tx * boom, R.y + CHASE_UP_M + (opts.openWorld ? .46 : 0) + (stageSky ? -grade * boom : gr * 6) + (reducedMotion || inTunnel ? 0 : surfaceMotion(surface.idAt(state.s), state.s, state.v)), R.z - tz * boom)
+      if (framing) {
+        want.x -= tz * framing.side
+        want.z += tx * framing.side
+        want.y += framing.up
+      }
       if (close) {
         // Offset the chase slightly to the right so the riders ahead remain visible.
         want.x -= tz * CLOSE_CHASE.right
@@ -1362,6 +1371,14 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       camLook.set(R.x, R.y + chaseAimHeight(distance), R.z)
     } else if (state.cam === 'chase' || inTunnel) aimChase(camPos, R, fov, camLook)
     else camLook.lerp(wantLook, k)
+    if (framing) {
+      // Pan relative to the damped rider direction, before the free-look orbit.
+      const dx = camLook.x - camPos.x, dz = camLook.z - camPos.z
+      const yaw = framing.yaw * Math.min(1, camera.aspect / 1.55)
+      camLook.x = camPos.x + dx * Math.cos(yaw) - dz * Math.sin(yaw)
+      camLook.z = camPos.z + dz * Math.cos(yaw) + dx * Math.sin(yaw)
+      camLook.y += Math.hypot(dx, dz) * framing.pitch
+    }
     // Free look: orbit the normal view around the rider, kept apart from camPos so the normal
     // view's smoothing carries on underneath and the way back has nothing to undo. The ground
     // and the occluders are the live chunks' (groundY, clearFraction): the look reaches no further
@@ -1556,7 +1573,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       townUntil = 0
     }
     const caller = raceProps.callerAt(state.s) ?? (landscape?.callerAt?.(state.s))
-    let region: string = opts.openWorld?.world.def.id ?? opts.scenic ?? ''
+    let region: string = opts.openWorld?.world.def.id ?? scenicRegion ?? ''
     if (caller && !region) {
       const [lng, lat] = route.proj.toLngLat(caller.x, caller.z)
       region = biomeAt(lng, lat, track.baseAlt + caller.y).country ?? ''

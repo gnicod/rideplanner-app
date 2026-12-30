@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grand Tours 2027 · Rider camera</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--accent:#ffdb58;--ink:#f7f5eb;--muted:#aabeba;--line:#364845}
+body{margin:0 auto;width:min(1440px,96%);padding:24px 12px 64px;font:15px/1.5 system-ui,sans-serif;background:#0d1919;color:var(--ink)}
+button,a{font:inherit;font-weight:650;color:var(--ink);cursor:pointer;text-underline-offset:4px}
+button{border:1px solid var(--line);border-radius:6px;padding:8px 13px;background:#1a2a29}
+button:hover,a:hover,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button[aria-pressed=true]{color:#10221e;background:var(--accent);border-color:var(--accent)}
+header,nav,footer,.line,section{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-top:4px solid var(--accent);padding:17px 0}
+nav{gap:5px;justify-content:start}h1{font-size:clamp(24px,3vw,42px);letter-spacing:-.04em;line-height:1.13;margin:6px 0}
+b,small,a{color:var(--accent)}
+small,b{font-size:12px;font-weight:750;letter-spacing:1.6px;text-transform:uppercase}
+#days{display:grid;grid-template-columns:repeat(21,1fr);margin:0 0 23px}
+#days button{padding:7px 2px;font-variant-numeric:tabular-nums}
+#shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px auto}
+[hidden]{display:none}figure{margin:0;min-width:0}img{width:100%;display:block;cursor:zoom-in;border-radius:6px;aspect-ratio:16/9;object-fit:contain}
+img:fullscreen{background:#070909;cursor:zoom-out}
+figcaption{font-size:16px;font-weight:620;padding:0 0 8px}article{display:flex;flex-direction:column;gap:12px}
+#spots{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));align-items:stretch}
+#spots button{padding:6px;border-radius:7px;text-align:left;font-size:14px;line-height:1.35}
+#spots img{cursor:pointer;margin-bottom:6px;border-radius:4px}
+#spots span{display:block;margin:4px}
+footer{padding-top:15px;border-top:1px solid var(--line);margin-top:22px}
+p{color:var(--muted);margin:3px 0}#note{max-width:950px}
+.kit{display:inline-block;width:17px;height:16px;margin:0 5px -2px 6px;clip-path:polygon(0 23%,30% 0,40% 14%,60% 14%,70% 0,100% 23%,92% 49%,80% 45%,80% 100%,20% 100%,20% 45%,8% 49%)}
+@media(max-width:930px){#days{grid-template-columns:repeat(7,1fr)}#spots{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:730px){body{padding:12px 8px 40px}#shots{grid-template-columns:1fr}#spots{grid-template-columns:repeat(2,minmax(0,1fr))}button{padding:8px}figcaption{font-size:14px}header b{width:100%}}
+</style>
+<main><header><b>2027 &nbsp; / &nbsp; Rider camera</b>
+<nav aria-label="Tour"><button id="tour">Tour des Régions</button><button id="giro">Giro delle Terre</button></nav>
+<nav aria-label="Kits"><a href="Maillots.jpg">All eight jerseys ↗</a>&nbsp; <!-- VIDEO --></nav></header>
+<nav aria-label="Stage" id="days"></nav>
+<section><div><small id="meta"></small><h1></h1></div>
+<nav id="duration" aria-label="Duration"></nav></section>
+<div class="line"><p id="classification"></p><a id="source">GPX · Cyclingstage ↗</a></div>
+<div class="line"><nav id="view" aria-label="Rider view" hidden></nav><span id="crossing" hidden><!-- CROSSING --></span></div>
+<div id="shots"></div>
+<article><div class="line"><b>Along the route</b><a id="compare">Compare the main landmark</a></div>
+<nav id="spots" aria-label="Locations"></nav>
+<p id="note"></p>
+<p>Rider views from shortened courses. Passage kilometres refer to the full GPX. The jerseys are examples. In a race the standings decide who wears each one.</p></article>
+<footer><button id="prev">← Previous stage</button><a id="all">Full stage gallery ↗</a>
+<a href="Photographic-roadbook.html">Real photo comparisons ↗</a><button id="next">Next stage →</button></footer>
+<p>Includes location and elevation data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+</main>
+<script type="application/json" id="data">/* DATA */</script>
+<script>
+const rows=JSON.parse(document.getElementById('data').textContent)
+const $=q=>document.querySelector(q), pad=i=>String(i).padStart(2,'0')
+const ink=[['#f6d32d','#2fa84f','radial-gradient(#d41936 30%,white 32%) 0 0/6px 6px','#f4f4f4'],['#ff95bf','#b52480','#1781da','#f4f4f4']]
+const jerseys=[['Maillot jaune','Maillot vert','Maillot à pois','Maillot blanc'],['Maglia rosa','Maglia ciclamino','Maglia azzurra','Maglia bianca']]
+const durations=[20,30,45]
+const initialView=location.pathname.endsWith('/Stage-comparisons.html')?featured(1,8):''
+let giro,day,m,spot,compare
+function go(g,d,t,s){return '#'+[g?'giro':'tour',((d-1+21)%21)+1,t,s].join('-')}
+function featured(g,d){
+ const focus=rows[(g?0:21)+((d-1+21)%21)].comparison?.featured
+ return focus ? go(g,d,20,focus)+'-before' : go(g,d,20,0)
+}
+function move(d){location.hash=compare?featured(giro,d):go(giro,d,m,0)}
+function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+for(let j=1;j<=21;j++)$('#days').append(button(pad(j),()=>move(j)))
+for(const t of durations)$('#duration').append(button(t+' min',()=>location.hash=go(giro,day,t,spot)))
+function pressed(node,on){node.setAttribute('aria-pressed',String(on))}
+function draw(){
+ const [name,d,t,s,view]=(location.hash||initialView).slice(1).split('-')
+ giro=Number(name==='giro')
+ day=Number.isInteger(+d)&&d>=1&&d<=21?+d:giro?8:21
+ m=durations.includes(+t)?+t:20
+ const r=rows[(giro?0:21)+day-1],v=r.variants[m]
+ spot=Number.isInteger(+s)&&s>=0&&s<=v.locations.length?+s:2
+ const old=r.comparison?.photos[spot-1]
+ compare=Boolean(old&&m===20&&view==='before')
+ $('#crossing').hidden=v.locations[spot-1]?.name!=='Ponte Real Ferdinando'
+ const choices=$('#view')
+ choices.replaceChildren()
+ choices.hidden=!r.comparison
+ const ride=button('Approach',()=>location.hash=go(giro,day,m,spot||r.comparison.featured))
+ const previous=button('Before & after · 20 min',()=>location.hash=old?go(giro,day,20,spot)+'-before':featured(giro,day))
+ pressed(ride,!compare&&spot!==0)
+ pressed(previous,compare)
+ choices.append(ride,previous)
+ const j=['yellow','green','polka','white'].indexOf(r.jersey)
+ document.documentElement.style.setProperty('--accent',giro?'#ffa6c8':'#ffdb58')
+ pressed($('#giro'),giro===1);pressed($('#tour'),giro===0)
+ Array.from($('#days').children).forEach((el,k)=>pressed(el,k+1===day))
+ Array.from($('#duration').children).forEach((el,k)=>pressed(el,durations[k]===m))
+ $('#meta').textContent='Stage '+pad(day)+'   /   '+v.km+' km in game'
+ $('h1').textContent=v.name
+ $('#classification').innerHTML='<i class="kit"></i>'+jerseys[giro][j]+' · '+['Overall','Points','Mountains','Youth'][j]
+ $('.kit').style.background=ink[giro][j]
+ $('#note').textContent=spot?(v.locations[spot-1].note||''):r.note
+ $('#note').hidden=!$('#note').textContent
+ $('#source').href=r.url
+ $('#compare').href=go(giro,day,20,0)
+ $('#all').href=(giro?'Giro':'Tour')+'-passage-gallery.html#stage-'+day
+ const url=i=>v.path+'-'+i+'.jpg'
+ const main=m===20?2:1
+ $('#shots').replaceChildren()
+ function shot(file,title){
+  const fig=document.createElement('figure'), cap=document.createElement('figcaption'),img=new Image()
+  img.src=file;img.alt=cap.textContent=title;img.onclick=()=>document.fullscreenElement?document.exitFullscreen():img.requestFullscreen()
+  fig.append(cap,img);$('#shots').append(fig)
+ }
+ if(spot===0){
+   if(m===20)shot(r.old,'Before · '+r.place)
+   else shot(url(0),'Approach · '+r.place)
+   shot(url(main),(m===20?'Now':'Closer')+' · '+r.mode)
+ }else{
+   const z=v.locations[spot-1],n=v.first+2*(spot-1)
+   if(compare){
+     shot(old,'Before · '+z.name)
+     shot(url(n+1),'Now · km '+z.km)
+   }else{
+     shot(url(n),'Approach · km '+z.km)
+     shot(url(n+1),z.name)
+   }
+ }
+ $('#spots').replaceChildren()
+ function card(n,title,src){
+  const b=button('',()=>location.hash=go(giro,day,m,n)+(n&&compare?'-before':'')),pic=new Image(),caption=document.createElement('span')
+  caption.textContent=title;pic.src=src;pic.alt='';b.append(pic,caption);pressed(b,n===spot);$('#spots').append(b)
+ }
+ v.locations.forEach((p,k)=>card(k+1,p.name,url(v.first+k*2+1)))
+ card(0,r.place,url(main))
+}
+$('#tour').onclick=()=>location.hash=compare?featured(0,21):go(0,21,m,2)
+$('#giro').onclick=()=>location.hash=compare?featured(1,8):go(1,8,m,2)
+$('#prev').onclick=()=>move(day-1);$('#next').onclick=()=>move(day+1)
+window.onhashchange=draw
+window.onkeydown=e=>{if(e.key==='ArrowRight')move(day+1);if(e.key==='ArrowLeft')move(day-1)}
+draw()
+</script></html>

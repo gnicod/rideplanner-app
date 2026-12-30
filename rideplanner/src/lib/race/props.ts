@@ -8,7 +8,7 @@ import { worldKit } from './championships'
 // The props module draws; nothing here knows about three.js.
 
 import type { RacerAppearance } from '../world3d/ghost-riders'
-import { JERSEY_COLOURS } from './jerseys'
+import { jerseyColours } from './jerseys'
 import type { TTProp as BaseTTProp, MotoProp, LineProp, PodiumStep, TeamCarProp, RaceProps } from '../../../packages/terrae-cycling'
 import { motoGroup } from './moto'
 import { results, type GroupLabel, type Race, type SlateGroup } from './race'
@@ -40,7 +40,7 @@ export function racerAppearance(race: Race, id: number): RacerAppearance & { col
   const team = field.teams.find(t => t.id === field.riders[id].team)
   const jersey = config.jerseys?.[id]
   const paint = worldKit(config, field.riders[id])
-  const colour = jersey ? JERSEY_COLOURS[jersey] : championBase(paint) ?? team?.kit.primary ?? '#888888'
+  const colour = jersey ? jerseyColours(race.data.config.jerseyPalette)[jersey] : championBase(paint) ?? team?.kit.primary ?? '#888888'
   const teamJersey = team?.isUser ? config.playerTeam?.kit : undefined
   return { ...(paint ? { worldKit: paint } : {}), teammate: config.worldField ? false : team?.isUser, teamJersey, secondary: team?.kit.secondary, jersey, colour }
 }
@@ -133,7 +133,7 @@ export function raceProps(race: Race, offsetM: number): RaceProps {
     }
   }
   const user = data.field.riders[data.userId]
-  return { ...(user ? { userWorldKit: worldKit(data.config, user) } : {}),
+  return { jerseyPalette: data.config.jerseyPalette, ...(user ? { userWorldKit: worldKit(data.config, user) } : {}),
     ...(data.config.worldField ? {
       worldsStartM: offsetM,
       ...(data.config.worldField.domestic

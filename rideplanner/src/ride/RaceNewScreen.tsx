@@ -1,3 +1,8 @@
+import { JerseyBadge } from '../components/race-mode/JerseyBadge'
+import { JERSEYS } from '../lib/race/jerseys'
+import { buildCourse } from '../lib/race/course'
+import { grandSprintPlan } from '../lib/race/grand-sprints'
+import { GRAND_TOURS, grandStages } from './grand-tours'
 import { nationalChampionships } from '../lib/race/nationals'
 import { readNation } from '../lib/race/nationality'
 import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
@@ -125,7 +130,9 @@ export default function RaceNewScreen({
   const [target, setTarget] = useState<typeof QUICK_MINUTES[number]>(30)
   const [minutes, setMinutes] = useState<StageRaceDuration>(initialMinutes ?? 30)
   const presetTour = TOURS.find(item => item.id === tourId) ?? globalTour ?? calTour
-  const tour = region ?? presetTour
+  const grand = GRAND_TOURS.find(item => item.id === tourId)
+  const timedTour = grand ?? region
+  const tour = timedTour ?? presetTour
   registerRaceStrings()
   const { t } = useTranslation()
   const { getToken, isAuthenticated } = useAuth()
@@ -159,15 +166,24 @@ export default function RaceNewScreen({
   const edition = worlds?.edition
   const discipline = worlds?.discipline
   const timed = useMemo(() => {
-    if (!region && !(edition && discipline)) return
+    if (!timedTour && !(edition && discipline)) return
     const rider = riderFrom({ weightKg: user.kg, ftpW: seedFtpW }, { effort: 'race' })
-    const stages = region ? regionalStages(region, minutes, rider)
+    const stages = grand ? grandStages(grand, minutes, rider) : region ? regionalStages(region, minutes, rider)
       : [championshipCourse(edition!, discipline!, minutes, rider)]
     return {
+      stages,
       picks: stages.map(stage => previewStage(stage, rider)),
       formats: stages.map(stage => stage.format),
+      gates: grand && stages.map(stage => {
+        if (typeof stage.style !== 'object') return []
+        if (stage.format === 'itt') {
+          return buildCourse(scenicRoute(stage).elevationData, { timeTrial: true }).lines
+            .filter(line => line.kind === 'checkpoint').map(line => line.at)
+        }
+        return grandSprintPlan(stage.style.landmark, stage.km * 1000)?.sprintsAt ?? []
+      }),
     }
-  }, [region, edition, discipline, minutes, user.kg, seedFtpW])
+  }, [grand, region, edition, discipline, minutes, user.kg, seedFtpW])
   const picks = timed?.picks ?? customPicks
   const formats = timed?.formats ?? customFormats
 
@@ -262,7 +278,7 @@ export default function RaceNewScreen({
           country, domestic: !!worlds.nation, discipline: worlds.discipline, defender: current[worlds.discipline]?.winner,
         } } : {}),
         previousOpponents: previousOpponents(races), size: domesticSize ?? size, difficulty: 'amateur', tier: difficulty, mix, teammates, adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
-      const raceName = region ? `${region.name} · ${picks.length} × ${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
+      const raceName = timedTour ? `${timedTour.name} · ${picks.length} × ${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
       const { race } = await createRace({ clientId: worlds ? (worlds.nation ? 'nationals-' : 'worlds-') + clientId : clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
       navigate({ name: 'race', id: race.clientId })
@@ -282,15 +298,21 @@ export default function RaceNewScreen({
       <h1 className={TAB_TITLE + ' mt-1'}>{tour?.name ?? t('rideApp.newRaceTitle')}</h1>
 
       <div className="mt-5 flex flex-col gap-7">
-        {(region || worlds) && (
+        {(timedTour || worlds) && (
           <Choice label={t('rideApp.stageLength')} value={minutes} options={STAGE_RACE_DURATIONS}
             text={min => t('rideApp.scenicMinutes', { min })} onPick={setMinutes} testId={worlds ? "championship-duration" : "regional-duration"} />
         )}
         {worlds ? null : tour ? (
           <p className="text-sm text-text-muted">
-            {region && <strong className="mb-1 block text-text-main tabular-nums" aria-live="polite">
+            {timedTour && <strong className="mb-1 block text-text-main tabular-nums" aria-live="polite">
               {t('rideApp.stageCount', { count: picks.length })} · ~{formatDuration(minutes * picks.length * 60)} · +{picks.reduce((sum, stage) => sum + (stage.elevationGain ?? 0), 0)} m
             </strong>}
+            {grand && <span className="mb-2 flex flex-wrap gap-x-4 gap-y-2 text-[13px]" data-testid="grand-jerseys">
+              {JERSEYS.map((j, i) => <span key={j} className="inline-flex items-center gap-1">
+                <JerseyBadge jersey={j} palette={grand.id === 'giro-2027' ? 'giro' : 'tour'} size={21} />
+                {t('raceMode.' + ['gc', 'pointsTab', 'komTab', 'youngTab'][i])}
+              </span>)}
+            </span>}
             {globalTour
               ? `${t('rideApp.stageCount', { count: globalTour.stages.length })} · ${t('rideApp.scenicMinutes', { min: globalTour.targetMinutes })} · ${t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}`
               : t(isAuthenticated ? 'rideApp.accountProgress' : 'rideApp.tourLocal')}
@@ -337,6 +359,9 @@ export default function RaceNewScreen({
           </div>
           <ol className="flex flex-col gap-1.5" data-testid="race-new-stages">
             {picks.map((r, i) => {
+              const gates = timed?.gates?.[i]
+              const timedCheck = formats[i] === 'itt'
+              const gateColour = timedCheck ? '#bd2932' : grand?.id === 'giro-2027' ? '#b52480' : '#068444'
               const scenicId = scenicIdFromRouteId(r.id)
               const spec = scenicId ? getScenicRide(scenicId) : undefined
               return (
@@ -356,10 +381,20 @@ export default function RaceNewScreen({
                         </>
                       )}
                     </span>
+                    {gates && gates.length > 0 && (
+                      <span className="mt-1 flex items-center gap-1.5 text-[13px] font-medium tabular-nums">
+                        <span className="h-2 w-2 shrink-0 rounded-full" aria-hidden="true" style={{ backgroundColor: gateColour }} />
+                        {t(timedCheck ? 'raceMode.checkKm' : 'raceMode.sprintKm', {
+                          km: gates.map(d => (d / 1000).toFixed(2)).join(' · '),
+                        })}
+                      </span>
+                    )}
                     {kind === 'stage' && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-accent"
                       aria-label={t('rideApp.rideSolo') + ' · ' + r.name}
                       href={hrefFor(scenicId ? { name: 'scenic', id: scenicId } : { name: 'route', id: r.id })}>{t('rideApp.rideSolo')}</a>}
                   </span>
+                  {grand && timed && <StageProfile heights={timed.stages[i].heights}
+                    gates={gates ?? []} colour={gateColour} length={r.totalDistance} />}
                   {!tour && <>
                   {kind === 'stage' && (
                     <button type="button" onClick={() => flip(i)} aria-pressed={formats[i] === 'itt'} data-testid="race-new-stage-format" className="min-h-11 shrink-0 rounded-lg border border-border-strong px-2.5 text-[13px] font-semibold aria-pressed:bg-accent aria-pressed:text-accent-foreground focus-visible:outline-2 focus-visible:outline-accent">
@@ -463,4 +498,26 @@ export default function RaceNewScreen({
       </footer>
     </main>
   )
+}
+
+function StageProfile({ heights, gates, colour, length }: {
+  heights: number[]
+  gates: number[]
+  colour: string
+  length: number
+}) {
+  const low = Math.min(...heights)
+  const scale = 44 / Math.max(130, Math.max(...heights) - low)
+  const points = heights.map((h, i) => `${i * 144 / (heights.length - 1)},${48 - (h - low) * scale}`).join(' ')
+  return <svg aria-hidden="true" viewBox="0 0 144 52" className="mr-2 w-20 shrink-0 text-accent sm:w-40">
+    <polygon points={`0,51 ${points} 144,51`} fill="currentColor" fillOpacity=".18" />
+    <polyline points={points} fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="2.5" />
+    {gates.map(at => {
+      const x = at / length * 144
+      return <g key={at} stroke={colour}>
+        <path d={`M${x},9V51`} strokeWidth="1.8" />
+        <circle cx={x} cy={8} r={5.5} fill={colour} stroke="white" strokeWidth="1.5" />
+      </g>
+    })}
+  </svg>
 }

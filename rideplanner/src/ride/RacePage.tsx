@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../hooks/use-auth'
 import { coreSummary, linesFromWire, type StandingKind } from '../lib/race/stage-race'
 import { clockText } from '../lib/race/race-view'
-import type { Jersey } from '../lib/race/jerseys'
+import { jerseyPalette, type Jersey } from '../lib/race/jerseys'
 import { raceDifficulty } from '../lib/race/difficulty'
 import { loadUcrStandings, type UcrSeasonSummary } from '../lib/race/ucr'
 import { DifficultyChip } from '../components/race-mode/DifficultyChip'
@@ -81,6 +81,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
   }
   const race = loaded.value
   const sum = coreSummary(race)
+  const palette = jerseyPalette(race.stages[0]?.routeId)
   const oneDay = race.kind === 'one-day'
   const wires = race.stageResults ?? []
   const shownStage = resultStage ?? wires.length
@@ -123,7 +124,7 @@ export default function RacePage({ clientId }: { clientId: string }) {
             )}
             {!oneDay && sum.jerseys.length > 0 && (
               <span className="ml-auto flex items-center gap-1 self-center">
-                {sum.jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={26} />)}
+                {sum.jerseys.map((j) => <JerseyBadge palette={palette} key={j} jersey={j} size={26} />)}
               </span>
             )}
           </div>
@@ -147,12 +148,12 @@ export default function RacePage({ clientId }: { clientId: string }) {
             <div role="tablist" aria-label={t('raceMode.standingsTab')} className="mb-3 grid grid-cols-4 gap-1.5">
               {STANDINGS.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={standing === k} onClick={() => setStanding(k)} className={CHIP}>
-                  <JerseyBadge jersey={STANDING_JERSEY[k]} size={16} decorative />
+                  <JerseyBadge palette={palette} jersey={STANDING_JERSEY[k]} size={16} decorative />
                   {t(STANDING_KEY[k])}
                 </button>
               ))}
             </div>
-            {race.state.done > 0 ? <StandingsTable state={race.state} kind={standing} riderHref={riderHref} /> : <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-[15px] text-text-muted">{t('raceMode.notRidden')}</p>}
+            {race.state.done > 0 ? <StandingsTable palette={palette} state={race.state} kind={standing} riderHref={riderHref} /> : <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-[15px] text-text-muted">{t('raceMode.notRidden')}</p>}
           </>
         )}
         {tab === 'results' && (wires.length === 0 ? <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-[15px] text-text-muted">{t('raceMode.notRidden')}</p> : (

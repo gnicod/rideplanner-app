@@ -3,8 +3,10 @@
 // the per-stage results), and the flow from stage to stage. Pure and JSON-serialisable: the
 // simulation runs on the client, the server only keeps the document.
 
+import { grandCourse } from '../../ride/grand-tours'
+import { grandSprintPlan } from './grand-sprints'
 import type { ElevationSample } from '../climbs'
-import type { Jersey } from './jerseys'
+import { jerseyPalette, type Jersey } from './jerseys'
 import { adaptiveStartOrder, isHillyProfile, reverseGcOrder, strengthOrder, type RaceFormat } from './itt'
 import { results, type Race, type RaceConfig } from './race'
 import { clockText, resultLines, type ResultLine } from './race-view'
@@ -109,7 +111,7 @@ export function nextStage(doc: RaceDoc): NextStage | null {
   const i = doc.state.done
   // The jersey holders wear their jerseys on the road from stage 2
   const jerseys = i > 0 ? jerseysWorn(standings(doc.state)) : undefined
-  return { n: i + 1, stage: doc.stages[i], config: { ...nextStageConfig(doc.state), ...(jerseys ? { jerseys } : {}) }, seed: nextStageSeed(doc.state) }
+  return { n: i + 1, stage: doc.stages[i], config: { ...nextStageConfig(doc.state), ...stageKit(doc.stages[i]), ...(jerseys ? { jerseys } : {}) }, seed: nextStageSeed(doc.state) }
 }
 
 /** The document after a finished stage race (`race` from createRace with nextStage's config and seed) */
@@ -126,6 +128,13 @@ export function applyStageToDoc(doc: RaceDoc, race: Race, rideId?: string): Race
     lines: resultLines(race),
   }
   return { ...doc, state, results: [...doc.results, stageResult], status: state.done >= doc.stages.length ? 'done' : 'active' }
+}
+
+function stageKit({ routeId, distanceM }: { routeId: string; distanceM: number }) {
+  const style = grandCourse(routeId)?.style
+  const plan = grandSprintPlan(typeof style === 'object' ? style.landmark : undefined, distanceM)
+  if (plan) return { jerseyPalette: plan.palette, course: { sprintsAt: plan.sprintsAt } }
+  return jerseyPalette(routeId) === 'giro' ? { jerseyPalette: 'giro' as const } : {}
 }
 
 /** The jerseys a rider holds now */
@@ -280,7 +289,7 @@ export function nextStageRef(core: RaceCore): NextStageRef | null {
     routeId: core.stages[i].routeId,
     name: core.stages[i].name,
     format,
-    config: { ...config, ...(jerseys ? { jerseys } : {}), ...(format === 'itt' ? { format, ...(startOrder ? { startOrder } : {}) } : {}) },
+    config: { ...config, ...stageKit(core.stages[i]), ...(jerseys ? { jerseys } : {}), ...(format === 'itt' ? { format, ...(startOrder ? { startOrder } : {}) } : {}) },
     seed: nextStageSeed(core.state),
   }
 }

@@ -12,6 +12,7 @@ import { raceDifficulty } from '../lib/race/difficulty'
 import { loadUcrStandings, type UcrSeasonSummary } from '../lib/race/ucr'
 import { CALENDAR_TEMPLATES } from '../lib/race/world-calendar'
 import { DifficultyChip } from '../components/race-mode/DifficultyChip'
+import { jerseyColours, jerseyPalette } from '../lib/race/jerseys'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { KitDot } from '../components/race-mode/StandingsTable'
 import { registerRaceStrings } from '../components/race-mode/strings'
@@ -125,7 +126,7 @@ export function RacesSection() {
                         {oneDay ? t('rideApp.raceHub.activeOneDay') : t('rideApp.raceHub.activeStageRace')}
                       </span>
                       <DifficultyChip difficulty={raceDifficulty(race)} />
-                      {!oneDay && sum.jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={20} />)}
+                      {!oneDay && sum.jerseys.map((j) => <JerseyBadge palette={jerseyPalette(race.stages[0]?.routeId)} key={j} jersey={j} size={20} />)}
                     </div>
                     <a href={hrefFor({ name: 'race', id: race.clientId })} className="mt-2 block font-display text-[26px] font-bold leading-tight text-text-main hover:text-accent">
                       {race.name}
@@ -204,6 +205,7 @@ export function RacesSection() {
             const done = sum ? sum.stagesDone : it.where === 'account' ? it.done : 0
             const progress = t('raceMode.stagesDone', { done, total })
             const jerseys = sum && !oneDay ? sum.jerseys : []
+              const palette = it.where === 'local' ? jerseyPalette(it.race.stages[0]?.routeId) : undefined
             return (
               <li key={id}>
                 <a href={hrefFor({ name: 'race', id })} className={`${CARD_LINK} items-stretch`} data-testid="ride-race-item">
@@ -220,7 +222,7 @@ export function RacesSection() {
                     {(total > 1 || jerseys.length > 0) && (
                       <span className="mt-1 flex min-h-5 items-center gap-2">
                         <StageProgress done={done} total={total} label={progress} />
-                        {jerseys.map((j) => <JerseyBadge key={j} jersey={j} />)}
+                        {jerseys.map((j) => <JerseyBadge palette={palette} key={j} jersey={j} />)}
                       </span>
                     )}
                   </span>
@@ -248,10 +250,11 @@ export function RacesSection() {
               const oneDay = it.where === 'local' && it.race.kind === 'one-day'
               const fieldSize = it.where === 'local' ? it.race.state.field.riders.length : 0
               const jerseys = sum && !oneDay ? sum.jerseys : []
+              const palette = it.where === 'local' ? jerseyPalette(it.race.stages[0]?.routeId) : undefined
               return (
                 <li key={id}>
                   <a href={hrefFor({ name: 'race', id })} className={CARD_LINK} data-testid="ride-race-item">
-                    <KitDot colour={jerseys.length > 0 ? '#f5c400' : '#e0187a'} />
+                    <KitDot colour={jerseys.length > 0 ? jerseyColours(palette)[jerseys[0]] : '#e0187a'} />
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-[15px] font-semibold">{name}</span>
@@ -259,7 +262,7 @@ export function RacesSection() {
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-text-muted">
                         <span>{oneDay ? t('rideApp.oneDay') : t('rideApp.stageCount', { count: sum?.stagesTotal ?? (it.where === 'account' ? it.stages : 1) })}</span>
-                        {jerseys.map((j) => <JerseyBadge key={j} jersey={j} size={14} />)}
+                        {jerseys.map((j) => <JerseyBadge palette={palette} key={j} jersey={j} size={14} />)}
                       </span>
                     </span>
                     {sum && sum.gcPlace > 0 && (

@@ -69,7 +69,7 @@ export function villageLife(root: THREE.Group) {
   // Keep the original material patches, including seasonal snow and cloud
   // shadows. A separate program only touches models with Blender groups.
   function material(name: string, base: THREE.MeshLambertMaterial) {
-    const kind = name === 'roe' || name === 'fawn' ? 'deer' : name === 'cow' || name === 'montbeliarde' ? 'cow' : name === 'walker' || name === 'sheep' ? name : 'window'
+    const kind = name === 'roe' || name === 'fawn' ? 'deer' : name === 'cow' || name === 'montbeliarde' ? 'cow' : name === 'fan' || name === 'walker' || name === 'sheep' ? name : 'window'
     const key = base.uuid + kind
     const old = materials.get(key)
     if (old) return old
@@ -92,7 +92,10 @@ export function villageLife(root: THREE.Group) {
         float t = villageTime + phase;
         float nearK = villageMotion * (1. - smoothstep(65.,125.,distance(cameraPosition, (modelMatrix*instanceMatrix[3]).xyz)));
         if (nearK > 0. && aPart < -.5) {
-          ${kind === 'deer' ? `
+          ${kind === 'fan' ? `
+            float wave = .39 * nearK * sin(t*5.1 + sign(position.x)*.8);
+            transformed.xy = turnPart(position.xy,vec2(.17*sign(position.x),1.25),wave);
+          ` : kind === 'deer' ? `
             vec3 eye = cameraPosition - (modelMatrix*instanceMatrix[3]).xyz;
             float rangeM = length(eye);
             float graze = smoothstep(-.2,.65,sin(t*.54)) * smoothstep(13.,36.,rangeM);
