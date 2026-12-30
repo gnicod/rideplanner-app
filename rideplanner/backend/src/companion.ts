@@ -1,4 +1,4 @@
-import { AccountRides, type CompanionTickets } from './companion-account'
+import { AccountRides, launchMenu, type CompanionTickets } from './companion-account'
 import { randomBytes, randomInt } from 'node:crypto'
 import type { Server as HttpServer } from 'node:http'
 import { Server, type Socket } from 'socket.io'
@@ -80,7 +80,8 @@ export function attachCompanion(server: HttpServer, origins: string[], tickets?:
 
   io.on('connection', (socket) => {
     const { role, code, token } = socket.handshake.auth
-    const host = role === 'host'
+    const launcher = role === 'launcher'
+    const host = role === 'host' || launcher
     let budget = 30
     let at = Date.now()
     socket.use((_, next) => {
@@ -95,14 +96,16 @@ export function attachCompanion(server: HttpServer, origins: string[], tickets?:
       const { ticket, name } = socket.handshake.auth
       const owner = typeof ticket === 'string' && tickets?.consume(ticket)
       if (!owner) return socket.disconnect(true)
-      const partner = accounts.join(owner, socket, host, typeof name === 'string' ? name.slice(0, 120) : 'RidePlanner')
-      relay(socket, host, partner)
+      const menu = launcher ? launchMenu(socket.handshake.auth.menu) : undefined
+      if (launcher && !menu) return socket.disconnect(true)
+      const partner = accounts.join(owner, socket, host, typeof name === 'string' ? name.slice(0, 120) : 'RidePlanner', menu)
+      if (!launcher) relay(socket, host, partner)
       // Reconnect through the JWT guard periodically, even on a long-lived socket.
       const renew = setTimeout(() => socket.conn.close(), 30 * 60 * 1000)
       socket.once('disconnect', () => clearTimeout(renew))
       return
     }
-    if (!allowCodePairing) return socket.disconnect(true)
+    if (launcher || !allowCodePairing) return socket.disconnect(true)
     let found: Room | undefined
     if (typeof token === 'string') {
       found = sessions.get(token)

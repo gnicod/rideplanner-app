@@ -1,3 +1,6 @@
+import type { RideSession } from '../lib/indoor/ride-workouts'
+import type { WorkoutMode } from '../lib/indoor/erg-selection'
+
 import type { SceneState } from './scene'
 import type { LiveNotice } from '../lib/indoor/live-notices'
 import type { RaceHud } from '../lib/race/race-view'
@@ -10,7 +13,20 @@ import { GEAR_COUNT } from '../lib/indoor/gears'
 
 export type RaceErgCommand = 'toggle' | 'up5' | 'down5' | number
 
+export interface WorkoutLaunch {
+  session: RideSession
+  mode: WorkoutMode
+}
+
+export interface LaunchMenu {
+  phase: 'choose' | 'ready'
+  choices: string[]
+  workouts?: 'enabled' | 'needsFtp'
+  cards?: { kind: 'race' | 'stage' | 'free' | 'today'; cover: string; detail: string }[]
+}
+
 export interface Link {
+  launchers?: (LaunchMenu & { id: string; name: string })[]
   rides?: { id: string; name: string }[]
   status: 'idle' | 'authError' | 'connecting' | 'invite' | 'confirm' | 'online' | 'waiting' | 'ended'
   code?: string

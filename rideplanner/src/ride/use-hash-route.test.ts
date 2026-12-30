@@ -29,3 +29,9 @@ it('keeps the selected regional stage duration in the setup link', () => {
   expect(parseHash(hrefFor(race))).toEqual(race)
   expect(parseHash('#/tour/world-ardennes?minutes=0')).toEqual({ name: 'raceNew', tour: race.tour })
 })
+
+it('opens a scenic race without changing ordinary scenic bookmarks', () => {
+  const race = { name: 'scenic', id: 'costa-brava-ghibli', race: true } as const
+  expect(parseHash(hrefFor(race))).toEqual(race)
+  expect(parseHash('#/scenic/costa-brava-ghibli')).toEqual({ name: 'scenic', id: race.id })
+})

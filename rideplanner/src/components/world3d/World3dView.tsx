@@ -192,9 +192,10 @@ function raceWeatherOf(m: WeatherMood | null): RaceWeather | undefined {
   return m ? { windKmh: m.windKmh, windFromDeg: m.windFromDeg, wet: m.wet } : undefined
 }
 
+const CompanionRideStart = lazy(() => import('../../companion/RaceLauncher').then(m => ({ default: m.RideStart })))
 const CompanionHost = lazy(() => import('../../companion/Host'))
 
-export default function World3dView({ points, around, onCross, initialWorkout, scenic, openWorld, worldStart, scenicWorld = null, onClose, raceStage = null, onOneDayRace, routeName, freeRide = null }: {
+export default function World3dView({ initialRace, points, around, onCross, initialWorkout, scenic, openWorld, worldStart, scenicWorld = null, onClose, raceStage = null, onOneDayRace, routeName, freeRide = null }: {
   points: ElevationPoint[]
   around?: AroundLeg
   onCross?: (next:Journal)=>void
@@ -213,6 +214,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
   /** The route's name, for the loading screen (the Ride app's route screen) */
   routeName?: string
   onClose: () => void
+  initialRace?: boolean
   raceStage?: RaceStageContext | null
   /** A one-day race is over (the ride app keeps it in its Races list) */
   onOneDayRace?: (race: Race, config: FieldConfig, seed: number) => void
@@ -386,7 +388,7 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     const base = baseRiderRef.current
     if (base) worldRef.current?.setRider({ ...base, cda: base.cda * f, vmax: vmaxRef.current })
     ride.session.setDraft(f)
-  }, raceStage, onOneDayRace, (kind, call) => radioCueRef.current?.(kind, call), raceViewMode === 'tv' && !hudHidden)
+  }, raceStage, onOneDayRace, (kind, call) => radioCueRef.current?.(kind, call), raceViewMode === 'tv' && !hudHidden, initialRace)
   const raceRef = useRef(race)
   useEffect(() => { raceRef.current = race })
   const sampleHud = useCallback((frame: HudState) => {
@@ -1552,6 +1554,9 @@ export default function World3dView({ points, around, onCross, initialWorkout, s
     <div role="dialog" aria-modal="true" aria-label={t('world3d.title')} data-testid="world3d-view" data-race-air={onAir} data-camera={hud?.looking ? 'look' : cam} data-hud={hudHidden ? 'hidden' : 'shown'} data-look-pitch={hud?.looking ? hud.lookPitch.toFixed(2) : undefined} data-tv={tvShot ? tvShot.kind : undefined} onPointerDownCapture={tvShot ? (event) => {
       if (tvPick !== 'always' || stageRef.current?.contains(event.target as Node)) worldRef.current?.tvInterrupt()
     } : undefined} onClickCapture={hudHidden ? () => setHudHidden(false) : undefined} className={`fixed inset-0 z-[60] bg-scrim overflow-hidden select-none [&>*:not([data-keep])]:transition-opacity [&>*:not([data-keep])]:duration-700 ${opening ? '[&>*:not([data-keep])]:opacity-0 [&>*:not([data-keep])]:pointer-events-none' : ''}`} data-opening={opening ? 'true' : 'false'} data-sound={!sound.started ? 'off' : soundSettings.muted ? 'muted' : 'on'} data-sound-layers={sound.started ? sound.layers : undefined}>
+      {ready && (raceWanted || (openWorld?.free && !around) || (around && ride.pick)) && !riding && !ride.done && !race.results && !ride.pending && (!ride.pick || (!raceWanted && ride.pick === initialWorkout)) && ride.coachOwner && ride.coachOwner !== DEVICE && (
+        <Suspense fallback={null}><CompanionRideStart race={raceWanted} ride={ride} name={routeName || raceStage?.raceName || 'Race'} /></Suspense>
+      )}
       {riding && !ride.done && companion !== 'disabled' && ((ride.coachOwner && ride.coachOwner !== DEVICE) || companion !== 'off') && <Suspense fallback={null}>
         <CompanionHost phoneRadio={phoneRadio} notices={notices} key={ride.coachOwner ?? 'guest'} world={openWorld?.id} scenic={!!scenic || !!scenicWorld}
           scene={{

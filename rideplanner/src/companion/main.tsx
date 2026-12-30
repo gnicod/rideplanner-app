@@ -3,7 +3,7 @@ import type { Command } from '../lib/race/team-commands'
 import { track } from '../lib/analytics'
 import { CadenceGuide } from '../components/indoor/CadenceTarget'
 import { validCadence } from '../lib/indoor/cadence-target'
-import { BUTTON_PRIMARY, CARD, SEGMENT, SEGMENT_TRACK, TAB_TITLE } from '../components/ui/styles'
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, CARD, SEGMENT, SEGMENT_TRACK, TAB_TITLE } from '../components/ui/styles'
 import { accountsEnabled } from '../lib/access'
 import { Scene } from './Scene'
 import type { SceneKey } from './scene'
@@ -11,6 +11,7 @@ import { AccessProvider } from '../AccessProvider'
 import { useAuth0 } from '@auth0/auth0-react'
 import { LiveMap } from './LiveMap'
 import { validCourse, type Course } from './course'
+import { RideMenu } from './RideMenu'
 import { Race } from './Race'
 import { usePhoneRadio } from './use-phone-radio'
 import { useEffect, useRef, useState } from 'react'
@@ -45,6 +46,16 @@ export function Companion() {
   const connected = link.status === 'online' && !!frame
   useEffect(() => { if (connected) track('companion_connected') }, [connected])
   useEffect(() => { if (connected) track('companion_tab', { tab }) }, [connected, tab])
+  const [pending, setPending] = useState('')
+  const [launchError, setLaunchError] = useState(false)
+  useEffect(() => {
+    if (!pending) return
+    const timer = setTimeout(() => {
+      setPending('')
+      setLaunchError(true)
+    }, 120000)
+    return () => clearTimeout(timer)
+  }, [pending])
   const [feedback, setFeedback] = useState('')
   useEffect(() => {
     if (!feedback) return
@@ -59,10 +70,16 @@ export function Companion() {
   useEffect(() => {
     if (!account) return
     let active = true
+    let firstFrame = true
     const client = connect('phone', '', status => {
       if (!active) return
       setLink(status)
+      if (status.status === 'online' || status.launchers?.some(pc => pc.phase === 'ready')) {
+        setPending('')
+        setLaunchError(false)
+      }
       if (status.status !== 'online') {
+        firstFrame = true
         setFrame(null)
         setRoute(null)
       }
@@ -75,6 +92,8 @@ export function Companion() {
     socket.current = client
     client.on('route', (course: Course) => setRoute(validCourse(course) ? course : null))
     client.on('state', (data: Frame) => {
+      if (firstFrame && data.workout) setTab('Workout')
+      firstFrame = false
       received.current = Date.now()
       setFrame(data)
     })
@@ -133,20 +152,39 @@ export function Companion() {
   </section>
   if (!isLoading && !isAuthenticated) return <button className={primary} onClick={login}>Sign in to connect Companion</button>
   if (isLoading) return <p className="my-auto text-center">Checking your account…</p>
-  if (account && (link.status === 'idle' || link.status === 'authError')) return <div className="my-auto flex flex-col gap-5">
-    <img className="size-16 rounded-2xl border border-white/15" src="/companion/icon.svg" alt="" />
-    <p className="truncate text-sm text-text-muted">{user?.name || user?.email || 'Signed in'}</p>
+  const browsing = link.status === 'idle' && !pending && !link.rides?.length && !!link.launchers?.length
+  if (account && (link.status === 'idle' || link.status === 'authError')) return <div className={browsing ? 'ride-home -mx-4 -my-1 grid min-h-full shrink-0 content-start gap-4 bg-bg-main px-4 py-3' : 'my-auto flex flex-col gap-5'}>
+    {!browsing && <><img className="size-16 rounded-2xl border border-white/15" src="/companion/icon.svg" alt="" />
+    <p className="truncate text-sm text-text-muted">{user?.name || user?.email || 'Signed in'}</p></>}
     {link.status === 'authError' ? <>
       <h1 className={TAB_TITLE}>Couldn’t connect to your account</h1>
       <button className={primary} onClick={login}>Log in again</button>
+    </> : pending ? <>
+      <h1 className={TAB_TITLE} role="status">{pending}</h1>
+      <p>Keep Ride visible on your PC. If prompted, finish setup there.</p>
+      <button className={BUTTON_SECONDARY} onClick={() => setPending('')}>Back to connection</button>
     </> : link.rides?.length ? <>
       <h1 className={TAB_TITLE}>Choose your ride</h1>
       {link.rides.map((ride, i) => <button key={ride.id} className={primary}
         onClick={() => socket.current?.emit('selectRide', ride.id)}>PC {i+1} · {ride.name}</button>)}
+    </> : link.launchers?.length ? <>
+      {link.launchers.some(pc => pc.phase === 'ready') && <h1 className={TAB_TITLE}>Ready on PC</h1>}
+      {link.launchers.map(pc => <RideMenu key={pc.id} pc={pc} launch={(index, workout) => {
+        if (!socket.current?.connected) return
+        setLaunchError(false)
+        if (workout) {
+          setPending('Loading workout on PC…')
+          socket.current.volatile.emit('launchWorkout', pc.id, index, workout.session, workout.mode)
+        } else {
+          setPending(pc.cards?.[index]?.kind === 'today' ? 'Starting today’s workout…' : pc.phase === 'choose' ? 'Loading course on PC…' : 'Starting ride…')
+          socket.current.volatile.emit('launchRace', pc.id, index)
+        }
+      }} />)}
     </> : <>
-      <h1 className={TAB_TITLE}>Waiting for your ride</h1>
-      <p>Start riding on your PC with this account. The live map will open automatically.</p>
+      <h1 className={TAB_TITLE}>Waiting for your PC</h1>
+      <p>Open Ride home on your PC with this account to choose a race, free ride or workout here. Keep the tab visible. The live map opens when you start riding.</p>
     </>}
+    {launchError && <p role="alert">No response yet. Check the race screen on your PC.</p>}
     <button className="min-h-12" onClick={signOut}>Log out</button>
   </div>
   if (!account) return <div className="my-auto flex flex-col gap-5">

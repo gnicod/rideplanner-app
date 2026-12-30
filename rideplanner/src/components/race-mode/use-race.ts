@@ -162,6 +162,7 @@ export function useRace(
   onOneDayFinish?: (race: Race, config: FieldConfig, seed: number) => void,
   onRadio?: (kind: RadioCueKind, call: RadioCall) => void,
   broadcastOn = false,
+  initialRace = false,
 ): RaceMode {
   const tv = useRef(broadcastOn)
   tv.current = broadcastOn
@@ -169,7 +170,7 @@ export function useRace(
   const { t, i18n } = useTranslation()
   const enabled = !!stage || (flagOn('world3d') && flagOn('race'))
   // A stage of a stage race is always a race
-  const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 2, format: 'road', controlMode: 'sim', ftpOverride: '' })
+  const [setup, setSetupState] = useState<RaceSetupState>({ kind: stage || (initialRace && enabled) ? 'race' : 'free', size: 20, difficulty: DEFAULT_DIFFICULTY, mix: 'balanced', teammates: 2, format: 'road', controlMode: 'sim', ftpOverride: '' })
   const history = useRaceHistory(enabled && setup.kind === 'race')
   const national = useRef<WorldTitle[]>([])
   const titles = useRef<WorldTitle[]>([])

@@ -32,6 +32,14 @@ This stack enables automatic schema synchronization for a disposable database. D
 
 For a separate local Vite process use rideplanner/.env.example as a template. Supply all three VITE_AUTH0 values, VITE_API_URL and VITE_LOCAL_ONLY=0. Use http://localhost:5173/api/v1 with the development proxy to port 3000. Configure the API separately using backend/.env.example. All VITE values are public.
 
+## Start a PC ride from Companion
+
+Use a connected installation with the same account on both devices. Keep `/ride/` visible on the PC and open `/companion/` on the phone. Choose a scenic course or the next stage of an unfinished race and tap **Load race on PC**. Once the course is ready, start with a connected power source or choose simulation. Pair Bluetooth devices and resolve any unfinished ride on the PC. Simulated rides use virtual power and do not record a trainer activity.
+
+Keep the PC on Ride’s Today page to see **Today’s training plan** above the Companion tabs. When Ride offers a scheduled quick start, **Start workout on PC** uses that exact workout and the destination selected on the PC. A connected power source can start it immediately. Otherwise choose a simulation or finish device setup on the PC.
+
+In **Workouts**, filter the built-in sessions by duration and intensity, choose an open world and select Group, Pacer or ERG. Tap **Load workout** and start from Companion when the PC is ready. Set your FTP in the Ride profile first. ERG needs a connected trainer with control enabled. Simulating an ERG workout uses a pacer. Companion opens the live workout view when training begins.
+
 ## Optional browser settings
 
 - VITE_STYLE_URL replaces the default OpenFreeMap style. Use an absolute URL and serve compatible OpenMapTiles resources from the same origin. VITE_TILEJSON_URL and VITE_TERRAIN_URL configure world data. Keep provider attribution accurate.
