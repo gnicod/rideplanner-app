@@ -5,6 +5,9 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
+// GPU_PROFILE=1 node tools/grand-tour-review/benchmark.mjs /tmp/profile http://localhost:5173 19 39 34
+// Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
+const gpuProfile = process.env.GPU_PROFILE === '1'
 const approaches = [
   0.551, 0.356, 0.935, 0.678, 0.825, 0.856, 0.747, 0.161, 0.756, 0.649, 0.259, 0.798, 0.12, 0.868, 0.632, 0.534, 0.752,
   0.756, 0.656, 0.734, 0.645, 0.24, 0.161, 0.533, 0.536, 0.46, 0.565, 0.618, 0.675, 0.775, 0.694, 0.888, 0.315, 0.448,
@@ -13,6 +16,7 @@ const approaches = [
 // Interleave dense racing, open worlds and one ordinary scenic course.
 // Use the same camera, canvas, clock and GPU for all three types of ride.
 const mixed = stages.length === 1 && stages[0] === '--mixed'
+if (mixed && gpuProfile) throw Error('Profile individual race stages only. Open worlds use the GPU timer.')
 const selected = mixed
   ? [39, 'alps', 19, 'scenic-costa-brava', 41, 'outback', 3, 'japan', 34, 'norway', 6, 'tuscany']
   : stages.length ? stages.map(Number) : approaches.map((_, i) => i)
@@ -47,7 +51,7 @@ try {
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
-        benchmark: { warmMs, durationMs, settleFrames: mixed ? 6 : 2 },
+        benchmark: { warmMs, durationMs, gpuProfile, settleFrames: mixed ? 6 : 2 },
         ride: true,
         bunch: race,
         raceLines: race,
@@ -59,11 +63,16 @@ try {
       },
     })
     if (info.endM <= info.startM) throw Error('Stationary ride on ' + info.name)
-    const result = { index, position, minutes, ...info, ...summarize(intervals) }
+    const result = { index, position, minutes, ...info, ...(gpuProfile ? {} : summarize(intervals)) }
     const file = join(out, String(index).padStart(2, '0'))
     await writeFile(file + '.png', Buffer.from(photo.split(',')[1], 'base64'))
     await writeFile(file + '.json', JSON.stringify({ ...result, intervals }))
-    console.log(index, info.name, result.fps, result.p95, info.triangles, info.sizes)
+    if (gpuProfile) {
+      const samples = info.profile.samples
+      const median = f => samples.map(f).sort((a,b) => a-b)[Math.floor(samples.length/2)].toFixed(2)
+      console.log(index, info.name, samples.length, 'frames · median GPU ms', median(r=>r.gpuMs),
+        '· buffer updates', median(r=>r.uploads), Object.keys(samples[0].passes).map(k=>[k,median(r=>r.passes[k]?.gpuMs ?? 0)]))
+    } else console.log(index, info.name, result.fps, result.p95, info.triangles, info.sizes)
   }
 } finally {
   await browser.close()
