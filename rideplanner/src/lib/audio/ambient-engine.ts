@@ -1,3 +1,4 @@
+import { crowdSound } from './crowd-sound'
 import { raceRadio, type RadioCall } from './race-radio-voice'
 // The ambient sound engine: turns the mix (ambient-mix.ts) into Web Audio. Cheap on phones by
 // design: a continuous layer's sources exist only while the layer is audible (they stop a few
@@ -296,6 +297,7 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
     bp.connect(out)
     return { voices: 1, stop: () => { src.stop(); src.disconnect(); bp.disconnect() } }
   })
+  const stands = crowdSound(ctx, bus)
   const roar = gate(ctx, bus, (out) => {
     const src = loop(ctx, buffers.pink)
     const bp = filter(ctx, 'bandpass', 950, 0.5)
@@ -382,7 +384,8 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
     const r = rain.drive(m.rain.gain, 1.5, now)
     r?.hp.frequency.setTargetAtTime(900 + 2200 * m.rain.bright, now, 1)
     applause.drive(m.crowd.applause, .16, now)
-    roar.drive(m.crowd.roar, m.crowd.applause > 0 ? .25 : 1, now)
+    stands.drive(running ? m.stageAudience : undefined, now)
+    roar.drive(m.stageAudience ? 0 : m.crowd.roar, m.crowd.applause > 0 ? .25 : 1, now)
     const mo = moto.drive(m.engines.moto, 0.3, now)
     mo?.o.frequency.setTargetAtTime(m.engines.motoHz, now, 0.3)
     mo?.sub.frequency.setTargetAtTime(m.engines.motoHz / 2, now, 0.3)
@@ -488,7 +491,7 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
       return {
         running,
         layers: activeLayers(mix),
-        voices: gates.reduce((n, g) => n + g.voices(), 0),
+        voices: gates.reduce((n, g) => n + g.voices(), stands.voices()),
         shots: shots.length,
         master: mix.master,
       }
@@ -496,6 +499,7 @@ export function createAmbientEngine(ctx: AudioContext, initial: SoundSettings, r
     dispose() {
       if (disposed) return
       disposed = true
+      stands.dispose()
       radio?.dispose()
       for (const g of gates) g.dispose()
       for (const o of slow.values()) { o.stop(); o.disconnect() }

@@ -16,6 +16,38 @@ function inside(view: View, bounds: THREE.Box3, world: THREE.Matrix4 | null) {
   return view.intersectsBox(world ? transformed.copy(bounds).applyMatrix4(world) : bounds)
 }
 
+// Neighbouring road strips and spectator runs often lie entirely on one
+// side of a frustum plane. Classify their union once. Only boundary groups
+// need individual tests. A caster still has to pass the receiver test.
+const bandSize = 16
+function groupBounds(runs: Run[]) {
+  if (runs.length < 2 * bandSize) return
+  const bands: THREE.Box3[] = []
+  for (let i = 0; i < runs.length; i += bandSize) {
+    const bounds = new THREE.Box3()
+    for (let j = i; j < Math.min(runs.length, i + bandSize); j++) bounds.union(runs[j].bounds)
+    bands.push(bounds)
+  }
+  return bands
+}
+
+function classify(view: View, bounds: THREE.Box3) {
+  if (!(view instanceof THREE.Frustum)) return 0
+  const { min, max } = bounds
+  let result = 1
+  for (let i = 0; i < 6; i++) {
+    const { normal: n, constant } = view.planes[i]
+    if (n.x * (n.x > 0 ? max : min).x + n.y * (n.y > 0 ? max : min).y + n.z * (n.z > 0 ? max : min).z + constant < 0)
+      return -1
+    if (
+      result &&
+      n.x * (n.x > 0 ? min : max).x + n.y * (n.y > 0 ? min : max).y + n.z * (n.z > 0 ? min : max).z + constant < 0
+    )
+      result = 0
+  }
+  return result
+}
+
 function boundsFor(mesh: THREE.InstancedMesh) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
@@ -49,6 +81,7 @@ export function clipBatch(
   const caster = !!source.userData.caster
   const colors = source.instanceColor
   let runs: Run[] | undefined
+  let bands: THREE.Box3[] | undefined
   // The full batch remains the transform and visibility parent. The two
   // instance buffers are populated only when this sector first comes into view.
   source.userData.caster = false
@@ -70,6 +103,7 @@ export function clipBatch(
       if (depth !== (frustum === shadow)) return false
       if (!runs) {
         runs = boundsFor(source)
+        bands = groupBounds(runs)
         if (!source.boundingSphere) source.computeBoundingSphere()
         source.boundingSphere!.radius += 1.6
       }
@@ -88,11 +122,17 @@ export function clipBatch(
       let changed = !depth && colors.version !== colorVersion
       const world = draw.matrixWorld.equals(identity) ? null : draw.matrixWorld
       let length = 0
-      let from = 0
+      let from = 0,
+        band = 0
       for (let i = 0; i < runs.length; i++) {
         const run = runs[i]
         const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
-        const show = frustum.intersectsBox(bounds) && (!depth || !casters || casters.intersectsBox(bounds)) ? 1 : 0
+        if (bands && !world && i % bandSize === 0) band = classify(frustum, bands[i / bandSize])
+        const show =
+          (band > 0 || (band === 0 && frustum.intersectsBox(bounds))) &&
+          (!depth || !casters || casters.intersectsBox(bounds))
+            ? 1
+            : 0
         if (visible[i] !== show) {
           visible[i] = show
           if (!changed) from = length
@@ -151,17 +191,20 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
   } else {
     for (let j = 0; j < source.length; j += 768) tile(j, 0, Math.min(768, source.length - j), 1)
   }
+  const bands = groupBounds(runs)
   const clipped = new THREE.BufferAttribute(source.slice(), 1).setUsage(THREE.DynamicDrawUsage)
   g.setIndex(clipped)
   const visible = new Uint8Array(runs.length)
   mesh.intersectsFrustum = (frustum) => {
     const world = mesh.matrixWorld.equals(identity) ? null : mesh.matrixWorld
     let count = 0,
+      band = 0,
       changed = false,
       from = 0
     for (let i = 0; i < runs.length; i++) {
       const run = runs[i]
-      const show = inside(frustum, run.bounds, world) ? 1 : 0
+      if (bands && !world && i % bandSize === 0) band = classify(frustum, bands[i / bandSize])
+      const show = band > 0 || (band === 0 && inside(frustum, run.bounds, world)) ? 1 : 0
       if (visible[i] !== show) {
         visible[i] = show
         if (!changed) from = count

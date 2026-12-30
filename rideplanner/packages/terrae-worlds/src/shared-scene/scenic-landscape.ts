@@ -2365,6 +2365,7 @@ export function scenicLandscape(
   }
   meadow?.set(root, vergeSites)
   return {
+    stageAudience: climbs?.audienceAt,
     callerAt: (s: number) => callers.find(c => Math.abs(c.s - s) < 38),
     roadsideCrowd: (s: number) => crowdProximity(s, centres),
     // At the exposed ledge the chase boom eases out towards the parapet.

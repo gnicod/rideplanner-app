@@ -1,3 +1,4 @@
+import { RideShadows, prepareRiderShadows } from './ride-shadows'
 import { ShadowBounds } from './shadow-bounds'
 import { SceneryRoot } from './scenery-root'
 import { SceneryDraws } from './scenery-draws'
@@ -599,6 +600,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   const stretches = env.stretches
   const world = new SceneryRoot()
+  const shadows = new RideShadows()
   const draws = new SceneryDraws(sun.shadow.getFrustum())
   // Only for cameras that refresh the sun map on every render.
   const casters = opts.scenic && !opts.openWorld ? new ShadowBounds() : undefined
@@ -839,7 +841,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const aimLamp = (mount: THREE.Vector3, forward: THREE.Vector3) => bikeLampPose(rider, mount, forward)
   const rider: Rider = makeRider(toon, gd.hiPolyRiders ? 2.5 : 1, opts.riderKit, broadcast ? 'player' : undefined)
   scene.add(rider.group)
-  rider.group.traverse((o) => { o.userData.caster = true })
+  prepareRiderShadows(rider.group)
   // The ghost riders: one draw each, no shadow (ghost-scene.ts)
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
@@ -969,6 +971,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       o.receiveShadow = on
       // Touch phones on low detail: only the rider casts
       o.castShadow = on && !!o.userData.caster && (allCasters || isRiderPart(o))
+      shadows.prepare(o)
     })
   }
   // Anisotropic filtering on every material texture by detail level (capped by the GPU)
@@ -1601,6 +1604,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       ? relativeCall(caller, region, state.s, rider.group.position, htx, htz) : undefined
     opts.onHud({
       ...(supporter && { supporter }),
+      ...(landscape && 'stageAudience' in landscape && landscape.stageAudience && {
+        stageAudience: landscape.stageAudience(state.s),
+      }),
       town: townName,
       ...(broadcast && landscape?.roadsideCrowd && { roadsideCrowd: state.paused ? 0 : landscape.roadsideCrowd(state.s) }),
       scape: landscape && 'sound' in landscape ? landscape.sound : scapeAtS(live.get(chunkAt(route.ranges, state.s))?.soundscape, state.s),
@@ -2282,6 +2288,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       for (const d of disposables) d.dispose()
       LIFE_UNIFORMS.lifeTime.value = 0
       draws.dispose()
+      shadows.dispose()
       scene.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose()
       })

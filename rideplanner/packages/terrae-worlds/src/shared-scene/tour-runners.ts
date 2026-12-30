@@ -1,3 +1,4 @@
+import { dirtyInstances } from '../../instance-updates'
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 
@@ -18,13 +19,20 @@ export function runners(parent: THREE.Group, track: Track, material: THREE.Mater
   const box = new THREE.BoxGeometry()
   const kit = new THREE.InstancedMesh(box, material, capacity * 24)
   kit.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  // Keep the vertex layout stable from the first sun pass, even when
+  // a runner only enters the road several kilometres into the ride.
+  const colors = new THREE.InstancedBufferAttribute(new Float32Array(kit.count * 3), 3)
+  kit.instanceColor = colors.setUsage(THREE.DynamicDrawUsage)
   kit.name = 'summit-runners'
   kit.userData.caster = true
   kit.frustumCulled = false
   kit.count = 0
   parent.add(kit)
   const part = new THREE.Object3D()
-  const ink = new THREE.Color()
+  const paint = new Map<string, THREE.Color>()
+  const slots: string[] = []
+  let first = 0,
+    lastInk = -1
   const skins = ['#c9845c', '#e7a171', '#89472d', '#ffbf89']
   function pose(r: Runner) {
     const { advance, effort, lane } = runAlong(r.t, r.speed)
@@ -45,7 +53,15 @@ export function runners(parent: THREE.Group, track: Track, material: THREE.Mater
       part.scale.set(w, h, l)
       part.updateMatrix()
       kit.setMatrixAt(kit.count, part.matrix)
-      kit.setColorAt(kit.count++, ink.set(colour))
+      const i = kit.count++
+      if (slots[i] !== colour) {
+        slots[i] = colour
+        let ink = paint.get(colour)
+        if (!ink) paint.set(colour, (ink = new THREE.Color(colour)))
+        kit.setColorAt(i, ink)
+        if (lastInk < 0) first = i
+        lastInk = i
+      }
     }
     function limb(x: number, y: number, d: number, l: number, w: number, angle: number, colour: string) {
       const dx = l * Math.sin(angle),
@@ -82,6 +98,7 @@ export function runners(parent: THREE.Group, track: Track, material: THREE.Mater
     },
     update(m: number, dt: number) {
       kit.count = 0
+      lastInk = -1
       const seek = Math.abs(m - last) > 15
       last = m
       for (const r of people) {
@@ -93,8 +110,8 @@ export function runners(parent: THREE.Group, track: Track, material: THREE.Mater
       }
       kit.visible = kit.count > 0
       if (!kit.visible) return
-      kit.instanceMatrix.needsUpdate = true
-      if (kit.instanceColor) kit.instanceColor.needsUpdate = true
+      dirtyInstances(kit.instanceMatrix, 0, kit.count)
+      if (lastInk >= 0) dirtyInstances(colors, first, lastInk - first + 1)
     },
     dispose() {
       box.dispose()

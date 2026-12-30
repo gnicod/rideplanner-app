@@ -1,3 +1,4 @@
+import type { StageAudience } from '../../../packages/terrae-worlds'
 // What the 3D world knows, as the ambient mix's input (ambient-mix.ts AmbientState): the HUD's
 // speed, surface and soundscape bits, the weather's wind against our heading, the sun's height for
 // night, the biome and season, the climbs' crowds and the race's moto and car. Pure.
@@ -16,6 +17,7 @@ export interface AmbientHud {
   heading: number
   /** Soundscape bits at the rider (lib/world3d/soundscape.ts) */
   scape: number
+  stageAudience?: StageAudience
   roadsideCrowd?: number
   supporter?: import('./supporter-call').SupporterCall
   tunnel: boolean
@@ -97,7 +99,18 @@ export function ambientStateFrom(i: AmbientInputs): AmbientState {
   const speed = h && i.riding ? h.speedKmh : 0
   const scape = h?.scape ?? 0
   const s = h?.distanceM ?? 0
-  const crowd = h ? crowdAt(s, i.climbs, i.race) : { level: 0, race: false }
+  // The actual stands replace the generic last-kilometre crowd. The finish
+  // gantry has its own spectators, independent of the route's roadside bins.
+  const stageAudience = h?.stageAudience
+  const race = i.race
+  let crowd = { level: 0, race: false }
+  if (stageAudience && race) {
+    const nearLine = i.riding && s <= race.finishM + 30
+    const level = race.done ? 1 : nearLine ? smooth(race.finishM - 155, race.finishM - 20, s) : 0
+    crowd = { level, race: level > 0 }
+  } else if (h && !stageAudience) crowd = crowdAt(s, i.climbs, race)
+  const quiet = h?.finished || (stageAudience && !i.riding)
+  const roadsideCrowd = quiet ? 0 : h?.roadsideCrowd ?? 0
   return {
     riding: i.riding,
     speedKmh: speed,
@@ -121,10 +134,11 @@ export function ambientStateFrom(i: AmbientInputs): AmbientState {
     open: (scape & SCAPE.open) !== 0,
     wood: (scape & SCAPE.wood) !== 0,
     tunnel: h?.tunnel ?? false,
+    stageAudience,
     crowd: crowd.level,
     reaction: i.race?.reaction,
     supporter: h?.finished ? undefined : h?.supporter,
-    roadsideCrowd: i.race?.done ? 1 : i.race?.grid ? .22 : h?.finished ? 0 : h?.roadsideCrowd ?? 0,
+    roadsideCrowd: race?.done ? 1 : race?.grid ? .22 : roadsideCrowd,
     crowdRace: crowd.race,
     motoGapM: i.race && i.race.motoM !== null ? i.race.motoM - s : null,
     carGapM: i.race && i.race.carM !== null ? i.race.carM - s : null,
