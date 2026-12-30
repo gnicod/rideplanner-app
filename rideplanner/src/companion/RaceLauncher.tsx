@@ -23,7 +23,7 @@ function isRideSession(value: unknown): value is RideSession {
 
 // The socket ID scopes an index to one menu. Replace the connection whenever
 // the choices change so a delayed tap cannot start a different race or mode.
-function Launcher({ phase, name, choices, cards, workouts, launch }: LaunchMenu & { name: string; launch(index: number, workout?: WorkoutLaunch): void }) {
+function Launcher({ phase, name, choices, cards, workouts, devices, launch }: LaunchMenu & { name: string; launch(index: number, workout?: WorkoutLaunch): void }) {
   const { getToken, user } = useAuth()
   const owner = user?.sub
   const latest = useRef(launch)
@@ -35,7 +35,7 @@ function Launcher({ phase, name, choices, cards, workouts, launch }: LaunchMenu 
     function update() {
       client?.disconnect()
       if (document.hidden || hash !== location.hash || !canSync(owner)) return
-      const socket = connect('launcher', '', () => {}, { name, getToken, menu: { phase, choices, cards, workouts } })
+      const socket = connect('launcher', '', () => {}, { name, getToken, menu: { phase, choices, cards, workouts, devices } })
       client = socket
       function select(index: number, workout?: WorkoutLaunch) {
         if (!socket.connected || document.hidden || hash !== location.hash || !canSync(owner)) return
@@ -56,7 +56,7 @@ function Launcher({ phase, name, choices, cards, workouts, launch }: LaunchMenu 
       document.removeEventListener('visibilitychange', update)
       client?.disconnect()
     }
-  }, [getToken, owner, name, phase, choices, cards, workouts])
+  }, [getToken, owner, name, phase, choices, cards, workouts, devices])
   return null
 }
 
@@ -145,21 +145,62 @@ export default function RaceLauncher({ raceId, today, date, destination }: {
     }} />
 }
 
+const sensors = { trainer: 'Trainer', power: 'Power meter', hr: 'Heart rate', cadence: 'Cadence' } as const
+
 export function RideStart({ ride, name, race }: { ride: IndoorRide; name: string; race: boolean }) {
-  const pick = ride.pick
+  const { pick, snap, session } = ride
+  const [permission, setPermission] = useState(true)
+  // The socket closes on selection. Even a denied retry with unchanged status
+  // must publish a fresh menu so another tap can reach the PC.
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
   const erg = pick?.mode === 'erg'
-  const canStart = (snap: IndoorRide['snap']) => snap.supported && snap.powerFrom !== null &&
-    (!erg || (snap.trainer.link.status === 'connected' && snap.trainer.control === 'ok'))
-  const trainer = canStart(ride.snap)
+  const canStart = (s: IndoorRide['snap']) => s.supported && s.powerFrom !== null &&
+    (!erg || (s.trainer.link.status === 'connected' && s.trainer.control === 'ok'))
+  const live = canStart(snap)
   const mode = pick ? 'workout' : race ? 'race' : 'free ride'
-  const choices = useMemo(() => {
-    const simulate = erg ? 'Simulate with a pacer' : 'Start simulated ' + mode
-    return trainer ? [erg ? 'Start ERG workout' : `Start ${mode} with trainer`, simulate] : [simulate]
-  }, [trainer, mode, erg])
-  return <Launcher phase="ready" name={pick ? pick.workout.name + ' · ' + pick.mode.toUpperCase() : name} choices={choices}
-    launch={index => {
-      if (trainer && index === 0) {
-        if (canStart(ride.session.getSnapshot())) ride.start()
-      } else ride.rideWithout()
+  const lines: string[] = []
+  let saved = false
+  if (snap.supported) {
+    for (const kind of Object.keys(sensors) as (keyof typeof sensors)[]) {
+      const state = snap[kind].link.status
+      const known = snap.remembered.some(r => r.kind === kind)
+      if (state === 'idle' && !known) continue
+      if (known && (state === 'idle' || state === 'failed')) saved = true
+      const status = { idle: 'Saved', failed: 'Wake device and retry', lost: 'Reconnecting…', connecting: 'Connecting…', connected: 'Connected' }
+      lines.push(sensors[kind] + ' · ' + status[state])
+    }
+    if (erg && !live) lines.push(snap.trainer.control === 'refused'
+      ? 'ERG control unavailable. Close other trainer apps and reconnect on the PC.'
+      : 'ERG needs a controllable trainer.')
+    if (!snap.powerFrom && !saved) lines.push('Connect a trainer or power meter for a live ride.')
+    if (saved && !permission) lines.push('Bluetooth permission needed. Reconnect on the PC.')
+    if (ride.setupOpen) lines.push('For new devices, select Connect trainer or Add sensors on the PC.')
+  } else lines.push('Bluetooth unavailable on the PC. Use a supported browser or simulate.')
+  const retry = saved && !busy
+  const setup = snap.supported && !ride.setupOpen && !busy
+  const actions = useMemo(() => [
+    ...(live ? [{ label: erg ? 'Start ERG workout' : 'Start ' + mode + (snap.powerFrom === 'power' ? ' with power meter' : ' with trainer'), action: 'start' }] : []),
+    ...(retry ? [{ label: 'Connect saved devices', action: 'connect' }] : []),
+    ...(setup ? [{ label: 'Open device setup on PC', action: 'setup' }] : []),
+    { label: erg ? 'Simulate with a pacer' : 'Start simulated ' + mode, action: 'simulate' },
+  ], [live, erg, mode, snap.powerFrom, retry, setup])
+  const choices = useMemo(() => actions.map(a => a.label), [actions])
+  return <Launcher key={attempt} phase="ready" name={pick ? pick.workout.name + ' · ' + pick.mode.toUpperCase() : name}
+    devices={lines.join('\n')} choices={choices} launch={index => {
+      switch (actions[index].action) {
+        case 'start':
+          if (canStart(session.getSnapshot())) ride.start()
+          break
+        case 'connect':
+          setBusy(true)
+          void session.connectSaved().then(setPermission, () => setPermission(false)).finally(() => {
+            setBusy(false)
+            setAttempt(n => n + 1)
+          })
+          break
+        case 'setup': ride.openSetup(); break
+        case 'simulate': ride.rideWithout(); break
+      }
     }} />
 }

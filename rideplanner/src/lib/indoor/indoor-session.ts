@@ -250,6 +250,10 @@ export class IndoorSession {
     return this.mgr?.connect(target, name) ?? Promise.resolve()
   }
 
+  connectSaved(): Promise<boolean> {
+    return this.mgr?.connectSaved() ?? Promise.resolve(false)
+  }
+
   reconnectRemembered(kind: DeviceKind): Promise<void> {
     return this.mgr?.reconnectRemembered(kind) ?? Promise.resolve()
   }
