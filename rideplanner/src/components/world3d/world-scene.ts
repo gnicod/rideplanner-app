@@ -604,7 +604,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     shaderWarm?.warm(group)
   }
   const meadow = createMeadow(world)
-  const landscape = opts.openWorld ? openWorldLandscape(world, track, opts.openWorld.world, opts.openWorld.origin, season, mats, prepareProps, meadow, livingWeek(), broadcast) : opts.scenic ? scenicLandscape(world, track, opts.scenic, season, mats, meadow, broadcast) : null
+  const landscape = opts.openWorld ? openWorldLandscape(world, track, opts.openWorld.world, opts.openWorld.origin, season, mats, prepareProps, meadow, livingWeek(), broadcast) : opts.scenic ? scenicLandscape(world, track, opts.scenic, season, mats, meadow, broadcast, sun.shadow.getFrustum()) : null
   let cullList: Chunk[] = []
   let lifeList: Chunk[] = []
   let entries: Array<{ s: number; name: string }> = []

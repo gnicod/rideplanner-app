@@ -1,3 +1,4 @@
+import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
 import { parisQuay } from './paris-quay'
 import { tourClimbs } from './tour-climbs'
 import { localSupporters } from './tour-supporters'
@@ -205,6 +206,7 @@ export function scenicLandscape(
   mats: Pick<SharedMats, 'ourBase' | 'ourOver' | 'water'>,
   meadow?: Meadow,
   broadcast = false,
+  shadowFrustum?: THREE.Frustum,
 ) {
   const region = typeof setting === 'string' ? setting : setting.region
   const city = region === 'paris' || region === 'roma' || region === 'madrid' || region === 'milano' || region === 'toulouse'
@@ -373,6 +375,11 @@ export function scenicLandscape(
     if (biome === 'pyrenees' || biome === 'alps' || biome === 'dolomites') {
       shapes.spruce.dispose()
       shapes.spruce = treeModel(biome === 'pyrenees' ? 'silver-fir' : 'jura-spruce')
+    }
+  }
+  if (site) {
+    for (const shape of ['fan', 'walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock'] as const) {
+      indexStageModel(shapes[shape])
     }
   }
   let trees = 0
@@ -742,7 +749,16 @@ export function scenicLandscape(
   terrain.computeVertexNormals()
   const updateTerrain = maresme || redCentre ? coastalTerrainLod(terrain, offsets.length) : null
   updateTerrain?.(30 + rows * RUNOUT / track.total)
-  root.add(new THREE.Mesh(terrain, land))
+  const ground = new THREE.Mesh(terrain, land)
+  root.add(ground)
+  if (monument) {
+    // Let riders, village fronts and spectators fill the depth buffer
+    // before shading the terrain and sea behind them. The sky draws at .25.
+    ground.renderOrder = .125
+    if (!updateTerrain) clipRibbon(ground, offsets.length)
+    if (asphalt) clipRibbon(asphalt)
+    if (markings) clipRibbon(markings)
+  }
   repaints.push((p) => {
     const c = terrain.getAttribute('color')
     for (const [k, shade] of grass) {
@@ -812,7 +828,9 @@ export function scenicLandscape(
     ocean.setAttribute('wDepth', new THREE.BufferAttribute(depth, 1))
     ocean.setAttribute('wClass', new THREE.BufferAttribute(new Float32Array(n), 1))
     ocean.setAttribute('wFlow', new THREE.BufferAttribute(new Float32Array(n * 3), 3))
-    root.add(new THREE.Mesh(ocean, mats.water))
+    const seaMesh = new THREE.Mesh(ocean, mats.water)
+    if (monument) seaMesh.renderOrder = .2
+    root.add(seaMesh)
   }
 
   if(corridor?.water)root.add(corridor.water(mats.water))
@@ -959,6 +977,7 @@ export function scenicLandscape(
         )
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
+      if (monument && shadowFrustum && !moorings.has(mesh)) mesh.userData.stageBatch = true
       repaint(palette)
       if (props.some((v) => typeof v.colour === 'number')) repaints.push(repaint)
       parent.add(mesh)
@@ -2303,6 +2322,16 @@ export function scenicLandscape(
       }
     }
     flush(group, (start + end) / 2 - RUNOUT)
+  }
+  if (monument && shadowFrustum) {
+    const batches: THREE.InstancedMesh[] = []
+    root.traverse(o => {
+      if (o instanceof THREE.InstancedMesh && (o.userData.stageBatch || o.name === 'summit-fans')) batches.push(o)
+    })
+    for (const mesh of batches) {
+      if (mesh.name === 'summit-fans' || mesh.name === 'fan' || mesh.name === 'walker') mesh.renderOrder = -.125
+      clipBatch(mesh, shadowFrustum)
+    }
   }
   meadow?.set(root, vergeSites)
   return {

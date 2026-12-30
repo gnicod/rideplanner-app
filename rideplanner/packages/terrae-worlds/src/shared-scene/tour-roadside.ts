@@ -1,4 +1,4 @@
-import { Float32BufferAttribute, MathUtils } from 'three'
+import { Color, Float32BufferAttribute, MathUtils } from 'three'
 import { seeded } from '@terrae/engine/scene-kit'
 import { tangentAt, type Track } from '@terrae/engine/simulation'
 import type { ScenicStyle } from './scenic-landscape'
@@ -78,7 +78,17 @@ export function supporter() {
   }
   const geo = finish()
   const parts = new Float32Array(geo.attributes.position.count)
-  parts.fill(-1, parts.length - 2 * (8 + 8 + 12) * 3)
+  // The sign marks animated arms. The magnitude tells the shader which
+  // pigments can vary independently of the team's jersey colour.
+  const armStart = parts.length - 2 * (8 + 8 + 12) * 3
+  const { position, color } = geo.attributes
+  const face = Math.fround(new Color(skin).r)
+  for (let i = 0; i < parts.length; i++) {
+    const arm = i >= armStart
+    if (color.getX(i) === face) parts[i] = arm ? -2 : 2
+    else if (arm) parts[i] = -1
+    else if (color.getX(i) === 1 && position.getY(i) >= 1.64) parts[i] = 3
+  }
   geo.setAttribute('aPart', new Float32BufferAttribute(parts, 1))
   return geo
 }

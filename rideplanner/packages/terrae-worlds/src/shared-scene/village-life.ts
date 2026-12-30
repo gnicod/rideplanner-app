@@ -91,6 +91,18 @@ export function villageLife(root: THREE.Group) {
         float phase = dot(instanceMatrix[3].xz, vec2(.691,.123));
         float t = villageTime + phase;
         float nearK = villageMotion * (1. - smoothstep(65.,125.,distance(cameraPosition, (modelMatrix*instanceMatrix[3]).xyz)));
+        ${kind === 'fan' ? `
+          // Anchor appearance to the roadside, so a change of batch or a
+          // replay never swaps a spectator's outfit.
+          float shade = fract(phase * 2.317);
+          if (abs(aPart) == 2.) {
+            vColor.rgb *= mix(vec3(.32,.23,.26), vec3(1.48,1.76,1.89), smoothstep(-.1,1.2,shade));
+          } else if (aPart == 3.) {
+            float cap = fract(phase * 1.113);
+            if (cap < .2) vColor.rgb = vec3(.022,.048,.118);
+            else if (cap < .48) vColor.rgb = vec3(.99,.92,.78);
+          }
+        ` : ''}
         if (${kind === 'fan' ? '' : 'nearK > 0. && '}aPart < -.5) {
           ${kind === 'fan' ? `
             // Each shoulder has its own resting angle. Alternate a fist
