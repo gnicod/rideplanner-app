@@ -36,7 +36,9 @@ export default function RaceStageScreen({ clientId, n }: { clientId: string; n: 
   const race = loaded.kind === 'ready' ? loaded.value : null
   const next = race ? nextStageRef(race) : null
   const routeId = next && next.n === n ? next.routeId : null
-  const course = tourCourse(routeId)
+  // Decoding an authored tour creates a new object. Keep it stable so a
+  // points update cannot restart route loading and abort the scene mount.
+  const course = useMemo(() => tourCourse(routeId), [routeId])
   const scenicId = routeId ? scenicIdFromRouteId(routeId) : null
   const scenicSpec = scenicId ? (getScenicRide(scenicId) ?? null) : null
   const scenicBuilt = useMemo(
