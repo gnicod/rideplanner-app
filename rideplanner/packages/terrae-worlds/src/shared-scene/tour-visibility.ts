@@ -1,3 +1,4 @@
+import { dirtyInstances } from '../../instance-updates'
 import * as THREE from 'three'
 
 // A stage is built in 320 m sectors. A single batch can straddle the camera,
@@ -87,12 +88,14 @@ export function clipBatch(
       let changed = !depth && colors.version !== colorVersion
       const world = draw.matrixWorld.equals(identity) ? null : draw.matrixWorld
       let length = 0
+      let from = 0
       for (let i = 0; i < runs.length; i++) {
         const run = runs[i]
         const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
         const show = frustum.intersectsBox(bounds) && (!depth || !casters || casters.intersectsBox(bounds)) ? 1 : 0
         if (visible[i] !== show) {
           visible[i] = show
+          if (!changed) from = length
           changed = true
         }
         if (!show) continue
@@ -103,9 +106,9 @@ export function clipBatch(
         length += run.end - run.first
       }
       draw.count = length
-      if (changed && length) {
-        draw.instanceMatrix.needsUpdate = true
-        if (draw.instanceColor) draw.instanceColor.needsUpdate = true
+      if (changed && length > from) {
+        dirtyInstances(draw.instanceMatrix, from, length - from)
+        if (draw.instanceColor) dirtyInstances(draw.instanceColor, from, length - from)
         colorVersion = colors.version
       }
       return length > 0

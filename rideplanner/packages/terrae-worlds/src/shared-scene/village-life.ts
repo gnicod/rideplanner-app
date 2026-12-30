@@ -74,6 +74,8 @@ export function villageLife(root: THREE.Group) {
     const old = materials.get(key)
     if (old) return old
     const mat = base.clone()
+    // These materials keep all non-negative aPart vertices in model space.
+    if (kind === 'fan' || kind === 'walker') mat.userData.rigidParts = true
     const compile = base.onBeforeCompile
     const baseKey = base.customProgramCacheKey()
     mat.customProgramCacheKey = () => baseKey + '|life-' + kind
