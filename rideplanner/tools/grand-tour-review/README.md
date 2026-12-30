@@ -194,3 +194,12 @@ Use `window.snap(index, { raceLines: true, crowds: true, fractions: [0.43] })` i
 review page to inspect a particular approach. The optional roadside totals count
 instanced fans, motorhomes, articulated runner parts and the flag and chalk meshes
 for the whole stage, including hidden sectors.
+
+## Game assets
+
+The procedural geometry and stage artwork were made for RidePlanner.
+The Blender generators are in `tools/grand-tours.py`, `tools/grand-giro.py`
+and `tools/grand-regions.py`. These original assets and generators use the
+repository licence, AGPL-3.0-only. Reference photographs are not distributed
+with the game. The source and attribution notes above apply to the geographic
+references and comparison tools.
