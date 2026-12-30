@@ -87,6 +87,8 @@ export interface RaceStageContext {
   seed: number
   /** The stage is over (the whole field in): the race page records it */
   onFinish(race: Race): void
+  saveState?: 'saving' | 'saved' | 'failed'
+  retrySave?(): void
   /** The results sheet closed: back to the race page */
   onDone(): void
 }

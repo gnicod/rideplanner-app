@@ -9,7 +9,7 @@ import { registerWorld3dStrings } from '../components/world3d/strings'
 import { useAuth } from '../hooks/use-auth'
 import type { ElevationPoint } from '../types'
 import { results } from '../lib/race/race'
-import { addStageResult } from '../lib/race/race-sync'
+import { saveStageFinish } from '../lib/race/race-sync'
 import { effortHours, nextStageRef, profilePairs, routeChanged } from '../lib/race/stage-race'
 import type { RaceStageContext } from '../components/race-mode/use-race'
 import { hrefFor, navigate } from './use-hash-route'
@@ -23,7 +23,7 @@ const World3dView = lazy(() => import('../components/world3d/World3dView'))
 /**
  * Ride stage N (#/race/<id>/stage/<n>): the stage's planner route in the 3D world, with the race's
  * field, today's form and the jerseys worn. At the finish the result is applied on the device
- * and sent to the account (race-sync addStageResult); the results sheet goes back to the race page
+ * and sent to the account (race-sync saveStageFinish); the results sheet goes back to the race page
  */
 export default function RaceStageScreen({ clientId, n }: { clientId: string; n: number }) {
   registerWorld3dStrings()
@@ -73,6 +73,8 @@ export default function RaceStageScreen({ clientId, n }: { clientId: string; n: 
     return () => { live = false }
   }, [course, routeId, scenicBuilt, t, n])
 
+  const [saveState, setSaveState] = useState<RaceStageContext['saveState']>()
+  const retry = useRef<(() => void) | null>(null)
   const stage: RaceStageContext | null = useMemo(() => {
     if (!race || !next || next.n !== n) return null
     return {
@@ -82,10 +84,24 @@ export default function RaceStageScreen({ clientId, n }: { clientId: string; n: 
       config: next.config,
       standingsState: race.state,
       seed: next.seed,
-      onFinish: (r) => { void addStageResult(clientId, results(r), { effortH: effortHours(r) }, safeGetToken) },
+      saveState,
+      retrySave: () => retry.current?.(),
+      onFinish: (r) => {
+        const finish = results(r)
+        const effort = effortHours(r)
+        const save = () => {
+          retry.current = null
+          setSaveState('saving')
+          void saveStageFinish(race, n, finish, effort, safeGetToken).catch(() => false).then(saved => {
+            if (!saved) retry.current = save
+            setSaveState(saved ? 'saved' : 'failed')
+          })
+        }
+        save()
+      },
       onDone: () => navigate({ name: 'race', id: clientId }),
     }
-  }, [race, next, n, clientId, safeGetToken])
+  }, [race, next, n, clientId, safeGetToken, saveState])
 
   if (error) {
     return (
@@ -106,7 +122,11 @@ export default function RaceStageScreen({ clientId, n }: { clientId: string; n: 
         routeName={scenicSpec ? t(scenicSpec.titleKey) : undefined}
         scenicWorld={scenicSpec ?? undefined}
         raceStage={stage}
-        onClose={() => navigate({ name: 'race', id: clientId })}
+        onClose={() => {
+          if (saveState === 'saving') return
+          if (saveState === 'failed') return retry.current?.()
+          navigate({ name: 'race', id: clientId })
+        }}
       />
     </Suspense>
   )
