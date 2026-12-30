@@ -1,6 +1,7 @@
+import type { ScenicStyle } from '../../packages/terrae-worlds/scenery'
 import { localProjection } from '@terrae/engine/routes'
 import { WorldRide } from '../lib/free-ride/world-ride'
-import { compiledWorld, routePoints, type Heading } from '../../packages/terrae-worlds'
+import { compiledWorld, stageApproach, routePoints, type Heading } from '../../packages/terrae-worlds'
 import type { ElevationPoint, RouteData } from '../types'
 
 export const SCENIC_ROUTES = [
@@ -22,6 +23,8 @@ export interface ScenicCourse {
   lng: number
   heights?: number[]
   world?: { id: string; route: string; free?: boolean }
+  style?: ScenicStyle
+  sectorM?: number
   bend?: number
 }
 
@@ -46,22 +49,28 @@ export function scenicRoute(route: ScenicCourse, start?: Heading): RouteData {
     dales: (s: number) => 245 + 18 * Math.sin(s / 320) + 4 * Math.sin(s / 127) + 13 * Math.sin(s / 855),
   }[route.landscape]
   const elevationData: ElevationPoint[] = []
-  const totalDistance = route.km * 1000
+  const totalDistance = route.sectorM && route.heights ? route.sectorM * (route.heights.length - 1) : route.km * 1000
   const proj = localProjection(route.lng, route.lat)
+  const approach = stageApproach(typeof route.style === 'object' ? route.style.landmark : undefined, totalDistance, typeof route.style === 'object' && route.style.region === 'garraf')
   let x = 0
   let z = 0
-  for (let distance = 0; distance <= totalDistance; distance += 5) {
+  // Sample each timed sector on an even grid including its exact end, so
+  // a crest or the finish never gets rounded off at the 5 m sample step.
+  const step = route.sectorM ? route.sectorM / Math.ceil(route.sectorM / 5) : 5
+  const samples = Math.round(totalDistance / step)
+  for (let n = 0; n <= samples; n++) {
+    const distance = n === samples ? totalDistance : n * step
     const s = distance / (route.bend ?? 1)
     let elevation = profile(distance)
     if (route.heights) {
-      const km = distance / 1000
-      const i = Math.min(route.heights.length - 2, Math.floor(km))
-      const mix = (1 - Math.cos(Math.PI * (km - i))) / 2
-      elevation = route.heights[i] * (1 - mix) + route.heights[i + 1] * mix + 1.1 * Math.sin(s / 107)
+      const sector = distance / (route.sectorM ?? 1000)
+      const i = Math.min(route.heights.length - 2, Math.floor(sector))
+      const mix = route.sectorM ? sector - i : (1 - Math.cos(Math.PI * (sector - i))) / 2
+      elevation = route.heights[i] * (1 - mix) + route.heights[i + 1] * mix + (route.sectorM ? 0 : 1.1 * Math.sin(s / 107))
     }
     const [lng, lat] = proj.toLngLat(x, z)
     elevationData.push({ lat, lng, elevation, distance })
-    const angle = route.id === 'tour-garraf'
+    const normal = route.id === 'tour-garraf'
       ? 0.51 * Math.cos(s / 94 + 0.95) - 0.17 * Math.sin(s / 43)
       :
       route.landscape === 'outback'
@@ -71,8 +80,9 @@ export function scenicRoute(route: ScenicCourse, start?: Heading): RouteData {
           : route.landscape === 'dales'
             ? 0.61 * Math.sin(s / 142 - 0.75) + 0.18 * Math.sin(s / 49)
             : (route.landscape === 'coast' ? 0.53 : 0.74) * Math.sin(s / 119 - 0.95) + 0.21 * Math.sin(s / 51)
-    x += 5 * Math.cos(angle)
-    z += 5 * Math.sin(angle)
+    const angle = approach?.(distance, normal) ?? normal
+    x += step * Math.cos(angle)
+    z += step * Math.sin(angle)
   }
   return {
     courseName: route.name,

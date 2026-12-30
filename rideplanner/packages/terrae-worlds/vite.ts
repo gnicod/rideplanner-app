@@ -15,7 +15,8 @@ export function terraeWorlds() {
         group[name] = cliffs[name]
         delete cliffs[name]
       }
-      emit(world, group, { worlds: [world], scenic: ['catalunya', 'outback', 'scenic'].includes(world) })
+      const scenic = ['catalunya', 'outback', 'scenic'].includes(world)
+      emit(world, group, { worlds: scenic ? [world, 'grand-2027'] : [world], scenic })
     }
     if (Object.keys(cliffs).length) throw new Error('Unassigned cliff models: ' + Object.keys(cliffs))
     for (const { group, models, worlds } of landmarkPacks(read)) {
@@ -26,6 +27,7 @@ export function terraeWorlds() {
 
 // Crossings, festivals and other regions borrow these shapes at both levels of detail.
 const regions = [
+  { file: 'grand-models', group: 'grand-2027', worlds: ['grand-2027'], reused: [] },
   {
     file: 'classic-models', group: 'classics',
     worlds: ['ardennaise', 'flandrienne'],

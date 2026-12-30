@@ -13,7 +13,7 @@ import { expandRideModel } from '@terrae/engine/scene-kit'
 import type { PedalStroke } from '../shared/rider-motion'
 import { finishMotion, poseArm, RiderMotion } from './rider-motion'
 import { inkMat, riderSheen } from '@terrae/engine/scene-kit'
-import { JERSEY_COLOURS, type Jersey } from '../engine/jerseys'
+import { jerseyColours, type JerseyPalette, type Jersey } from '../engine/jerseys'
 import { mergeTTParts, TT_FRAME, ttParts, type TTRole } from './tt-geometry'
 
 const C = (h: string) => new THREE.Color(h)
@@ -535,6 +535,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   const ordinary = earned ? { jersey: C(earned.body), stripe: C(earned.band) } : KIT
   let baseKit = ordinary
   let teamKit: RaceProps['userKit']
+  let palette: JerseyPalette | undefined
   let worn: Jersey | null = null
   let col = kits[0].col
   const paint = (tris: number[], pick: (t: number) => THREE.Color) => {
@@ -572,7 +573,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   }
   const setJersey = (j: Jersey | null, team?: RaceProps['userKit'], props?: WorldKitProps | null) => {
     const next = j ? undefined : props?.userWorldKit
-    if (j === worn && team === teamKit && decoration === next && national === props?.nationalColour) return
+    if (palette === props?.jerseyPalette && j === worn && team === teamKit && decoration === next && national === props?.nationalColour) return
     if (kitNation(next) !== kitNation(decoration)) {
       for (const [parent, meshes] of bands) for (const mesh of meshes) {
         parent.remove(mesh)
@@ -587,10 +588,11 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     updateBands()
     teamKit = team
     baseKit = team ? { jersey: C(team.primary), stripe: C(team.secondary) } : ordinary
+    palette = props?.jerseyPalette
     worn = j
     if (helmet) {
       col = helmet.col
-      const shell = j ? C(JERSEY_COLOURS[j]) : KIT.helmet
+      const shell = j ? C(jerseyColours(palette)[j]) : KIT.helmet
       paint(helmet.jerseyTris, () => shell)
     }
     for (const k of kits) {
@@ -606,7 +608,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     } else if (!j) {
       paint(jerseyTris, () => baseKit.jersey)
       paint(stripeTris, () => baseKit.stripe)
-    } else if (j === 'polka') {
+    } else if (j === 'polka' && palette !== 'giro') {
       if (broadcast) {
         const mask = new THREE.Color(-1, 0, 0)
         paint(jerseyTris, () => mask)
@@ -615,12 +617,12 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
         return
       }
       // White with red dots: about two facets in five, scattered
-      const red = new THREE.Color(JERSEY_COLOURS.polka)
+      const red = new THREE.Color(jerseyColours(palette).polka)
       const white = new THREE.Color('#f7f7f5')
       paint(jerseyTris, (t) => (Math.sin(t * 12.9898) * 43758.5453 % 1 + 1) % 1 < 0.4 ? red : white)
       paint(stripeTris, () => red)
     } else {
-      const c = new THREE.Color(JERSEY_COLOURS[j])
+      const c = new THREE.Color(jerseyColours(palette)[j])
       paint(jerseyTris, () => c)
       // The band: a shade darker (the white jersey keeps a light grey one)
       const band = c.clone().multiplyScalar(j === 'white' ? 0.86 : 0.8)

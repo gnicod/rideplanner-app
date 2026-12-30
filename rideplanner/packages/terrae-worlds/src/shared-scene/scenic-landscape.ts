@@ -1,3 +1,22 @@
+import { parisQuay } from './paris-quay'
+import { localSupporters } from './tour-supporters'
+import { tourCorridor } from './tour-passage'
+import { mountainCrossing } from './mountain-crossings'
+import { gorge } from './navacelles'
+import { stageCrossings } from './stage-crossings'
+import { approachDistrict } from './stage-districts'
+import { stagePlace, pavedSquare } from './stage-places'
+import { approachPlan, sightStation } from './stage-approaches'
+import { frenchStreets } from './french-streets'
+import { SURFACES } from '@terrae/engine/simulation'
+import { tourRoadside, supporter, pennants, type RoadsideProp } from './tour-roadside'
+import { tourFields } from './tour-fields'
+import { tourSites } from './tour-sites'
+import { paintHillsides } from './hillside-paint'
+import { landscapeStyle, type LANDSCAPES } from './landscape-style'
+import { regionalModel } from './regional-models'
+import { farTree, treeModel } from './tree-models'
+import { landmarkModel, type Landmark } from './landmark-models'
 import { canopyScale } from '@terrae/engine/simulation'
 import * as THREE from 'three'
 import { countrySites } from '@terrae/engine/scene-kit'
@@ -38,7 +57,9 @@ const STAGE_REGIONS = {
   gardena: 'jura', galibier: 'jura', uluru: 'outback', baume: 'jura', cingles: 'massif',
 } as const
 export type StageStyle = keyof typeof STAGE_REGIONS
-export type ScenicStyle = keyof typeof SEEDS | StageStyle
+type City = 'paris' | 'roma' | 'madrid' | 'milano' | 'toulouse'
+type Region = keyof typeof SEEDS | StageStyle
+export type ScenicStyle = Region | { region: Region | City; biome: keyof typeof LANDSCAPES | 'city'; landmark: Extract<Landmark, `gt-${string}`> }
 
 function regionalPalette(style: ScenicStyle, season: Season) {
   const base = PALETTE[season]
@@ -58,6 +79,7 @@ function regionalPalette(style: ScenicStyle, season: Season) {
 }
 
 type Shape =
+  | RoadsideProp
   | 'palm'
   | 'margallo'
   | 'xiringuito'
@@ -85,6 +107,10 @@ type Shape =
   | 'arch'
   | 'beech'
   | 'broadleaf'
+  | 'oak-far'
+  | 'jura-spruce-far'
+  | 'alloy'
+  | 'drum'
   | 'box'
   | 'rock'
   | 'cypress'
@@ -173,12 +199,19 @@ export function scenicBackdrop(ride: Track): Track {
 export function scenicLandscape(
   world: THREE.Group,
   ride: Track,
-  stage: ScenicStyle,
+  setting: ScenicStyle,
   season: Season,
   mats: Pick<SharedMats, 'ourBase' | 'ourOver' | 'water'>,
   meadow?: Meadow,
   broadcast = false,
 ) {
+  const region = typeof setting === 'string' ? setting : setting.region
+  const city = region === 'paris' || region === 'roma' || region === 'madrid' || region === 'milano' || region === 'toulouse'
+  // Keep the authored course and its landmark, but reuse the open world's
+  // ground shader, tree species and masonry along the entire corridor.
+  const biome = typeof setting === 'object' && setting.biome !== 'city' ? setting.biome : undefined
+  const localStyle = biome && landscapeStyle(biome)
+  const stage = city ? 'massif' : region
   const track = scenicBackdrop(ride)
   const style = stage in STAGE_REGIONS ? STAGE_REGIONS[stage as StageStyle] : stage as keyof typeof SEEDS
   const tossa = broadcast && stage === 'tossa'
@@ -211,6 +244,8 @@ export function scenicLandscape(
   world.add(root)
   const village = villageLife(root)
   const toon = makeToon()
+  // Satin silver on the summit cyclist remains legible in the shade.
+  const metal = new THREE.MeshStandardMaterial({roughness:.36,metalness:.22,emissive:'#cbdbe1',emissiveIntensity:.24})
   const lit = withCloudShadow(toon({}, true))
   const painted = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
   const tussocks = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })))
@@ -220,10 +255,36 @@ export function scenicLandscape(
   land.userData.paintLand = true
   const contacts = groundContacts(land)
   rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
+  const terrainPaint = biome && paintHillsides(land, biome)
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
   const hero = heroMaterial(toon)
   const HEROES = new Set<string>(['aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
-  const shapes = {
+  const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
+  const shapes: Record<Shape, THREE.BufferGeometry> = {
+    ...(site ? {
+      fan: supporter(), pennants: pennants(site.flags),
+      'casa-red': rideModel('casa-red'),
+      'casa-blue': rideModel('casa-blue'),
+      'casa-tall': rideModel('casa-tall'),
+      'horreo': rideModel('horreo'),
+      'bastide': rideModel('bastide'),
+      'field-barn': rideModel('field-barn'),
+      'campanile': rideModel('campanile'),
+      'alpage-chapel': rideModel('alpage-chapel'),
+      'pot': rideModel('pot'),
+      'stall': rideModel('stall'),
+      'bench': rideModel('bench'),
+      'umbrella': rideModel('umbrella'),
+      'lamp': rideModel('lamp'),
+      'rail': rideModel('rail'),
+      'car': rideModel('car'),
+      'van': rideModel('van'),
+      'lavandin-far': rideModel('lavandin-far'),
+    } : {} as Record<RoadsideProp, THREE.BufferGeometry>),
+    'oak-far': farTree('oak'),
+    'jura-spruce-far': farTree('jura-spruce'),
+    alloy: new THREE.CylinderGeometry(.5,.5,1,10).rotateZ(Math.PI/2),
+    drum: new THREE.CylinderGeometry(.5,.5,1,16),
     box: new THREE.BoxGeometry(),
     rock: new THREE.DodecahedronGeometry(1),
     palm: rideModel('palm'),
@@ -292,6 +353,27 @@ export function scenicLandscape(
     casa_torre: rideModel('casa_torre'),
     locanda: rideModel('locanda'),
   }
+  if (localStyle) {
+    for (const shape of ['fell-wall', 'field-gate', 'parapet', 'rail'] as const) {
+      const replacement = regionalModel(shape, localStyle, shapes[shape])
+      if (replacement) {
+        shapes[shape].dispose()
+        shapes[shape] = replacement.full
+        replacement.dispose()
+      }
+    }
+    const leafy = biome === 'scotland' || biome === 'asturias' || biome === 'atlantic' || biome === 'dales'
+    shapes.broadleaf.dispose()
+    shapes.broadleaf = treeModel(leafy ? 'orchard-elm' : 'oak')
+    if (leafy) {
+      shapes.parasol.dispose()
+      shapes.parasol = treeModel('ash')
+    }
+    if (biome === 'pyrenees' || biome === 'alps' || biome === 'dolomites') {
+      shapes.spruce.dispose()
+      shapes.spruce = treeModel(biome === 'pyrenees' ? 'silver-fir' : 'jura-spruce')
+    }
+  }
   let trees = 0
   let houses = 0
   const moorings = new Map<THREE.InstancedMesh, Float32Array>()
@@ -311,7 +393,11 @@ export function scenicLandscape(
   const vergeBatches: { mesh: THREE.InstancedMesh; mid: number; reach: number }[] = []
   const repaints: ((palette: string[]) => void)[] = []
   const palette = regionalPalette(style, season)
-  const sea = (jura ? 486 : 0) - track.baseAlt
+  // The original Jura rides share a fixed lake. Scaled stages have different
+  // valley floors, so place their lake below the lowest part of the road.
+  const sea = typeof setting === 'object' && jura
+    ? track.y.reduce((low, y) => Math.min(low, y), Infinity) - 12
+    : (jura ? 486 : 0) - track.baseAlt
   let selectReflections: ((x: number, z: number) => void) | undefined
   const mirror = tossa || maresme ? coastalMirror(sea) : null
   const side = (s: number, d: number) => {
@@ -323,7 +409,8 @@ export function scenicLandscape(
     p.z += tx * l + d - l
     return p
   }
-  const slope = (s: number, d: number) => {
+  const naturalSlope = (s: number, d: number) => {
+    if (city) return 0
     const w = Math.max(0, Math.abs(d) - 5)
     if (beach) return d > 0 ? Math.max(0, w - 13) * 0.09 : -Math.max(0, w - 5) * 0.49
     if (ridgePass) return w * (d > 0 ? 0.54 : -0.56)
@@ -359,12 +446,124 @@ export function scenicLandscape(
     return w * (d > 0 ? 0.42 + noise * 0.32 : -0.35 + noise * 0.24)
   }
 
+  // The climb crests at sector 14. The tower appears on the earlier riverside pass.
+  const paris = region === 'paris'
+  const monument = typeof setting === 'object' ? setting.landmark : undefined
+  const sight = RUNOUT + (monument ? sightStation(monument,ride.total) : ride.total - 120)
+  const nav = monument==='gt-mende' ? gorge(track,RUNOUT+ride.total/3,place) : undefined
+  const towerS = RUNOUT + ride.total * .31212
+  const quay = paris ? parisQuay(track,towerS,place) : undefined
+  const finish = RUNOUT + ride.total
+  const crossing = monument && mountainCrossing(monument,track,RUNOUT,ride.total,side,place)
+  const corridor = monument && tourCorridor(monument,track,RUNOUT,ride.total,place)
+  const urban = monument && approachDistrict(monument,track,finish,sight,limestoneCoast,place,corridor?.inside)
+  const peyrou = monument === 'gt-peyrou'
+  // Warm light reflected from the limestone squares on shaded elevations.
+  const plan = approachPlan(monument)
+  let disposeFans: (()=>void) | undefined
+  let disposePlace: (()=>void) | undefined
+  // North-facing facades pick up warm bounce from the square.
+  const shaded = plan && (plan.bankM<0)!==limestoneCoast
+  const masonry = plan ? withCloudShadow(toon({vertexColors:true,color:shaded ? new THREE.Color(2.49,1.98,1.44) : new THREE.Color(1.32,1.18,1.06)},true)) : undefined
+  const stone = monument === 'gt-sacre-coeur' || peyrou
+    ? withCloudShadow(toon({ vertexColors: true, color: new THREE.Color(2.4, 1.77, 1.28) }, true))
+    : undefined
+  const district = stone ? frenchStreets(track, sight, paris, stone, place) : undefined
+  const wineRoad = monument && ['gt-libourne', 'gt-veneto'].includes(monument)
+  const bank = plan ? Math.sign(plan.bankM) : 1
+  const distance = plan ? Math.abs(plan.bankM) : paris ? 30 : 24
+  const centre = side(sight, bank * distance)
+  if (monument === 'gt-canova') centre.x += 61
+  const plain = monument && ['gt-chambord','gt-milano','gt-reggio','gt-misano','gt-angers','gt-sacile','gt-libourne','gt-capitole','gt-mersey','gt-cardiff','gt-plumelec'].includes(monument)
+  const sightZ=trackAt(track,sight).z
+  const level = plan?.rise ?? 0
+  const town = site && typeof setting === 'object' ? tourRoadside(setting,site,track,RUNOUT,RUNOUT+ride.total,sight,
+    coast || (jura && !inland), side, meshY, place,urban?.inside) : undefined
+  const townIndex = town && !city ? new RouteIndex(track) : undefined
+  // Local basins sit just below the quays, independent of sea-level
+  // elevation on the compressed profile. The low bed intersects the
+  // water plane outside the harbour, ending it naturally at the banks.
+  const inlet = plan && ['gt-miramare','gt-mersey','gt-cherbourg','gt-napoli','gt-sacile','gt-albi'].includes(plan.site)
+  const wetSide = plan && ['gt-napoli','gt-sacile','gt-albi','gt-mersey'].includes(plan.site) ? -bank : bank
+  const tarn = monument === 'gt-albi'
+  const waterY = centre.y - (tarn ? 5.2 : 1.6)
+  // Cut a shelf into the bank for the footprint, with a blended lip at the verge.
+  function slope(s: number, d: number) {
+    if(corridor?.inside(s))return corridor.slope(s,limestoneCoast?-d:d,naturalSlope(s,d))
+    if (peyrou && Math.abs(s-sight)<430 && Math.abs(d)<150) {
+      return naturalSlope(s,d)*Math.max(THREE.MathUtils.smoothstep(Math.abs(s-sight),335,430), THREE.MathUtils.smoothstep(Math.abs(d),90,150))
+    }
+    if (tarn && Math.abs(s-sight+88)<348) {
+      // Pont Neuf spans the Tarn, with the old bridge to rider right.
+      // Keep the cathedral above the far quay, in the same frame as the roofline.
+      const u=s-sight
+      const w=Math.abs(d)
+      const river=THREE.MathUtils.smoothstep(u,-208,-174)*(1-THREE.MathUtils.smoothstep(u,-26,-6))
+      const weight=(1-THREE.MathUtils.smoothstep(Math.abs(u+88),265,348)) *
+        THREE.MathUtils.smoothstep(w,6.6,10)*(1-THREE.MathUtils.smoothstep(w,182,278))
+      return THREE.MathUtils.lerp(naturalSlope(s,d),centre.y-trackAt(track,s).y+.48-river*10,weight)
+    }
+    if (urban?.inside(s) && Math.abs(s-sight)>142) {
+      const relief=naturalSlope(s,d)
+      return relief*THREE.MathUtils.smoothstep(Math.abs(d),36,85)
+    }
+    if (monument==='gt-chambord') {
+      // The château and the lawns share the flat Cosson valley floor.
+      const k=(1-THREE.MathUtils.smoothstep(Math.abs(s-sight),860,1300))*(1-THREE.MathUtils.smoothstep(Math.abs(d),310,530))
+      const target = (centre.y-trackAt(track,s).y)*THREE.MathUtils.smoothstep(Math.abs(d),8,42)
+      return THREE.MathUtils.lerp(naturalSlope(s,d),target,k)
+    }
+    // Keep the rear of the plaza on the same terrace as the civic buildings.
+    const deepSquare=plan && ['piazza','avenue','ruins','village'].includes(plan.setting)
+    const terrace=deepSquare ? (1-THREE.MathUtils.smoothstep(Math.abs(d),distance+63,distance+118)) *
+      (1-THREE.MathUtils.smoothstep(Math.abs(s-sight),112,170)) : 0
+    const base = naturalSlope(s, d) * (1 - (town?.street(s,d) ?? 0)) * (1-terrace)
+    if (!plan) return base
+    const u=Math.abs(s-sight)
+    if(u>187) return base
+    // Keep the square level across the footprint, with a separate shelf for
+    // the opposite street. Blend back into the original biome on both sides.
+    const street=THREE.MathUtils.smoothstep(Math.abs(d),5,10) *
+      (1-THREE.MathUtils.smoothstep(Math.abs(d),24,43)) *
+      (1-THREE.MathUtils.smoothstep(u,142,187))
+    let floor=base*(1-street)
+    if(inlet && d*wetSide>7){
+      const offset=Math.abs(d)
+      const shore=THREE.MathUtils.smoothstep(offset,7,12)*(1-THREE.MathUtils.smoothstep(offset,86,147))*
+        (1-THREE.MathUtils.smoothstep(u,102,148))
+      floor=THREE.MathUtils.lerp(floor,waterY-trackAt(track,s).y-5,shore)
+      if(wetSide!==bank) return floor
+      // Only a narrow neck of rock connects the headland to the coast.
+      const island=1-THREE.MathUtils.smoothstep(u,17,31)
+      return THREE.MathUtils.lerp(floor,centre.y+level-trackAt(track,s).y,island*
+        THREE.MathUtils.smoothstep(offset,7,12)*(1-THREE.MathUtils.smoothstep(offset,distance+9,distance+22)))
+    }
+    if (plan.site === 'gt-mende' && d * bank > 4) {
+      // Continue the grade across the apron so the uphill verge cannot
+      // occlude the hangar on the inside of the final bend.
+      const apron = THREE.MathUtils.smoothstep(d * bank,4,10) *
+        (1 - THREE.MathUtils.smoothstep(d * bank,43,65)) *
+        (1 - THREE.MathUtils.smoothstep(u,54,94))
+      return THREE.MathUtils.lerp(floor, centre.y + level - trackAt(track,s).y, apron)
+    }
+    const square = distance>=30
+    if (d * bank <= 5 || u > (square ? 135 : 78)) return floor
+    const weight = THREE.MathUtils.smoothstep(Math.abs(d), 6, 14)
+      * (1 - THREE.MathUtils.smoothstep(Math.abs(d), distance+22,distance+54))
+      * (1 - THREE.MathUtils.smoothstep(u, square ? 83 : 36, square ? 135 : 78))
+    const shelf = (centre.y + level - trackAt(track,s).y)
+    // Let the ground climb towards a high base instead of extruding a
+    // retaining wall across the approach on uphill and downhill roads.
+    const inset = THREE.MathUtils.smoothstep(Math.abs(d),5,Math.max(14,distance-18))
+    return THREE.MathUtils.lerp(floor, shelf * inset, weight)
+  }
+
   /** The terrain's height at (s, d): the near profile, the folded far hills beyond 260 m */
   function groundY(s: number, d: number, p = side(s, d), x = p.x) {
     const w = Math.abs(d)
     const ridge = vnoise(x / 420, d / 290)
     let y = p.y + slope(s, d) - 0.09
-    if (w >= 260 && !(coast && d < 0)) {
+    if (!city && w >= 260 && !(coast && d < 0)) {
       // Where the cliff bands stand, they are the relief: the generic hills stay low
       const relief = cliffCourse ? 55 : { coast: 95, massif: 310, jura: 205, dales: 107, outback: 32 }[style]
       y = p.y + relief * (1 + ridge) * Math.min(1.7, w / 750)
@@ -375,11 +574,30 @@ export function scenicLandscape(
       if (beach && d > 0) y = p.y + w * (0.11 + 0.07 * ridge)
       if (dales && d < 0) y -= 41
     }
-    return y
+    if (monument && !city && !plain && w > 150 && !(d<0 && (coast || (jura && !inland)))) {
+      // A broken foreground ridge in front of the long skyline. Keep the
+      // valley floor, headlands and authored passes under their own control.
+      const face = vnoise(x / 188, d / 128)
+      const shoulder = THREE.MathUtils.smoothstep(w,150,480)*(1-THREE.MathUtils.smoothstep(w,700,1600))
+      y += shoulder * (alpine ? 138 : jura ? 88 : dales ? 45 : 28) * (.42+face)
+    }
+    if (plain && w>70 && !(coast && d<0)) {
+      // The Loire floodplain and the Po basin have low, distant horizons.
+      const k = THREE.MathUtils.smoothstep(w,70,230)
+      const low = monument==='gt-chambord' ? centre.y : p.y
+      y = THREE.MathUtils.lerp(y,low-.15+(1+ridge)*Math.min(12,Math.max(0,w-345)*.016),k)
+    }
+    if(tarn && w>168){
+      const blend=(1-THREE.MathUtils.smoothstep(Math.abs(s-sight),440,940))*THREE.MathUtils.smoothstep(w,168,230)
+      y=THREE.MathUtils.lerp(y,p.y+Math.max(0,w-260)*.034*(1+ridge),blend)
+    }
+    if(corridor)y=corridor.highGround(s,d,p.y,y)
+    if(crossing)return crossing.ground(s,d,p.y,y)
+    return nav ? nav.ground(s,d,x,p.z,p.y,y) : y
   }
 
   /** The height of the terrain mesh itself at (s, d): linear between its lateral rows, as the triangles are */
-  function meshY(s: number, d: number) {
+  function meshY(s: number, d: number): number {
     let j = 0
     while (j < OFFSETS.length - 2 && OFFSETS[j + 1] < d) j++
     const a = OFFSETS[j]
@@ -412,6 +630,12 @@ export function scenicLandscape(
     half: 3.25,
     section: s => countrySection(track, s, 3.25, Math.abs(s - RUNOUT), Infinity, alpine || pinewood || dales || cliffCourse),
     asphalt: tarmac,
+    lineGaps: nav ? [[nav.station-520,nav.station+515]]
+      : paris ? [[sight-774,sight+104]] : peyrou ? [[sight-298,sight+218]] : plan && (pavedSquare(plan)||plan.setting==='circuit') ? [[sight-143,sight+109]] : undefined,
+    surface: paris ? s=>SURFACES.indexOf(s>sight-730 && s<sight+86?'cobbles':'asphalt')
+       : plan && (plan.setting==='piazza'||['gt-milano','gt-colosseo','gt-sacile'].includes(plan.site))
+         ? s=>SURFACES.indexOf(s>sight-133 && s<sight+84?'cobbles':'asphalt') : undefined,
+    zebras: peyrou ? [sight-76,sight-14] : paris ? [sight-755] : undefined,
     edgeLines: !beach && !dales,
     shoulder: limestoneCoast ? new THREE.Color('#977864') : undefined,
     dashes: !dales && !beach,
@@ -422,7 +646,7 @@ export function scenicLandscape(
   if (markings) root.add(markings)
 
   // A continuous terrain ribbon, with a second layer of distant folded hills.
-  const offsets = OFFSETS
+  const offsets = crossing ? [...OFFSETS,...[4.28,4.92,5.25,8,10,17,28,58,108,186,219,292,347].flatMap(d=>[d,-d])].sort((a,b)=>a-b) : nav ? [...OFFSETS,...Array.from({length:72},(_,i)=>i*5+10)].sort((a,b)=>a-b).filter((x,i,a)=>!i||a[i-1]!==x) : OFFSETS
   const positions: number[] = []
   const colours: number[] = []
   const faces: number[] = []
@@ -443,12 +667,25 @@ export function scenicLandscape(
       const k = positions.length / 3
       positions.push(x, y, p.z)
       const shade = w > 85 ? 0.92 + 0.16 * ridge : 0.88 + 0.32 * vnoise(x / 16, d / 21) + 0.1 * rand()
-      if (redCentre && w < 600) {
+      const tint=crossing?.shade(s,d) ?? corridor?.highColour(s,d)
+      if(tint)colour.set(tint)
+      else if(nav && nav.intensity(s)>.1 && w>=5){
+        const r=nav.radius(x-nav.origin.x,p.z-nav.origin.z)
+        const grassland=r>1 && r<1.4 && d>50
+        const scrub=Math.sin(x*.45+d*13.72)+Math.cos(x*.17-d*.65)
+        colour.set(grassland? (r<1.17?'#b0a276':'#a0a861'):w<7?'#aa9680':r<1?'#aaa68d':scrub>.43?'#65723f':scrub<-.6?'#aea99c':'#77784b')
+      }
+      else if (urban?.inside(s) && w<36 && Math.abs(s-sight)>142) colour.set('#b5ae9e')
+      else if (monument==='gt-chambord' && Math.abs(s-sight)<875 && w<360) colour.set(w<5?'#bcb295':'#809749')
+      else if (plan && pavedSquare(plan) && Math.abs(s-sight)<125 && w<44) colour.set('#c5b298')
+      else if (city) colour.set(w < 25 ? '#bcb09d' : '#819066')
+      else if (redCentre && w < 600) {
         const scrub = vnoise(x / 65, d / 29)
         const wash = Math.abs(Math.sin(x / 157 + d / 92) + .32 * Math.sin(d / 28))
         colour.set('#a43621').lerp(ochre, .54 + .46 * scrub)
           .lerp(sand, .7 * (1 - THREE.MathUtils.smoothstep(wash, .04, .24)))
-      } else if (beach && d < -5) colour.set(d >= -12 ? '#ebd6b7' : '#f5cb83')
+      }
+      else if (beach && d < -5) colour.set(d >= -12 ? '#ebd6b7' : '#f5cb83')
       else if (limestoneCoast && w < 260) {
         const scrub = d >= 22 && (d > 44 || ridge > -0.02)
         colour.set(scrub ? (d > 85 ? '#607d61' : '#859041') : d < 0 ? '#b38979' : '#ccac96')
@@ -479,6 +716,22 @@ export function scenicLandscape(
         faces.push(a - 1, a, k - 1, a, k, k - 1)
       }
     }
+  }
+  // Barycentric sampling on the same triangles as the ground. On the cliffs
+  // near a reservoir even a few metres between rows matters for tree roots.
+  function surface(s:number,d:number) {
+    const row=s/track.total*rows
+    const i=Math.floor(row)
+    const j=offsets.findIndex(v=>v>=d)-1
+    const a=row-i, b=(d-offsets[j])/(offsets[j+1]-offsets[j])
+    const stride=offsets.length*3
+    const k=(i+30)*stride+j*3
+    function axis(n:number){
+      const o=k+n
+      return a+b<=1 ? positions[o]*(1-a-b)+positions[o+stride]*a+positions[o+3]*b
+        : positions[o+stride+3]*(a+b-1)+positions[o+stride]*(1-b)+positions[o+3]*(1-a)
+    }
+    return {x:axis(0),y:axis(1),z:axis(2)}
   }
   const terrain = new THREE.BufferGeometry()
   terrain.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -560,11 +813,72 @@ export function scenicLandscape(
     root.add(new THREE.Mesh(ocean, mats.water))
   }
 
+  if(corridor?.water)root.add(corridor.water(mats.water))
+  if(crossing?.water)root.add(crossing.water(mats.water))
+  if(nav)root.add(nav.river(mats.water))
+  if(inlet) for(const shoreSide of tarn ? [-1,1] : [wetSide]){
+    const basin=new THREE.PlaneGeometry(1,1,72,8)
+    const pos=basin.getAttribute('position')
+    const depth=new Float32Array(pos.count),shore=new Float32Array(pos.count)
+    const flow=new Float32Array(pos.count*3)
+    const widths=[8,10,12,16,24,44,74,108,148]
+    for(let i=0;i<=72;i++){
+      const s=sight+(i-36)*4-(tarn?108:0)
+      for(let j=0;j<widths.length;j++){
+        const d=shoreSide*widths[j],p=side(s,d),k=j*73+i
+        // At the upstream end follow the falling road to keep the surface
+        // below the promenade, even on steep early coastal descents.
+        const y=Math.min(waterY,p.y-1.06)
+        pos.setXYZ(k,p.x,y,p.z)
+        depth[k]=Math.max(0,y-meshY(s,d))
+        shore[k]=Math.min(widths[j]-8,depth[k]*4)
+        if(!coast)flow[3*k]=.38
+      }
+    }
+    basin.computeVertexNormals()
+    basin.setAttribute('wSea',new THREE.BufferAttribute(new Float32Array(pos.count),1))
+    basin.setAttribute('wShore',new THREE.BufferAttribute(shore,1))
+    basin.setAttribute('wDepth',new THREE.BufferAttribute(depth,1))
+    basin.setAttribute('wClass',new THREE.BufferAttribute(new Float32Array(pos.count),1))
+    basin.setAttribute('wFlow',new THREE.BufferAttribute(flow,3))
+    root.add(new THREE.Mesh(basin,mats.water))
+  }
+
   // Small props share a handful of instance batches per sector. Large
   // silhouettes remain visible on the skyline independent of near detail.
   const obj = new THREE.Object3D()
+  const tunnelStart = monument === 'gt-portet' ? trackAt(track, finish - 1120).x : Infinity
+  const tunnelEnd = monument === 'gt-portet' ? trackAt(track, finish - 900).x : -Infinity
+  const townStart = urban ? trackAt(track, finish - 3100).x : Infinity
   let batch = new Map<Shape, Prop[]>()
-  function prop(
+  function prop(...args: Parameters<typeof place>) {
+    const [shape, x, , z, , h] = args
+    if (tarn && x>centre.x-255 && x<centre.x+170 && Math.abs(z-centre.z)<340) return
+    if (corridor?.protectedArea(x,z))return
+    if (nav && Math.abs(x-nav.origin.x)<510 && Math.abs(z-nav.origin.z)<560) return
+    if (townIndex && x > tunnelStart && x < tunnelEnd) {
+      // Exclude the hillside conifers that can poke through the tunnel lining.
+      const near=townIndex.nearest(x,z,24)
+      if (near.i>=0 && near.d<22) return
+    }
+    if (urban && x > townStart && Math.abs(x-centre.x)>145) {
+      const near=townIndex?.nearest(x,z,38)
+      if (near && near.i>=0 && urban.inside(track.s[near.i])) return
+    }
+    if (monument==='gt-chambord' && Math.abs(x-centre.x)<780 && Math.abs(z-centre.z)<1100) return
+    if (peyrou && x > centre.x-320 && x < centre.x+245 && Math.abs(z-centre.z)<155) return
+    if (townIndex && shape !== 'parapet' && (shape !== 'box' || h > 2.5)) {
+      const near = townIndex.nearest(x,z,20)
+      if (near.i >= 0 && near.d < 19) {
+        const d = (z - track.z[near.i]) * (limestoneCoast ? -1 : 1)
+        if (town!.street(track.s[near.i],d) > .25) return
+      }
+    }
+    // The local stage design owns the forecourt and its sightline.
+    if(plan && Math.abs(x-centre.x)<155 && Math.abs(z-sightZ)<110 && shape!=='sloop') return
+    place(...args)
+  }
+  function place(
     shape: Shape,
     x: number,
     y: number,
@@ -575,7 +889,7 @@ export function scenicLandscape(
     ink: string | number,
     yaw = 0,
     lean = 0,
-    shade = .82 + rand() * .28,
+    shade = 0.82 + rand() * 0.28,
   ) {
     obj.position.set(x, y, z)
     obj.rotation.set(0, yaw, lean)
@@ -586,10 +900,12 @@ export function scenicLandscape(
   }
   function flush(parent: THREE.Group, mid?: number) {
     for (const [shape, props] of batch) {
-      const tree = ['arolla', 'jura-spruce', 'wind-larch', 'parasol-far', 'parasol', 'cypress', 'spruce', 'beech', 'broadleaf', 'gum', 'ghost-gum-far', 'palm', 'olive', 'holm-oak', 'fir', 'poplar'].includes(shape)
+      const tree = ['oak-far', 'jura-spruce-far', 'arolla', 'jura-spruce', 'wind-larch', 'parasol-far', 'parasol', 'cypress', 'spruce', 'beech', 'broadleaf', 'gum', 'ghost-gum-far', 'palm', 'olive', 'holm-oak', 'fir', 'poplar'].includes(shape)
       const material = HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
-      const mesh = new THREE.InstancedMesh(geometry, geometry.hasAttribute('aPart') ? village.material(shape, material) : material, props.length)
+      const surfaceMaterial = shape === 'alloy' ? metal
+        : geometry.hasAttribute('aPart') ? village.material(shape, material) : material
+      const mesh = new THREE.InstancedMesh(geometry, surfaceMaterial, props.length)
       mesh.name = shape
       if (broadcast && mid !== undefined) {
         // Each batch spans 320 m. Leave at least 160 m of detail beyond its nearest edge.
@@ -611,7 +927,7 @@ export function scenicLandscape(
         fades.push(treeCoverage(mesh))
         treeFades.set(parent, fades)
       }
-      if (shape === 'house' || shape === 'barn' || shape === 'roof' || shape === 'chalet' || shape === 'cottage' || shape === 'casa_torre' || shape === 'locanda') houses += mesh.count
+      if (['casa-blue', 'casa-red', 'casa-tall', 'bastide', 'field-barn', 'horreo'].includes(shape) || shape === 'house' || shape === 'barn' || shape === 'roof' || shape === 'chalet' || shape === 'cottage' || shape === 'casa_torre' || shape === 'locanda') houses += mesh.count
       props.forEach((v, i) => mesh.setMatrixAt(i, v.matrix))
       const floating = shape === 'boat' || shape === 'sloop' || (maresme && shape === 'llaut')
       if (floating) moorings.set(mesh, Float32Array.from(mesh.instanceMatrix.array))
@@ -689,7 +1005,27 @@ export function scenicLandscape(
     const x = p.x + tx * ahead - tz * lat
     const z = p.z + tz * ahead + tx * lat
     const yaw = Math.atan2(-(p.x - x), -(p.z - z)) + (rand() - 0.5) * 0.3
-    prop(shape, x, (baseY ?? p.y) - sink, z, k, k * (0.9 + rand() * 0.2), k, '#ffffff', yaw)
+    // A ridge placed several kilometres ahead of a bend can land on
+    // another part of the road. Move the entire rotated footprint beyond
+    // that stretch, allowing 100 m for the settlements on either side.
+    let skylineZ=z
+    if(site && HEROES.has(shape)){
+      const geo=shapes[shape]
+      if(!geo.boundingBox)geo.computeBoundingBox()
+      const box=geo.boundingBox!
+      const hw=k*Math.max(Math.abs(box.min.x),Math.abs(box.max.x))
+      const hd=k*Math.max(Math.abs(box.min.z),Math.abs(box.max.z))
+      const c=Math.abs(Math.cos(yaw)),sn=Math.abs(Math.sin(yaw))
+      const reachX=hw*c+hd*sn+105,reachZ=hw*sn+hd*c+105
+      let lo=Infinity,hi=-Infinity
+      for(let j=0;j<track.n;j+=4){
+        if(Math.abs(track.x[j]-x)>reachX)continue
+        lo=Math.min(lo,track.z[j]-reachZ)
+        hi=Math.max(hi,track.z[j]+reachZ)
+      }
+      if(z>lo&&z<hi)skylineZ=z-lo<hi-z?lo:hi
+    }
+    prop(shape, x, (baseY ?? p.y) - sink, skylineZ, k, k * (0.9 + rand() * 0.2), k, '#ffffff', yaw)
   }
   function skyline() {
     const montserrat = stage === 'montserrat'
@@ -697,7 +1033,7 @@ export function scenicLandscape(
     const end = track.total
     // Continuous cliff bands: the Jura falaise across the lake and round the cirque, the Catalan cingles in tiers
     if (jura && !inland) band('falaise', -950, 1.3, 160, 4)
-    if (cirque) {
+    if (cirque && !nav) {
       band('falaise', -520, 1.1, 110, 6)
       band('falaise', 600, 1.2, 120, 6)
     }
@@ -751,7 +1087,7 @@ export function scenicLandscape(
     }
   }
 
-  for (let s = 140; s < track.total; s += 340 + rand() * 200) {
+  for (let s = 140; !city && s < track.total; s += 340 + rand() * 200) {
     if (outback) {
       // Isolated outcrops leave stretches of open red plain between ranges.
       if (rand() < .34) {
@@ -814,7 +1150,7 @@ export function scenicLandscape(
       }
     }
   }
-  skyline()
+  if (!city && !plain && !tarn) skyline()
   flush(root)
   heroQueue.sort((a, b) => a.s - b.s)
   for (let c = 0, i = 0; i < heroQueue.length; c++) {
@@ -1060,7 +1396,7 @@ export function scenicLandscape(
     }
     const pastel = ['#ede2c9', '#d2a07b', '#d9b677', '#98b7ad', '#f2eddb']
     for (let s = start + 7; s < end - 7; s += 14) {
-      if (s % 470 > 335 || rand() < 0.12) continue
+      if (s % 470 > 335 || rand() < 0.12 || (monument && s > sight - 110 && s < sight + 45)) continue
       const floors = 2 + Math.floor(rand() * 3)
       const h = 3.2 * floors
       block(s, 10.8, h / 2 - 0.35, 12, h + 1, 7.6, pastel[Math.floor(rand() * pastel.length)])
@@ -1151,7 +1487,8 @@ export function scenicLandscape(
       }
       const gallery = s % 1440 >= 400 && s % 1440 < 416
       const tunnel = s % 1440 >= 416 && s % 1440 < 482
-      const covered = gallery || tunnel
+      // The Grand Tour coast has open fan zones and villages on both verges.
+      const covered = !town && (gallery || tunnel)
       const left = side(s - 2, -3.98)
       const right = side(s + 2, -3.98)
       const dx = right.x - left.x
@@ -1257,10 +1594,10 @@ export function scenicLandscape(
             block(s, -4.6, 0.39, 0.18, 1, 0.18, '#666c6d')
             block(s, -4.6, 0.7, 8.75, 0.26, 0.17, '#d7dfdb')
           }
-        } else if (falls && sign > 0) {
+        } else if (falls && sign > 0 && !town?.street(s,10)) {
           const high = 13 + 3 * Math.sin(s / 22)
           prop('crag', p.x, p.y, p.z, 3.5, high, 3.5, '#747762', rand())
-          if ((s + 132) % 192 < 16) {
+          if ((s + 132) % 192 < 16 && !town) {
             for (let j = 0; j < 5; j++) {
               const step = s + j * 1.45
               const lift = high * (0.32 + rand() * 0.07)
@@ -1316,6 +1653,7 @@ export function scenicLandscape(
           const station = s + rand()
           const a = side(station, d)
           const k = 0.7 + rand() * 0.7
+          if (town?.street(station,d)||corridor?.inside(station)||urban?.inside(station)||nav?.intensity(station)) continue
           if (meadow && !outback && Math.abs(d) > 5.5 && onLand(d) && k > .91 && a.y + ride.baseAlt < 2420) {
             const wave = Math.sin(station * .14 + sign * 2)
             const petals = wave < -.25 ? '' : alpine || dales ? '#b9a2df' : coast ? '#eb7657' : wave > .65 ? '#fff1cb' : '#f5cb70'
@@ -1418,13 +1756,13 @@ export function scenicLandscape(
       }
       if (start % 960 === 0) hamlet(start + 236, -65, 10, 'chalet')
     }
-    if (start % 960 === 480) landmarks(start)
+    if (town && start % 960 === 320) landmarks(start)
     if (meadow) {
       const houses = [...batch.entries()].filter(([k]) => ['cottage', 'house', 'chalet', 'locanda', 'casa_torre'].includes(k))
-      const town = (x: number, z: number) => houses.some(([, list]) => list.some(({ matrix: m }) =>
+      const nearHomes = (x: number, z: number) => houses.some(([, list]) => list.some(({ matrix: m }) =>
         (m.elements[12] - x) ** 2 + (m.elements[14] - z) ** 2 < 42 ** 2))
-      countrySites(vergeSites, track, start, end, () => true, town, (x, z, s, d) => {
-        if (!onLand(d) || Math.abs(d) < 6.35) return null
+      countrySites(vergeSites, track, start, end, () => true, nearHomes, (x, z, s, d) => {
+        if (town?.street(s,d) || corridor?.inside(s) || urban?.inside(s) || nav?.intensity(s) || !onLand(d) || Math.abs(d) < 6.35) return null
         const y = meshY(s, d)
         if (Math.abs(meshY(s, d + 1.4) - meshY(s, d - 1.4)) > .23 || y < sea + .6) return null
         for (const [k, list] of batch) {
@@ -1488,7 +1826,7 @@ export function scenicLandscape(
     }
   }
 
-  const deerRoad = jura || dales ? new RouteIndex(track) : null
+  const deerRoad = jura || dales ? townIndex ?? new RouteIndex(track) : null
   function clearing(s: number) {
     if (!deerRoad || s > track.total - RUNOUT || s < RUNOUT) return
     const [tx, tz] = tangentAt(track, s)
@@ -1644,6 +1982,140 @@ export function scenicLandscape(
     }
   }
 
+  // Modular urban blocks, with an open plaza around the landmark. The window
+  // rows share one instanced draw with the cornices, lamps and pavement.
+  function boulevard(start: number, end: number) {
+    const slate = region === 'paris' ? '#495364' : '#9d4c32'
+    const walls = region === 'toulouse' ? ['#d58a70', '#e69370', '#c86e54']
+      : region === 'paris' ? ['#ece0c8', '#e9d2b2', '#f7eacd'] : ['#db9862', '#ecc995', '#eab297']
+    const ink = '#304455'
+    for (let s = start + 10; s < end; s += 20) {
+      for (const sign of [-1, 1]) {
+        const d = sign * 17
+        if (urban?.inside(s) || corridor?.inside(s)) continue
+        if (plan && Math.abs(s-sight)<145) continue
+        if (district && paris && s>sight-790 && s<sight+126) continue
+        const plaza = (!paris && sign === bank && s > sight - 108 && s < sight + 36) ||
+          (paris && sign > 0 && s > towerS - 300 && s < towerS + 80)
+        const height = 13 + Math.floor(rand() * 3) * 3
+        const wall = walls[Math.floor(rand() * walls.length)]
+        const [tx, tz] = tangentAt(track, s)
+        const yaw = -Math.atan2(tz, tx)
+        const grade = Math.atan2(trackAt(track, s + 10).y - trackAt(track, s - 10).y, 20)
+        const walk = side(s, sign * 8)
+        prop('box', walk.x, walk.y - .24, walk.z, 20.9, .7, 8, '#cfc0a7', yaw, grade)
+        if (plaza) {
+          // Frame the open square with gardens and a second row of rooftops.
+          // Keep the tower's silhouette clear from the approaching road.
+          const park = side(s, sign * 38)
+          prop('box', park.x, park.y - 1.48, park.z, 23, 3, 50, '#86a24c', yaw, grade)
+          for (const offset of [26, 74]) {
+            if ((sign === bank && offset < 50 && Math.abs(s - sight) < 82) || (paris && Math.abs(s - towerS) < 70)) continue
+            const tree = side(s, sign * offset)
+            prop('broadleaf', tree.x, tree.y, tree.z, 1, .95, 1, 1, yaw)
+          }
+          const back = side(s, sign * 110)
+          prop('box', back.x, back.y + height / 2 - 2, back.z, 23, height + 4, 17, wall, yaw)
+          prop('box', back.x, back.y + height + 1, back.z, 23, 2, 17, slate, yaw)
+        }
+        if (!plaza && s % 160 !== 10) {
+          block(s, d, height / 2 - 1, 20.2, height + 2, 10, wall)
+          block(s, d, height + 1.25, 20.4, 2.5, 9.4, slate)
+          block(s + 5, d, height + 3, 1.3, 2, 1.3, wall)
+          for (const y of [4, height - 3, height]) block(s, sign * 11.8, y, 20.3, .32, 1.2, '#fff0d3')
+          for (let i = -2; i <= 2; i++) {
+            const bay = s + 3.8 * i
+            block(bay, sign * 11.9, 1.8, 3.2, 3.6, .35, i%2 ? '#456479' : '#2d4856')
+            block(bay, sign * 11.66, 2.82, 3.07, .12, .14, '#f0d7b4')
+            block(bay, sign * 11.66, 1.44, .1, 2.9, .14, '#a08d75')
+            for (let y = 5.5; y < height; y += 3)
+              block(s + 3.8 * i, sign * 11.9, y, 1.5, 2.1, .4, rand() < .13 ? '#ffdb91' : ink)
+          }
+          block(s, sign * 11, 3.6, 16, .32, 2.2, sign === 1 ? '#a34032' : '#2c7267')
+          // A shop window, projecting sign and outdoor tables use this
+          // building's own tangent, avoiding gaps at the corners of blocks.
+          const index = Math.floor(s / 20) + (sign + 1)
+          const accent = region === 'toulouse' ? '#4a728e' : region === 'milano' ? '#276556'
+            : paris ? '#9a373a' : '#688352'
+          const detail = (u:number, offset:number, lift:number, w:number, h:number, depth:number, ink:string) => {
+            const p=side(s, sign*offset)
+            prop('box',p.x+tx*u,p.y+lift+u*Math.tan(grade),p.z+tz*u,w,h,depth,ink,yaw,0,1)
+          }
+          if (index % 3 !== 2) {
+            // Painted shutters, a stone sill and a window box.
+            const bay=index%2===0 ? -3.8 : 3.8
+            for(const x of [bay-1.19,bay+1.19])
+              detail(x,11.67,5.55,.77,2.24,.23,accent)
+            detail(bay,11.42,4.52,2.24,.17,.86,'#fff0d3')
+            detail(bay,11.19,4.79,1.8,.4,.36,'#a24e35')
+            for (const x of [bay-.58,bay,bay+.58])
+              detail(x,11.17,5.07,.5,.24,.41,index%3 ? '#dc4752' : '#f6bc4c')
+          }
+          if (index % 4 === 1 || index % 4 === 2) {
+            const cafe = index % 4 === 1
+            const trim = cafe ? '#e5c37c' : '#9ad9ac'
+            detail(-8.51,10.96,3.54,.12,.17,2.31,ink)
+            detail(-8.51,10.33,2.81,.16,1.15,1.15,accent)
+            detail(-8.51,10.33,2.81,.2,.17,.79,trim)
+            detail(-8.51,10.33,2.81,.2,.74,.18,trim)
+            for(const bay of [-5.7,4.1]){
+              const p=side(s+bay,sign*9.35)
+              if(cafe){
+                // Small bistro table and bentwood seats.
+                detail(bay,9.43,.55,.13,.91,.13,ink)
+                detail(bay,9.43,1.01,.92,.1,.97,'#fff3d3')
+                for(const j of [-1,1]){
+                  detail(bay+.89*j,9.43,.49,.5,.16,.53,accent)
+                  detail(bay+1.12*j,9.43,.61,.09,.97,.56,accent)
+                  detail(bay+.74*j,9.43,.33,.09,.44,.49,ink)
+                }
+              }else{
+                prop('pot',p.x,p.y+.13,p.z,1.19,1.3,1.19,'#ffffff',yaw,0,1)
+                const q=side(s+bay+1.23,sign*8.01)
+                prop('walker',q.x,q.y+.12,q.z,1,1,1,bay>0?trim:accent,yaw+sign*1.1,0,1)
+              }
+            }
+          }
+          if (paris) {
+            // Mansard dormers, wrought-iron balcony rails and striped café blinds.
+            for (const j of [-7, -3.5, 0, 3.5, 7]) {
+              block(s + j, sign * 11.9, height + 1, 1.6, 1.6, 1.6, wall)
+              block(s + j, sign * 11, height + 1, 1, 1.2, .15, ink)
+              block(s + j, sign * 11, 3.6, .86, .36, 2.3, '#fff3d4')
+            }
+            for (const y of [4.9, height - 2.1]) block(s, sign*11.2, y, 20, .14, .16, ink)
+          }
+          houses++
+        }
+        if (!plaza) {
+          const tree = side(s, sign * 7.8)
+          prop(region === 'roma' ? (s%40===10?'cypress':'parasol') : region === 'madrid' ? 'poplar' : 'broadleaf', tree.x, tree.y, tree.z, .84, 1.18, .84, 1, rand() * 6)
+        }
+        if (sign === bank && Math.abs(s + 8 - sight) < 74) continue
+        if (paris && s % 60 === 10) {
+          for (const [i, colour] of ['#264d93', '#fffbed', '#c53632'].entries())
+            block(s + 8, sign * (6.1 + i * .48), 4, .1, 1.1, .49, colour)
+        }
+        block(s + 8, sign * 5.7, 2.5, .15, 5, .15, ink)
+        block(s + 8, sign * 5.7, 5.1, .55, .8, .55, '#fff2bf')
+        block(s + 8, sign * 5.7, 5.55, .74, .17, .74, ink)
+      }
+    }
+  }
+
+  // The wine roads have rows of vines on the climbing bank, with trellises
+  // following the actual terrain rather than floating above the terraces.
+  function vineyard(start: number, end: number) {
+    for (let s = start; s < end; s += 4) {
+      if (town?.street(s,10)) continue
+      for (let d = 8; d <= 29; d += 5) {
+        const p = atGround(s, d)
+        prop('box', p.x, p.y + .6, p.z, .16, 1.36, .16, '#714335')
+        prop('rock', p.x, p.y + 1.25, p.z, 2.45, .68, .87, d % 2 ? '#74943a' : '#93ad40')
+      }
+    }
+  }
+
   const span = 320
   for (let start = 0; start < track.total; start += span) {
     const group = new THREE.Group()
@@ -1652,13 +2124,54 @@ export function scenicLandscape(
     sectors.push({ group, mid: start + span / 2, far: farGroup })
     root.add(group, farGroup)
     const end = Math.min(track.total, start + span)
-    fill(farGroup, start, end)
-    if (broadcast && ridgePass) alpineSector(group, start, end)
-    if (redCentre && (start - RUNOUT) % 1920 === 0) {
-      station(group, start)
-      supporters(group, start, end, seeded(start + 531))
+    if (!city && !(urban?.inside(start) && urban.inside(end)) && !(monument==='gt-chambord' && end>sight-990)) fill(farGroup, start, end)
+    if(!nav || !nav.intensity(start+160))town?.dress(start, end, corridor?.inside)
+    corridor?.render(group,start,end)
+    crossing?.render(start,end,surface)
+    nav?.render(start,end)
+    if (monument) {
+      if(site && !city && start>=RUNOUT && start<finish)tourFields({
+        start, end:Math.min(end,finish), motif:site.motif, altitude:track.baseAlt, mountain:alpine,
+        coast:coast || (jura && !inland), surface,
+        open:(s,d)=>onLand(d) && Math.abs(s-sight)>180 && !town?.street(s,d) && !urban?.inside(s)
+          && !corridor?.inside(s) && !nav?.intensity(s) && !crossing?.shade(s,d),
+        place:(shape,x,y,z,w,h,depth,ink,yaw,lean)=>{
+          if(townIndex && townIndex.nearest(x,z,9).d<6.2)return
+          prop(shape,x,y,z,w,h,depth,ink,yaw,lean,.96)
+        },
+      })
+      urban?.render(start,end)
+      if (monument==='gt-chambord'||monument==='gt-portet') stageCrossings(monument,track,finish,start,end,place)
+      if (wineRoad && start % 960 === 0) vineyard(start, end)
+      district?.render(group,start,end)
+      if (start <= sight && sight < end) disposeFans=localSupporters(group,monument,track,sight,place)
+      if (plan && masonry && start <= sight && sight < end) {
+        const mesh = new THREE.Mesh(landmarkModel(monument), masonry)
+        mesh.name = monument
+        mesh.scale.setScalar(plan.scale)
+        mesh.position.set(centre.x, centre.y + level, centre.z)
+        const right=bank*(limestoneCoast?-1:1)>0
+        const turn=plan.facade*Math.PI/180
+        mesh.rotation.y = right ? turn-Math.PI : -turn
+        mesh.userData.caster = true
+        group.add(mesh)
+        if (monument!=='gt-chambord') disposePlace=stagePlace(group,plan,track,sight,limestoneCoast,side,meshY,place)
+      }
+      if (quay && start <= towerS && towerS < end) {group.add(quay.tower);quay.render()}
+      if (city) {
+        boulevard(start, end)
+        flush(group)
+        continue
+      }
     }
-    if (tossa || gardena || maresme || (extraStops && (start - RUNOUT) % (span * 4) === 0)) supporters(group, start, end, seeded(start + 531))
+    if(!monument){
+      if (broadcast && ridgePass) alpineSector(group, start, end)
+      if (redCentre && (start - RUNOUT) % 1920 === 0) {
+        station(group, start)
+        supporters(group, start, end, seeded(start + 531))
+      }
+      if (tossa || gardena || maresme || (extraStops && (start - RUNOUT) % (span * 4) === 0)) supporters(group, start, end, seeded(start + 531))
+    }
     if (beach || limestoneCoast || inland) {
       if (beach) promenade(group, start, end)
       else if (limestoneCoast) limestone(start, end)
@@ -1676,7 +2189,7 @@ export function scenicLandscape(
         prop('chalet', p.x, p.y - 0.21, p.z, 1, 1, 1, '#ffffff', rand() * 0.4)
       }
     }
-    if (stage === 'tossa' && start % 960 === 0) {
+    if (!town && stage === 'tossa' && start % 960 === 0) {
       for (let j = 0; j < 4; j++) {
         const s = start + 56 + j * 22
         const a = side(s, 22)
@@ -1738,7 +2251,7 @@ export function scenicLandscape(
       // A whitewashed fishing village along the road, the boats moored in the bay below it
       const trim: Prop[] = []
       let houseIndex = 0
-      for (let s = start + 20; s < Math.min(end, start + 300); s += 10 + rand() * 4) {
+      for (let s = start + 20; !town && s < Math.min(end, start + 300); s += 10 + rand() * 4) {
         const [tx, tz] = tangentAt(track, s)
         const a = atGround(s, 9.6 + rand() * 0.8)
         const k = 0.9 + rand() * 0.25
@@ -1752,7 +2265,7 @@ export function scenicLandscape(
       }
     }
     // Whitewashed coastal hamlets and hillside chapels, with inset shutters.
-    if (!coast && start % 960 === 0) {
+    if (!town && !coast && start % 960 === 0) {
       for (let i = 0; i < 5; i++) {
         const s = start + 75 + i * 16
         const { x, y, z } = side(s, 15)
@@ -1775,6 +2288,30 @@ export function scenicLandscape(
   return {
     callerAt: (s: number) => callers.find(c => Math.abs(c.s - s) < 38),
     roadsideCrowd: (s: number) => crowdProximity(s, centres),
+    // At the exposed ledge the chase boom eases out towards the parapet.
+    // The rider remains in the frame and steering still controls the view.
+    chaseFrame(s: number) {
+      const smooth = THREE.MathUtils.smoothstep
+      const local=crossing?.frame(s+RUNOUT) ?? corridor?.frame(s+RUNOUT)
+      if(local)return local
+      if(tarn){
+        const u=s+RUNOUT-sight
+        const k=smooth(u,-236,-181)*(1-smooth(u,-94,-28))
+        if(k>0) return { yaw:k*(.23+.14*smooth(u,-182,-95)), pitch:.053*k, back:.4*k, up:.72*k, side:0 }
+      }
+      if(quay) {
+        const u=s+RUNOUT-towerS
+        const weight=smooth(u,-485,-330)*(1-smooth(u,-83,18))
+        if(weight>0) return {back:0, up:0, side:0, yaw:weight*(.11+.30*smooth(u,-284,-74)), pitch:weight*.126}
+      }
+      if(nav) {
+        const u=s+RUNOUT-nav.station
+        const first=smooth(u,-428,-367)*(1-smooth(u,-296,-240))
+        const lower=smooth(u,-233,-170)*(1-smooth(u,-119,-57))
+        const weight=first+lower
+        if(weight>0) return {back:weight*1.72, up:weight*2.89, side:weight*1.29, yaw:first*.54+lower*.46, pitch:weight*.034}
+      }
+    },
     pavement: asphalt ? roadHeight(asphalt.geometry) : undefined,
     trees,
     houses,
@@ -1805,7 +2342,7 @@ export function scenicLandscape(
       for (const { mesh, mid } of crowdBatches) mesh.visible = Math.abs(mid - s) < 280
       for (const sector of sectors) {
         const gap = Math.abs(sector.mid - RUNOUT - s)
-        showSector(sector.group, 560 - gap)
+        showSector(sector.group, (crossing && Math.abs(sector.mid-crossing.station)<=160 ? 980 : quay && Math.abs(sector.mid-towerS)<161 ? 1030 : nav && Math.abs(sector.mid-nav.station)<161 ? 865 : monument==='gt-chambord' && Math.abs(sector.mid-sight)<161 ? 1220 : 560) - gap)
         showSector(sector.far, (maresme ? 680 : limestoneCoast ? 1100 : 1600) - gap)
       }
       // The hero landforms: drawn within 5 km of the rider (the fog has taken the rest)
@@ -1819,9 +2356,17 @@ export function scenicLandscape(
     },
     dispose() {
       moorings.clear()
+      disposePlace?.()
+      disposeFans?.()
+      masonry?.dispose()
+      quay?.dispose()
+      corridor?.dispose()
+      district?.dispose()
+      stone?.dispose()
       village.dispose()
       birds.dispose()
       contacts.dispose()
+      terrainPaint?.dispose()
       world.remove(root)
       root.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose()
@@ -1835,6 +2380,7 @@ export function scenicLandscape(
       painted.dispose()
       leaves.dispose()
       tussocks.dispose()
+      metal.dispose()
       lit.dispose()
       land.dispose()
     },

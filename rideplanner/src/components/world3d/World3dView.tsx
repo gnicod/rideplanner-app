@@ -44,6 +44,7 @@ import {
   type StreamPlan, gradeAt,
 } from '@terrae/engine/routes'
 import { climbSummits, routeLoops } from '@terrae/engine/landscape'
+import { grandSprintPlan } from '../../lib/race/grand-sprints'
 import type { ScenicRideSpec } from '../../ride/scenic-rides'
 import { WorkoutPacer } from '../../lib/indoor/workout-pacer'
 import type { WorkoutPick } from '../../lib/indoor/erg-selection'
@@ -875,7 +876,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
         const renderer = scenicWorld
           ? import('./scenic-world')
           : useV2 ? import('../world-v2/ride-world-v2') : import('./world-scene')
-        const modelsReady = prepareModels(openWorld?.id, !!scenic).then(release => {
+        const modelsReady = prepareModels(typeof scenic === 'object' ? 'grand-2027' : openWorld?.id, !!scenic).then(release => {
           if (ctrl.signal.aborted) release()
           else releaseModels = release
         })
@@ -1218,10 +1219,11 @@ export default function World3dView({ initialRace, points, around, onCross, init
     const length = profile[profile.length - 1]?.distance ?? 0
     // Every rider rolls on the world's surface (gravel and cobbles roll harder for the AI too)
     const surfaceK = (d: number) => (worldRef.current?.crrAt(startM + d) ?? ASPHALT_CRR) / ASPHALT_CRR
-    r.start(profile, startM, { headingDeg: headingsFromTrack(route.track, startM, length), curvature: curvatureFromTrack(route.track, startM, length), weather: raceWeatherOf(m), surfaceK })
+    const grandSprint = typeof scenic === 'object' ? grandSprintPlan(scenic.landmark, route.track.total, startM) : undefined
+    r.start(profile, startM, { grandSprint, headingDeg: headingsFromTrack(route.track, startM, length), curvature: curvatureFromTrack(route.track, startM, length), weather: raceWeatherOf(m), surfaceK })
     // A race replaces the ghosts: the field is the race (and the trainer HUD's chip row goes to the race panel)
     ride.session.setGhosts([])
-  }, [riding, raceWanted, route, ride.session])
+  }, [riding, raceWanted, route, ride.session, scenic])
   const showField = raceActive || (!!race.results && !sequence.podium)
   // Use the shared peloton provider in both renderers, including scenic
   // stages. Read the current track each frame so a turn keeps our pacer.
@@ -1697,7 +1699,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
       )}
       {status.kind === 'ready' && hud && (
         <ClimbClock announce={notices.announce} ghostRef={personalBest} points={ridePoints} marks={timingMarks} hud={hud} storage={safeStorage()}
-          scope={openWorld?.id ?? scenicWorld?.id ?? scenic ?? 'live'} trainer={trainerRide}
+          scope={openWorld?.id ?? scenicWorld?.id ?? (typeof scenic === 'object' ? scenic.region : scenic) ?? 'live'} trainer={trainerRide}
           enabled={!raceWanted && !raceActive && !raceStage && !workout && (realTime || timeScale === 1)}
           paused={paused || waitingGround} hidden={hudHidden || !!discovered || !!race.hud} />
       )}

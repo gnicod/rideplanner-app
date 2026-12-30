@@ -71,6 +71,7 @@ export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = fals
   const open = !folded && (pick && pick.roomy === roomy ? pick.open : readOpen(roomy))
   const detailsId = useId()
   const next = hud.nextLine
+  const sprint = hud.sprint
   const toggle = () => {
     if (folded) {
       setPick({ roomy, open: true })
@@ -115,6 +116,17 @@ export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = fals
           )}
         </div>
 
+        {sprint && (
+          <div className="mt-2 overflow-hidden rounded-md bg-black/40 font-sans" data-testid="race-sprint" role={sprint.place ? 'status' : undefined}>
+            <div className="flex items-center justify-between gap-1 px-2 py-1 text-[13px] font-bold text-white"
+              style={{ backgroundColor: sprint.palette === 'giro' ? '#9a1768' : '#086a3b' }}>
+              <span>{sprint.place ? t('raceMode.sprintPlace', { n: sprint.place }) : t('raceMode.sprintMetres', { m: sprint.metres })}</span>
+              <span className="whitespace-nowrap">{t('raceMode.sprintPayout', { n: sprint.points })}{sprint.bonus > 0 && ' · −' + sprint.bonus + ' s'}</span>
+            </div>
+            {!sprint.place && <div className="h-1 bg-white/10"><div className="h-full bg-white" style={{ width: (100 - sprint.metres / 5) + '%' }} /></div>}
+          </div>
+        )}
+
         {/* The moto's slate is the open panel's: the place and gap already say where the front is */}
         {open && finishCamera && (
           <button type="button" aria-pressed={finishCamera.armed} onClick={finishCamera.toggle}
@@ -143,7 +155,7 @@ export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = fals
               {hud.groupSize > 1 ? t('raceMode.group', { n: hud.groupSize }) : t('raceMode.alone')}
               {' · '}{t('raceMode.toGo', { km: hud.kmToGo.toFixed(1) })}
             </p>
-            {next && (
+            {next && (!sprint || sprint.place) && (
               <p data-testid="race-next-line">
                 {next.kind === 'sprint' ? t('raceMode.nextSprint', { km: next.km.toFixed(1) }) : next.category === 'HC' ? t('raceMode.nextKomHc', { km: next.km.toFixed(1) }) : t('raceMode.nextKom', { cat: next.category, km: next.km.toFixed(1) })}
               </p>

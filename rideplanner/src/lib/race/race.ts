@@ -29,7 +29,7 @@ import { trackEffort, type RaceEffort } from './objectives'
 import { buildField, TRAITS, type Field, type FieldConfig, type Personality, type RiderProfile } from './riders'
 import { buildSeasonField } from './season-roster'
 import type { ElevationSample } from '../climbs'
-import type { Jersey } from './jerseys'
+import type { Jersey, JerseyPalette } from './jerseys'
 
 export type { GroupLabel, SlateGroup } from '../../../packages/terrae-cycling'
 
@@ -184,6 +184,7 @@ export interface RaceConfig extends FieldConfig {
   field?: Field
   /** Jerseys worn on the road (stage races, from stage 2): rider id to jersey */
   jerseys?: Record<number, Jersey>
+  jerseyPalette?: JerseyPalette
   /** 'itt': an individual time trial (itt.ts): staggered starts, no drafting, time checks */
   format?: RaceFormat
   /** ITT start order, first starter first (a stage race: reverse GC); reverse strength otherwise */
@@ -876,6 +877,7 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
   const rs = data.riders
   const o = race.order
   const t = data.t
+  let sprintCrossed = false
   race.rank.clear()
   for (const g of data.groups) {
     const pu = g.pullerId >= 0 ? rs[g.pullerId] : null
@@ -1160,7 +1162,8 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
         events.push({ type: 'finish', t: tc, rider: r.id, position: line.crossed.length })
       }
       const paid = Math.min(placesPaid(line.kind, line.category as never), rs.length)
-      if (!line.reported && line.crossed.length >= Math.min(3, paid)) {
+      if (line.kind === 'sprint') sprintCrossed = true
+      else if (!line.reported && line.crossed.length >= Math.min(3, paid)) {
         line.reported = true
         events.push({ type: 'line', t: tc, kind: line.kind, line: line.id, top: line.crossed.slice(0, 3).map((c) => c.id) })
       }
@@ -1169,6 +1172,19 @@ function physics(race: Race, dt: number, userPowerW: number, events: RaceEvent[]
     if (!data.flammeRouge && r.d >= L - 1000) {
       data.flammeRouge = true
       events.push({ type: 'flammeRouge', t })
+    }
+  }
+  // Several wheels can reach the line in the same physics tick. Rank
+  // interpolated crossing times before announcing the top three.
+  if (sprintCrossed) {
+    for (const line of data.lines) {
+      if (line.kind !== 'sprint' || !line.crossed.length) continue
+      line.crossed.sort((a,b) => a.t - b.t || a.id - b.id)
+      const count = Math.min(3, rs.length)
+      if (!line.reported && line.crossed.length >= count) {
+        line.reported = true
+        events.push({ type: 'line', t: line.crossed[count - 1].t, kind: 'sprint', line: line.id, top: line.crossed.slice(0, count).map(c => c.id) })
+      }
     }
   }
 }

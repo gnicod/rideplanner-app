@@ -17,7 +17,8 @@ import { raceBroadcast, type RaceBroadcast } from './broadcast'
 import { hopTarget, results, ttSplitTimes, ttUserStart, type Race, type RaceEvent, type SlateGroup } from './race'
 import { normalizeRosterId, USER_ROSTER_ID } from './season-roster'
 import { ttLive, type TTLiveRider } from './tt-live'
-import { JERSEY_COLOURS, type Jersey } from './jerseys'
+import { SPRINT_POINTS, SPRINT_BONUS_S } from './points'
+import { jerseyColours, type Jersey, type JerseyPalette } from './jerseys'
 import type { GroupLabel } from './race'
 import { splitAt } from './itt'
 
@@ -82,6 +83,7 @@ export interface RaceHud {
   near: NearRider[]
   finished: boolean
   /** The next intermediate sprint or KOM summit ahead of the user */
+  sprint?: { metres: number; points: number; bonus: number; place?: number; palette?: JerseyPalette }
   nextLine: { kind: 'sprint' | 'kom'; category?: string; km: number } | null
   /** The moto's slate while it is up */
   slate: SlateGroup[] | null
@@ -148,7 +150,7 @@ export function ttHud(race: Race): TTHud | null {
 /** The colour a rider wears: a leader's jersey, else the team kit */
 function kitColour(race: Race, id: number): string {
   const j = race.data.config.jerseys?.[id]
-  return j ? JERSEY_COLOURS[j] : championBase(worldKit(race.data.config, race.data.field.riders[id])) ?? teamColour(race, id)
+  return j ? jerseyColours(race.data.config.jerseyPalette)[j] : championBase(worldKit(race.data.config, race.data.field.riders[id])) ?? teamColour(race, id)
 }
 
 function teamColour(race: Race, id: number): string {
@@ -209,6 +211,7 @@ export function raceHud(race: Race): RaceHud | null {
     draft: u.draft,
     near: near.slice(0, NEAR_MAX),
     finished: u.finished,
+    sprint: sprintFor(race),
     nextLine: nextLineFor(race),
     slate: slateNow(race),
     broadcast: raceBroadcast(race),
@@ -219,6 +222,24 @@ export function raceHud(race: Race): RaceHud | null {
 
 /** The hop-wheel buttons show in the last this many metres */
 const HOP_FINALE_M = 5000
+
+function sprintFor(race: Race): RaceHud['sprint'] {
+  const { riders, userId, lines, t, config } = race.data
+  const user = riders[userId]
+  const last = lines[user.nextLine - 1]
+  const crossed = last?.kind === 'sprint' ? last.crossed.find(c => c.id === userId) : undefined
+  const done = crossed && t - crossed.t < 8
+  const line = done ? last : lines[user.nextLine]
+  if (line?.kind !== 'sprint' || line.at - user.d > 500) return
+  const rank = done ? line.crossed.indexOf(crossed) : line.crossed.length
+  return {
+    metres: Math.max(0, Math.ceil(line.at - user.d)),
+    points: SPRINT_POINTS[rank] ?? 0,
+    bonus: SPRINT_BONUS_S[rank] ?? 0,
+    ...(done ? { place: rank + 1 } : {}),
+    palette: config.jerseyPalette,
+  }
+}
 
 function nextLineFor(race: Race): RaceHud['nextLine'] {
   const data = race.data
@@ -500,6 +521,7 @@ export interface ProfileRacer {
 }
 
 export interface ProfileGroup {
+  jerseyPalette?: JerseyPalette
   id: number
   label: GroupLabel
   /** Distance along the world's track, metres */

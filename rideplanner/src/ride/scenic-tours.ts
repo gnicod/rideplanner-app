@@ -1,7 +1,8 @@
 import type { StageRaceDuration } from './world-stage-races'
 import type { Rider } from '../lib/ride-time'
 import { regionalCourse, regionalStages } from './regional-stages'
-import type { StageStyle } from '../../packages/terrae-worlds/scenery'
+import { grandCourse } from './grand-tours'
+import type { StageStyle, ScenicStyle } from '../../packages/terrae-worlds/scenery'
 import { riderFrom, stretchSeconds } from '../lib/ride-time'
 import { scenicRoute, type ScenicCourse } from './scenic-routes'
 import { OPEN_WORLDS, compiledWorld, highRoads, signature, routePoints } from '../../packages/terrae-worlds'
@@ -9,7 +10,7 @@ import { OPEN_WORLDS, compiledWorld, highRoads, signature, routePoints } from '.
 const RACE_RIDER = riderFrom(null, { effort: 'race' })
 
 export interface TourCourse extends ScenicCourse {
-  style: StageStyle
+  style: ScenicStyle
   format: 'road' | 'itt'
   heights: number[]
   district?: boolean
@@ -156,6 +157,7 @@ export const WORLD_RIDES = WORLD_TOURS.map((tour): TourCourse => {
 })
 
 export function tourCourse(id: string | null) {
+  if (id?.startsWith('tour-') && id.includes('-2027-')) return grandCourse(id)
   if (id?.includes('-path.')) {
     const region = WORLD_TOURS.find(tour => id.startsWith(tour.id + '-day'))
     return region && regionalCourse(region, id)

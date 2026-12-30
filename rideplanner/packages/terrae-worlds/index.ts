@@ -10,3 +10,4 @@ export { type HighRoad, highRoads } from './src/shared/open-world/worlds/high-ro
 export { isLatitude } from './src/shared/open-world/worlds/latitudes'
 export { isSouthern } from './src/shared/open-world/worlds/southern'
 export { ISLAND_CLOUD_M } from './src/shared/open-world/worlds/teide'
+export { stageApproach } from './src/shared-scene/stage-approaches'

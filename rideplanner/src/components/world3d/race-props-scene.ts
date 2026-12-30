@@ -373,17 +373,17 @@ const hash = (i: number) => {
   return x - Math.floor(x)
 }
 
-export function drawBannerAtlas(ctx: CanvasRenderingContext2D): void {
-  ctx.fillStyle = '#1f4fa8'
+export function drawBannerAtlas(ctx: CanvasRenderingContext2D, giro = false): void {
+  ctx.fillStyle = giro ? '#85134f' : '#1f4fa8'
   ctx.fillRect(0, 0, ATLAS_W, 160)
-  ctx.fillStyle = '#f2c21b'
+  ctx.fillStyle = giro ? '#ff95bf' : '#f2c21b'
   ctx.fillRect(0, 0, ATLAS_W, 12)
   ctx.fillRect(0, 148, ATLAS_W, 12)
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.font = 'bold 112px sans-serif'
-  ctx.fillText('ARRIVÉE', ATLAS_W / 2, 84)
+  ctx.fillText(giro ? 'ARRIVO' : 'ARRIVÉE', ATLAS_W / 2, 84)
   // Chequers, 8 × 3
   for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
     ctx.fillStyle = (i + j) % 2 ? '#111111' : '#f4f4f2'
@@ -395,14 +395,21 @@ export function drawBannerAtlas(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = '#1f4fa8'
   ctx.font = 'bold 84px sans-serif'
   for (let i = 0; i < 3; i++) ctx.fillText(String(i + 1), 256 + i * 96 + 48, 160 + 52)
-  // SPRINT: white on green
-  ctx.fillStyle = '#1f9a4a'
-  ctx.fillRect(0, LINE_Y, 512, 96)
+  // The spare strip beside the podium numbers holds the Giro banner.
+  for (const [x, y, width, colour] of [[0, LINE_Y, 512, '#068444'], [544, 160, 480, '#b52480']] as const) {
+    ctx.fillStyle = colour
+    ctx.fillRect(x, y, width, 96)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(x, y, width, 6)
+    ctx.fillRect(x, y + 90, width, 6)
+    ctx.font = 'italic 900 68px sans-serif'
+    ctx.fillText('SPRINT', x + width / 2, y + 51)
+  }
+  ctx.fillStyle = '#172730'
+  ctx.fillRect(512, NUM_Y, 512, 64)
   ctx.fillStyle = '#ffffff'
-  ctx.fillRect(0, LINE_Y, 512, 6)
-  ctx.fillRect(0, LINE_Y + 90, 512, 6)
-  ctx.font = 'bold 66px sans-serif'
-  ctx.fillText('SPRINT', 256, LINE_Y + 50)
+  ctx.font = 'bold 43px sans-serif'
+  for (const [i, metres] of [300, 150, 50].entries()) ctx.fillText(metres + ' m', 596 + 168 * i, NUM_Y + 34, 157)
   // KOM: red polka dots on white, the word in red on a white plate
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(512, LINE_Y, 512, 96)
@@ -449,7 +456,7 @@ export function drawBannerAtlas(ctx: CanvasRenderingContext2D): void {
   ctx.stroke()
   ctx.fillStyle = '#ffffff'
   ctx.font = 'bold 60px sans-serif'
-  ctx.fillText('POINTAGE', CHECK_X + 290, CAT_Y + 52)
+  ctx.fillText(giro ? 'INTERTEMPO' : 'POINTAGE', CHECK_X + 290, CAT_Y + 52, 382)
   // The check numbers: white on red
   for (let i = 0; i < CHECK_NUMS; i++) {
     ctx.fillStyle = '#d3121b'
@@ -472,7 +479,7 @@ export interface LineGeometry {
 export type GantryLine = Omit<LineProp, 'kind'> & { kind: LineProp['kind'] | 'check' }
 
 /** A gantry over our road at a sprint, KOM or time-check line: two poles, the bar, the banner on both faces (the KOM with its category, the check with its number) */
-export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number, z: number) => number): LineGeometry {
+export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number, z: number) => number, giro = false, flags?: readonly string[]): LineGeometry {
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
@@ -507,8 +514,8 @@ export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number
   const num = check ? Math.max(1, Math.min(CHECK_NUMS, Number(line.category) || 1)) - 1 : -1
   const cat = kom ? CATEGORIES.indexOf(String(line.category ?? '').toUpperCase()) : check ? num : -1
   const wide = cat >= 0 ? 2.4 : 3.1
-  const [u0, u1] = check ? [CHECK_X, CHECK_X + 512] : kom ? [512, 1024] : [0, 512]
-  const bannerY = check ? CAT_Y : LINE_Y
+  const [u0, u1] = check ? [CHECK_X, CHECK_X + 512] : kom ? [512, 1024] : giro ? [544, 1024] : [0, 512]
+  const bannerY = check ? CAT_Y : !kom && giro ? 160 : LINE_Y
   for (const face of [-1, 1]) {
     // Facing the riders coming in (-t) and the other way; the viewer's left is the road's left (-r) from the front
     const o = face * 0.035
@@ -517,6 +524,142 @@ export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number
     quad(W(o, L(left), y + 4.55), W(o, L(left + wide * 2), y + 4.55), W(o, L(left + wide * 2), y + 5.55), W(o, L(left), y + 5.55), u0, bannerY, u1, bannerY + 96)
     if (check) quad(W(o, L(2.0), y + 4.55), W(o, L(3.1), y + 4.55), W(o, L(3.1), y + 5.55), W(o, L(2.0), y + 5.55), num * 64, NUM_Y, num * 64 + 64, NUM_Y + 64)
     else if (cat >= 0) quad(W(o, L(2.0), y + 4.55), W(o, L(3.1), y + 4.55), W(o, L(3.1), y + 5.55), W(o, L(2.0), y + 5.55), cat * 96, CAT_Y, cat * 96 + 96, CAT_Y + 96)
+  }
+  if (line.kind === 'sprint' || check) {
+    // All along-road details use their own road frame. A single tangent
+    // would cut the inside of a bend or float on rolling approaches.
+    const ink = C(check ? '#293747' : giro ? '#b52480' : '#068444')
+    const stripe = C(check ? '#f1543e' : giro ? '#ff9bc5' : '#b9eb46')
+    const white = C('#fffbee')
+    const flag = flags?.map(C) ?? [ink, white, stripe]
+    const dark = C('#192a39')
+    const frame = (s: number) => {
+      const centre = trackAt(track, s)
+      const [x, z] = tangentAt(track, s, 3)
+      const point = (a: number, d: number, h: number) =>
+        v(centre.x + x * a - z * d, centre.y + h, centre.z + z * a + x * d)
+      const basis = new THREE.Matrix4().makeBasis(v(x, 0, z), v(0, 1, 0), v(-z, 0, x))
+      const box = (a: number, d: number, h: number, w: number, l: number, t: number, c: THREE.Color, lean = 0) => {
+        k.add(
+          new THREE.BoxGeometry(w, t, l),
+          basis
+            .clone()
+            .multiply(new THREE.Matrix4().makeRotationZ(lean))
+            .setPosition(point(a, d, h)),
+          c,
+        )
+      }
+      return { point, box }
+    }
+    const gate = frame(sAt)
+    // The timing stripe follows the road crown and the exact scoring station.
+    for (let i = 0; i < 16; i++) {
+      const l0 = (i - 8) * 0.4,
+        l1 = l0 + 0.4
+      const end = (l: number, a: number) => gate.point(a, l, roadProfileY(l, 3.25) + 0.028 + a * gradeAt(track, sAt))
+      for (const [a, b, col] of [
+        [-0.31, -0.08, white],
+        [-0.08, 0.08, dark],
+        [0.08, 0.31, white],
+      ] as const) {
+        const A = end(l0, a),
+          B = end(l1, a),
+          D = end(l0, b),
+          E = end(l1, b)
+        for (const pt of [A, B, E, A, E, D]) {
+          k.p.push(pt.x, pt.y, pt.z)
+          k.c.push(col.r, col.g, col.b)
+          k.w.push(0, 0, 0, 0)
+        }
+      }
+    }
+    for (const side of [-1, 1]) {
+      const d = side * 4.32
+      gate.box(0, d, 2.38, 0.8, 0.67, 5.63, ink)
+      gate.box(0, d, 0.29, 1.14, 0.91, 0.95, dark)
+      gate.box(0, d, 4.91, 0.92, 0.79, 1.41, ink)
+      for (const y of [1, 1.33, 4.18, 5.66]) gate.box(0, d, y, 0.93, 0.8, 0.14, stripe)
+      gate.box(0, side * 3.59, 5.04, 0.55, 0.92, 1.16, ink)
+      for (const y of [4.78, 5.05, 5.32]) gate.box(-0.292, side * 3.6, y, 0.061, 0.55, 0.088, white)
+      // Twin camera pods and the diagonal metal braces above the beam.
+      gate.box(0, d, 6.12, 0.52, 0.47, 0.44, dark)
+      gate.box(-0.26, d, 6.12, 0.14, 0.24, 0.21, white)
+    }
+    gate.box(0, 0, 4.445, 0.59, 9.33, 0.12, dark)
+    for (const y of [5.66, 6.09]) gate.box(0, 0, y, 0.32, 9.58, 0.096, white)
+    for (let i = 0; i < 18; i++)
+      k.bar(
+        gate.point(0, -4.59 + 0.51 * i, i % 2 ? 5.67 : 6.08),
+        gate.point(0, -4.08 + 0.51 * i, i % 2 ? 6.08 : 5.67),
+        0.076,
+        0.071,
+        FIN.pole,
+      )
+    if (!check)
+      for (const [i, dist] of [300, 150, 50].entries()) {
+        if (sAt - dist < 4) continue
+        const { box, point } = frame(sAt - dist)
+        for (const side of [-1, 1]) {
+          const d = side * 4.24
+          box(0, d, 0.92, 0.125, 0.129, 2.6, FIN.pole)
+          box(0, d, 2.23, 0.14, 1.83, 1.06, ink)
+          box(0, d, 2.84, 0.16, 1.84, 0.17, stripe)
+          const x = 512 + 168 * i
+          quad(
+            point(-0.08, d - 0.84, 1.89),
+            point(-0.08, d + 0.84, 1.89),
+            point(-0.08, d + 0.84, 2.57),
+            point(-0.08, d - 0.84, 2.57),
+            x + 1,
+            449,
+            x + 167,
+            511,
+          )
+        }
+      }
+    // Rail banners and spectators. Keep the 6.5 m carriageway clear.
+    for (let i = check ? -9 : -29; i <= 6; i++) {
+      const s = sAt + i * 2.56
+      if (s < 2 || s > track.total - 2) continue
+      const { box, point } = frame(s)
+      const pitch = Math.atan(gradeAt(track, s))
+      for (const side of [-1, 1]) {
+        const d = side * 3.59
+        box(0, d, 0.56, 2.53, 0.1, 0.79, i % 4 === 0 ? white : ink, pitch)
+        box(0, d, 0.96, 2.57, 0.14, 0.1, i % 4 === 0 ? ink : stripe, pitch)
+        box(1.21, d, 0.38 + 1.21 * Math.sin(pitch), 0.082, 0.15, 1.18, FIN.pole)
+        if (i === 0) continue
+        if (i % 6 === -3 && i !== -21) {
+          const l = side * 4.07
+          box(0, l, 1.87, 0.079, 0.09, 4.38, dark)
+          box(0.23, l, 2.87, 0.55, 0.091, 2.24, ink)
+          box(0.23, l, 3.83, 0.56, 0.11, 0.21, stripe)
+          box(0.23, l, 2.05, 0.56, 0.11, 0.18, white)
+        }
+        for (const sign of [-1, 1]) {
+          const id = i * 43 + side * 7 + sign * 3 + sAt
+          if (hash(id) < 0.1 + 0.012 * Math.abs(i)) continue
+          const a = sign * (0.47 + 0.28 * hash(id + 1)),
+            l = side * (4.05 + 0.31 * hash(id + 3))
+          const h = 0.92 + 0.18 * hash(id + 12)
+          const cloth = hash(id + 5) < 0.3 ? ink : FIN.shirts[Math.floor(hash(id + 6) * FIN.shirts.length)]
+          const skin = FIN.skin[Math.floor(hash(id + 16) * FIN.skin.length)]
+          const y0 = a * Math.sin(pitch) - 0.075
+          box(a, l, y0 + 0.39 * h, 0.28, 0.24, 0.86 * h, FIN.legs[Math.floor(hash(id + 11) * FIN.legs.length)])
+          box(a, l, y0 + 1.12 * h, 0.43, 0.26, 0.65 * h, cloth)
+          k.add(new THREE.OctahedronGeometry(0.165, 0), new THREE.Matrix4().setPosition(point(a, l, y0 + 1.58 * h)), skin)
+          if (hash(id + 21) > 0.46) box(a, l, y0 + 1.71 * h, 0.33, 0.32, 0.109, cloth)
+          for (const j of [-1, 1]) {
+            const top = y0 + (hash(id + j) > 0.42 ? 1.83 : 1.04) * h
+            k.bar(point(a + j * 0.18, l, y0 + 1.28 * h), point(a + j * 0.34, l - side * 0.19, top), 0.095, 0.108, skin)
+          }
+          if (sign === 1 && i % 5 === -1 && i !== -21) {
+            box(a, l, 1.93, 0.042, 0.044, 2.33, FIN.pole)
+            for (let f = 0; f < 3; f++) box(a + 0.18 + 0.33 * f, l, 2.67 + 0.1 * Math.sin(f), 0.34, 0.087, 0.73, flag[f])
+          }
+        }
+      }
+    }
   }
   const textured = new THREE.BufferGeometry()
   textured.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
@@ -1117,7 +1260,7 @@ export function raceCoverage(
   }
 }
 
-export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, groundY: (x: number, z: number) => number = () => -Infinity, seg = 1): RacePropsScene {
+export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, groundY: (x: number, z: number) => number = () => -Infinity, seg = 1, flags?: readonly string[]): RacePropsScene {
   const group = new THREE.Group()
   group.visible = false
   scene.add(group)
@@ -1155,6 +1298,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   atlas.width = ATLAS_W
   atlas.height = ATLAS_H
   const actx = atlas.getContext('2d')
+  let giroAtlas = false
   if (actx) drawBannerAtlas(actx)
   const atlasTex = new THREE.CanvasTexture(atlas)
   atlasTex.colorSpace = THREE.SRGBColorSpace
@@ -1277,14 +1421,20 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   const placeGantries = (props: RaceProps | null, cam: THREE.Vector3) => {
     // The sprint and KOM lines, and a time trial's checks
     const lines: GantryLine[] = [...(props?.lines ?? []), ...(props?.tt?.checkpoints ?? []).map((c) => ({ id: `check-${c.n}`, kind: 'check' as const, atM: c.atM, category: String(c.n) }))]
-    const key = lines.map((l) => `${l.id}:${Math.round(l.atM)}:${l.kind}${l.category ?? ''}`).join(',')
+    const giro = props?.jerseyPalette === 'giro'
+    if (actx && props && giroAtlas !== giro) {
+      giroAtlas = giro
+      drawBannerAtlas(actx, giro)
+      atlasTex.needsUpdate = true
+    }
+    const key = (giro ? 'giro:' : '') + lines.map((l) => `${l.id}:${Math.round(l.atM)}:${l.kind}${l.category ?? ''}`).join(',')
     if (gantries && gantries.key !== key) dropGantries()
     if (!lines.length) return
     if (!gantries) {
       gantries = {
         key,
         items: lines.map((l) => {
-          const g = lineGeometry(track, l, groundY)
+          const g = lineGeometry(track, l, groundY, giro, flags)
           const solid = new THREE.Mesh(g.solid, finishSolidMat)
           const tex = new THREE.Mesh(g.textured, finishTexMat)
           solid.userData.caster = true

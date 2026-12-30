@@ -9,7 +9,18 @@ export const JERSEYS: Jersey[] = ['yellow', 'green', 'polka', 'white']
 export const JERSEY_COLOURS: Record<Jersey, string> = { yellow: '#f6d32d', green: '#2fa84f', polka: '#e23a4e', white: '#f4f4f4' }
 
 export const RAINBOW = ['#0076ce', '#ed2637', '#16171b', '#ffd000', '#00a651'] as const
+// Classification keys are stable across save files and score calculations.
+// The race supplies the colours, including the two different mountain kits.
+export type JerseyPalette = 'tour' | 'giro'
+const GIRO_COLOURS: Record<Jersey, string> = { yellow: '#ff95bf', green: '#b52480', polka: '#1781da', white: '#f4f4f4' }
+export function jerseyColours(palette?: JerseyPalette) {
+  return palette === 'giro' ? GIRO_COLOURS : JERSEY_COLOURS
+}
+export function jerseyPalette(routeId?: string): JerseyPalette {
+  return routeId?.startsWith('tour-giro-2027-') ? 'giro' : 'tour'
+}
 export interface WorldKitProps {
+  jerseyPalette?: JerseyPalette
   userWorldKit?: ChampionKit
   nationalColour?: string
   worldsStartM?: number

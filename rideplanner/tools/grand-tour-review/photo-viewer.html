@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>From the saddle · 42 stage comparisons</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111917;color:#f6f3eb;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1550px,96%);margin:0 auto;padding:24px 1vw}
+header,nav,footer,.head,.switch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.head,footer{justify-content:space-between}
+header{border-bottom:1px solid #415049;padding-bottom:18px}
+small,.eyebrow,figcaption{font-size:11px;letter-spacing:1.55px;font-weight:720;text-transform:uppercase}
+.eyebrow,b,a{color:var(--ink,#c5e6ae)}a{text-underline-offset:3px}
+button{color:inherit;background:#20302d;border:1px solid #3c4c48;padding:9px 14px;cursor:pointer;font:600 14px system-ui;border-radius:6px}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#11211d}
+button:hover,button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+#days{display:grid;grid-template-columns:repeat(21,1fr);gap:5px;margin:18px 0}
+#days button{padding:9px 0;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(23px,2.4vw,36px);line-height:1.18;margin:5px 0 0;letter-spacing:-.7px}
+.head{margin:22px 0 17px}.switch{gap:5px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figure{margin:0;min-width:0}figure>div:first-of-type{background:#080e0c;aspect-ratio:16/9;border-radius:6px;overflow:hidden}
+img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}
+img:fullscreen{background:#090c0b;cursor:zoom-out;object-fit:contain}
+figcaption{color:var(--ink);margin:0 0 7px}
+p{margin:10px 0;color:#ced7d0;font-size:15px;max-width:76ch}
+.credit{font-size:12px;color:#aab8b2;overflow-wrap:anywhere}
+footer{padding:17px 0;border-top:1px solid #415049;margin-top:18px;color:#aab8b2;font-size:13px}
+#sheet{display:none}.paper{width:2180px;padding:35px;background:#f4f1e8;color:#14251f}
+.paper h2{font-size:42px;margin:0 0 12px}.paper h2 span{float:right;font-size:19px;line-height:60px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:20px 30px}
+article{border-top:2px solid #506963;min-width:0}h3{margin:5px 0;font-size:21px;display:flex;justify-content:space-between}
+article img{height:288px;width:100%;background:#10201d}article .pair{gap:5px}
+article .credit{font-size:15px;color:#445751;margin:4px 0}
+@media(max-width:850px){#days{grid-template-columns:repeat(7,1fr)}.pair{grid-template-columns:1fr}nav{gap:5px}button{padding:8px}main{padding-top:12px}}
+#views{margin:0 0 15px;gap:6px}#views:empty{display:none}
+#views button{font-size:13px;padding:6px 12px}
+.route{margin-top:16px;background:#1a2522;display:grid;grid-template-columns:230px 1fr;gap:20px;align-items:center;padding:12px 17px;border-radius:6px}
+.route p{max-width:95ch;margin:5px 0}.route canvas{width:100%;height:auto}.route a{margin-right:12px}
+@media(max-width:680px){.route{grid-template-columns:1fr}.route canvas{max-width:245px}}
+</style>
+<main>
+<header><div class="eyebrow">From the saddle &nbsp; / &nbsp; 2027</div><nav id="tours" aria-label="Tour"></nav></header>
+<nav id="days" aria-label="Stage"></nav>
+<div class="head"><div><div class="eyebrow" id="place"></div><h1></h1></div>
+<div class="switch" id="modes" aria-label="Rider frame"></div></div>
+<nav id="views" aria-label="Photograph position"></nav><section class="pair">
+<figure><figcaption id="rider"></figcaption><div><img id="sim"></div><p id="description"></p></figure>
+<figure><figcaption id="angle"></figcaption><div><img id="pic"></div><p id="note"></p>
+<div class="credit"><a id="url" target="_blank" rel="noopener"></a> · <span id="author"></span> · <a id="lic" target="_blank" rel="noopener"></a></div></figure>
+</section>
+<section class="route"><canvas id="map" width="460" height="210" aria-label="North up, route in white, landmark in tour colour"></canvas>
+<div><div class="eyebrow" id="position"></div><p id="context"></p>
+<div class="credit"><a id="track" target="_blank" rel="noopener">Cyclingstage GPX</a>
+<a id="pin" target="_blank" rel="noopener">Site reference</a>
+<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+<span>Local trace · Third-party route · Distances approximate</span></div></div></section>
+<footer><button id="prev">← Previous</button><span>Compressed courses · Road views use the 20-minute ride · Click either image to enlarge</span><button id="next">Next →</button></footer>
+</main><div id="sheet" class="paper"></div>
+<script type="application/json" id="data">/* DATA */</script><script>
+const {rows,tours} = JSON.parse(document.getElementById("data").textContent)
+const $ = s=>document.querySelector(s)
+let index=0,mode=0,view=-1
+function controls(selector,labels,handler){
+  labels.forEach((label,i)=>{
+    const button=document.createElement('button')
+    button.textContent=label
+    button.onclick=()=>handler(i)
+    $(selector).append(button)
+  })
+}
+function select(selector,value){
+  Array.from($(selector).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===value)))
+}
+const distance=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km'
+function diagram(p,t){
+  const c=$('#map').getContext('2d'),accent=['#ffb3c2','#f4ce69'][t]
+  const pts=[...p.road,p.offset,[0,0]], xs=pts.map(q=>q[0]),ys=pts.map(q=>q[1])
+  const left=Math.min(...xs),top=Math.min(...ys),w=Math.max(...xs)-left,h=Math.max(...ys)-top
+  const k=Math.min(385/Math.max(1,w),145/Math.max(1,h))
+  const xy=([x,y])=>[227+(x-left-w/2)*k,90+(y-top-h/2)*k]
+  function line(points,ink,width){
+    c.strokeStyle=ink;c.lineWidth=width;c.beginPath()
+    for(const pt of points)c.lineTo(...xy(pt))
+    c.stroke()
+  }
+  c.clearRect(0,0,460,210);c.lineCap='round'
+  c.setLineDash([6,8]);line([[0,0],p.offset],accent,3);c.setLineDash([])
+  line(p.road,'#dae6dc',6)
+  const dot=(pt,ink,r)=>{c.fillStyle=ink;c.beginPath();c.arc(...xy(pt),r,0,7);c.fill()}
+  dot([0,0],'#fff',8);dot(p.offset,accent,10)
+  const j=Math.floor(p.road.length*.33), [x,y]=xy(p.road[j]), [a,b]=xy(p.road[j+2])
+  c.save();c.translate(x,y);c.rotate(Math.atan2(b-y,a-x))
+  c.fillStyle='#fff';c.beginPath();c.moveTo(14,0);c.lineTo(-10,-11);c.lineTo(-10,11);c.fill();c.restore()
+  c.font='bold 20px system-ui';c.fillStyle='#fff';c.fillText('N ↑',4,21);c.fillText('→ GPX',65,202);c.fillStyle=accent;c.fillText('● Landmark',230,202)
+}
+function render(){
+  const tour=Math.floor(index/21),r=rows[index],frame=r.rides[mode]
+  document.body.style.setProperty('--ink',['#ffb3c2','#f4ce69'][tour])
+  select('#tours',tour);select('#days',index%21);select('#modes',mode)
+  $('#place').textContent='Stage '+r.day+'  /  '+r.place
+  $('h1').textContent=frame.name
+  const p=r.passage, q=r.roads[view]
+  select('#views',view+1)
+  $('#position').textContent=(p.mode==='Detour'?'Scenic detour':p.mode)+'  /  GPX km '+p.km.toFixed(2)+'  /  '+distance(p.gap)+' to site'
+  $('#context').textContent=p.note
+  $('#track').href=p.gpx;$('#pin').href=p.source
+  diagram(p,tour)
+  $('#rider').textContent=q?'Rider camera  /  20 min  /  '+(q.metres/1000).toFixed(2)+' km':mode===3?'Previous build · 20 min':'Rider camera  /  '+frame.approach+' m before landmark'
+  $('#angle').textContent=q?q.kind+'  /  '+q.match+'  /  '+distance(q.toGo)+' to go':'Real photograph  /  '+r.match
+  $('#sim').src=q?q.src:frame.src;$('#sim').alt=frame.name+' game view'
+  $('#pic').src=q?q.photo:r.photo;$('#pic').alt=q?q.credit:r.name.slice(5)
+  $('#description').textContent=q?q.station+'. '+r.treatment:mode===3?'Previous 20-minute approach. The revised approach can use a different viewing distance.':r.treatment
+  $('#note').textContent=q?q.view:r.view
+  $('#url').textContent=q?'View original':r.name.slice(5);$('#url').href=q?q.page:r.url
+  $('#author').textContent=q?q.credit.replace(' · '+q.licence,''):r.author;$('#lic').textContent=q?q.licence:r.license;$('#lic').href=q?q.licenceURL:r.link
+}
+const go=n=>location.hash='stage-'+((n+rows.length)%rows.length+1)
+function route(){
+  const n=Number(location.hash.replace('#stage-',''))-1
+  index=Number.isInteger(n)&&n>=0&&n<rows.length?n:0
+  const roads=rows[index].roads
+  $('#views').replaceChildren()
+  view=-1
+  if(roads.length){
+    controls('#views',['Landmark',...roads.map(q=>distance(q.toGo)+' left')],i=>{
+      view=i-1
+      if(view>=0)mode=0
+      render()
+    })
+    if(mode===0)view=primary(rows[index])
+  }
+  render()
+}
+function primary(r){
+  const choice=r.roads.findIndex(q=>['15','24','27-3','25-2','26','31','32','33','36','41'].includes(q.id))
+  return choice>=0?choice:r.roads.length?0:-1
+}
+controls('#tours',tours,i=>go(i*21+index%21))
+controls('#days',rows.slice(0,21).map(r=>r.day),i=>go(index-index%21+i))
+controls('#modes',['20 min','30 min','45 min','Before'],i=>{mode=i;view=-1;render()})
+$('#prev').onclick=()=>go(index-1);$('#next').onclick=()=>go(index+1)
+window.onhashchange=route
+window.onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key))go(index+(e.key==='ArrowRight'?1:-1))}
+for(const img of document.images)img.onclick=()=>document.fullscreenElement?document.exitFullscreen():img.requestFullscreen()
+route()
+function sheet(t,landmarks=false){
+  const el=$('#sheet')
+  $('main').style.display='none';el.style.display='block';el.replaceChildren()
+  const item=(parent,tag,text='',cls='')=>{
+    const child=document.createElement(tag);child.className=cls;child.textContent=text;parent.append(child);return child
+  }
+  const heading=item(el,'h2',tours[t]+(landmarks?'   /   Landmarks':'   /   Course views')+'   /   2027')
+  item(heading,'span','LEFT   Rider camera     /     RIGHT   Photograph     ·     21 stages')
+  const grid=item(el,'div','','cards')
+  for(const r of rows.slice(t*21,t*21+21)){
+    const card=item(grid,'article')
+    const h=item(card,'h3',r.day+'   '+r.rides[0].name)
+    const q=landmarks?null:r.roads[primary(r)]
+    item(h,'small',q?q.match:r.match)
+    const pair=item(card,'div','','pair')
+    for(const src of (q?[q.src,q.photo]:[r.rides[0].src,r.photo]))item(pair,'img').src=src
+    item(card,'div',q?q.credit+(q.kind==='Commons'?' · '+q.licence:'')+' · '+distance(q.toGo)+' to go':r.author+'  ·  '+r.license+'  ·  Wikimedia Commons','credit')
+  }
+  const end=item(grid,'article')
+  item(end,'h2','How to read these pairs')
+  item(end,'h3','Each frame uses the 20-minute ride and the game’s chase camera.')
+  item(end,'h3','Photos show approximate directions, other angles or the wider setting. No camera positions are surveyed.')
+  item(end,'h3','See Photographic-roadbook.html for full credits, licence links and the earlier build.')
+}
+</script></html>
