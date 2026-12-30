@@ -100,9 +100,25 @@ async function request<T>(mode: IDBTransactionMode, make: (s: IDBObjectStore) =>
   })
 }
 
-export async function saveLocalRace(race: LocalRace): Promise<void> {
+/** A delayed upload or account refresh must never roll back a newer finish.
+ * Compare and write in the same transaction, including across tabs. */
+export async function saveLocalRace(race: LocalRace): Promise<boolean> {
   race.updatedAt = Date.now()
-  await request('readwrite', (s) => s.put(race))
+  let written = false
+  const result = await request('readwrite', store => {
+    const read = store.get(race.clientId)
+    read.addEventListener('success', () => {
+      const current: LocalRace | undefined = read.result
+      if (race.owner !== currentOwner() || (current && (
+        current.owner !== race.owner || current.state.done > race.state.done
+      ))) return
+      store.put(race)
+      written = true
+    })
+    return read
+  })
+  // A missing previous record yields undefined. Null signals a failed transaction.
+  return written && result !== null
 }
 
 export async function getLocalRace(clientId: string): Promise<LocalRace | null> {

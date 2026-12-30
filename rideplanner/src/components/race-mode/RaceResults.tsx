@@ -13,6 +13,7 @@ import type { StandingKind } from '../../lib/race/stage-race'
 import { StandingsTable } from './StandingsTable'
 import './race-results.css'
 import { finishRows } from './finish-rows'
+import type { RaceStageContext } from './use-race'
 import { TeamReport } from './TeamReport'
 import { ResultsTable } from './ResultsTable'
 import { RiderFicheView } from './RiderFicheView'
@@ -27,7 +28,7 @@ export function RaceResults({
   recording,
 }: {
   eventName?: string
-  stage?: { n: number; total: number } | null
+  stage?: Pick<RaceStageContext, 'n' | 'total' | 'saveState' | 'retrySave'> | null
   standings?: StageRaceState | null
   lines: ResultLine[]
   onClose: () => void
@@ -42,6 +43,8 @@ export function RaceResults({
   const [selectedRider, setSelectedRider] = useState<string | null>(null)
   const [fiche, setFiche] = useState<RiderFiche | null>(null)
 
+  const saving = stage?.saveState === 'saving'
+  const failed = stage?.saveState === 'failed'
   const rotate = !!standings && !!stage && stage.total > 1 && !selectedRider
   useEffect(() => {
     if (!rotate || (board !== 'stage' && board !== 'gc')) return
@@ -70,11 +73,11 @@ export function RaceResults({
       if (e.key !== 'Escape') return
       e.stopPropagation()
       if (selectedRider) setSelectedRider(null)
-      else onClose()
+      else if (!saving && !failed) onClose()
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [onClose, selectedRider])
+  }, [onClose, selectedRider, saving, failed])
   const me = lines.find((l) => l.isUser)
   return (
     <div className="race-results finish-broadcast absolute inset-0 z-20 flex items-end justify-center sm:items-center sm:justify-start">
@@ -88,7 +91,7 @@ export function RaceResults({
             <h2 id="race-results-title" ref={titleRef} tabIndex={-1} className="font-display text-xl font-bold outline-none">{t(board === 'stage' ? 'raceMode.finishOrder' : `raceMode.tv.${board}`)}</h2>
           </div>
           <span className="rounded bg-[#bd1733] text-white px-2 py-1 text-xs font-bold uppercase">{t('raceMode.live')}</span>
-          <button type="button" onClick={onClose} aria-label={t('raceMode.close')} className="size-11 grid place-items-center rounded-lg hover:bg-black/10">
+          <button type="button" disabled={saving || failed} onClick={onClose} aria-label={t('raceMode.close')} className="size-11 grid place-items-center rounded-lg hover:bg-black/10">
             <X size={20} aria-hidden="true" />
           </button>
         </header>
@@ -114,8 +117,9 @@ export function RaceResults({
               {me?.report && <TeamReport report={me.report} />}
             </>}
         </div>
+        {failed && <p role="alert" className="px-3 py-2 text-sm">{t('raceMode.finishSaveError')}</p>}
         <footer className="flex justify-end border-t border-border px-3 py-2">
-          <button type="button" onClick={onClose} className="min-h-11 px-5 rounded-lg bg-[#ffdc36] text-[#111923] font-semibold hover:bg-yellow-200">{closeLabel ?? t('raceMode.close')}</button>
+          <button type="button" disabled={saving} onClick={failed ? stage?.retrySave : onClose} className="min-h-11 px-5 rounded-lg bg-[#ffdc36] text-[#111923] font-semibold hover:bg-yellow-200">{saving ? t('raceMode.finishSaving') : failed ? t('raceMode.finishRetry') : closeLabel ?? t('raceMode.close')}</button>
         </footer>
         {selectedRider && (
           <div className="absolute inset-0 z-10 flex flex-col bg-bg-main text-text-main sm:rounded-2xl" data-testid="race-results-fiche-overlay">

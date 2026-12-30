@@ -218,12 +218,42 @@ export async function addStageResult(
 ): Promise<{ race: LocalRace; status: RaceSaveStatus } | null> {
   const race = await getLocalRace(clientId)
   if (!race || race.state.done >= race.state.stages) return null
+  applyFinish(race, res, opts)
+  await saveLocalRace(race)
+  return { race, status: await syncRace(race, getToken) }
+}
+
+/** A stage can outlive its IndexedDB entry. Keep the starting snapshot intact for
+ * retries, and only dismiss the results once at least one copy is durable. */
+export async function saveStageFinish(
+  start: LocalRace, n: number, res: RaceResults, effortH: Record<number, number>,
+  getToken: TokenGetter,
+): Promise<boolean> {
+  if (start.owner !== currentOwner() || start.state.done !== n - 1 || n > start.state.stages) return false
+  const local = await getLocalRace(start.clientId)
+  if (start.owner !== currentOwner() || (local && local.owner !== start.owner)) return false
+  if (local && local.state.done >= n) return true
+  const base = local?.state.done === n - 1 ? local : start
+  const race = { ...base, pending: [...base.pending], stageFinishedAt: base.stageFinishedAt?.slice() }
+  applyFinish(race, res, { effortH })
+  const committed = await saveLocalRace(race)
+  if (race.owner !== currentOwner()) return false
+  if (race.owner === DEVICE) return committed
+  const upload = syncRace(race, getToken).catch(() => 'saveQueued' as const)
+  return committed || (await upload === 'saved' && race.state.done >= n)
+}
+
+function applyFinish(
+  race: LocalRace,
+  res: Pick<RaceResults, 'rows' | 'points' | 'kom' | 'bonusS'>,
+  opts: { rideId?: string; effortH?: Record<number, number> },
+) {
   const stage = race.state.done + 1
   race.state = applyStageResults(race.state, res as RaceResults, opts.effortH)
   const at = Date.now()
   if (!race.stageFinishedAt) {
     const synced = accountFinishes()
-    race.stageFinishedAt = Array.from({ length: stage - 1 }, (_, i) => synced.get(finishKey(clientId, i)) ?? race.updatedAt)
+    race.stageFinishedAt = Array.from({ length: stage - 1 }, (_, i) => synced.get(finishKey(race.clientId, i)) ?? race.updatedAt)
   }
   race.stageFinishedAt[stage - 1] = at
   if (race.state.done === race.stages.length) race.completedAt = at
@@ -231,8 +261,6 @@ export async function addStageResult(
   race.pending.push({ stage, results: wire, ...(opts.rideId ? { rideId: opts.rideId } : {}), ...(opts.effortH ? { effortH: opts.effortH } : {}) })
   race.stageResults = [...(race.stageResults ?? []).slice(0, stage - 1), wire]
   race.upload = canSync(race.owner) ? 'queued' : undefined
-  await saveLocalRace(race)
-  return { race, status: await syncRace(race, getToken) }
 }
 
 /** Retry every queued race (the next open); returns how many are now in step with the account */

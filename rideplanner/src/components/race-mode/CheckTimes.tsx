@@ -37,8 +37,9 @@ export function TTBoard({ tt, tv = false, companion = false, field }: {
   const check = tt.lastCheck?.n ?? 0
   const manual = choice?.check === check && panels.includes(choice.panel) ? choice.panel : null
   const justCrossed = tt.lastCheck && tt.elapsedS - tt.lastCheck.timeS < 6
-  const panel = justCrossed && tv ? check - 1
-    : tv ? rotation[turn % rotation.length] : manual ?? (check ? check - 1 : panels[0])
+  // A split is a snapshot. Return to the projected stage after the crossing
+  // unless the rider explicitly pinned another view.
+  const panel = manual ?? (justCrossed ? check - 1 : tv ? rotation[turn % rotation.length] : panels[0])
   const title = (p: Panel) => typeof p === 'number' ? t('raceMode.checkCol', { n: p + 1 })
     : t(p === 'gc' ? 'raceMode.ttVirtual' : p === 'stage' ? 'raceMode.ttProjected'
       : p === 'finish' ? 'raceMode.ttFinished' : p === 'power' ? 'raceMode.ttPower' : 'raceMode.ttSpotlight')
