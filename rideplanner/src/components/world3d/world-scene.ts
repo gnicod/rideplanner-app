@@ -1,3 +1,6 @@
+import { ShadowBounds } from './shadow-bounds'
+import { SceneryRoot } from './scenery-root'
+import { SceneryDraws } from './scenery-draws'
 import { CLOSE_CHASE, chaseAimHeight } from '../../lib/world3d/tv-shots'
 import type { WorldOptions as BaseOptions } from '@terrae/engine/contracts'
 import type { RiderKit } from '../../../packages/terrae-cycling/riders'
@@ -595,21 +598,30 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       : undefined,
   }
   const stretches = env.stretches
-  const world = new THREE.Group()
+  const world = new SceneryRoot()
+  const draws = new SceneryDraws(sun.shadow.getFrustum())
+  // Only for cameras that refresh the sun map on every render.
+  const casters = opts.scenic && !opts.openWorld ? new ShadowBounds() : undefined
   world.name = 'world'
-  scene.add(world)
+  scene.add(world, draws)
   let shaderWarm: ShaderWarm | undefined
   function prepareProps(group: THREE.Group) {
     applyShadows(group)
+    group.traverse(trackDraw)
     shaderWarm?.warm(group)
   }
   const meadow = createMeadow(world)
-  const landscape = opts.openWorld ? openWorldLandscape(world, track, opts.openWorld.world, opts.openWorld.origin, season, mats, prepareProps, meadow, livingWeek(), broadcast) : opts.scenic ? scenicLandscape(world, track, opts.scenic, season, mats, meadow, broadcast, sun.shadow.getFrustum()) : null
+  const landscape = opts.openWorld ? openWorldLandscape(world, track, opts.openWorld.world, opts.openWorld.origin, season, mats, prepareProps, meadow, livingWeek(), broadcast) : opts.scenic ? scenicLandscape(world, track, opts.scenic, season, mats, meadow, broadcast, sun.shadow.getFrustum(), casters) : null
   let cullList: Chunk[] = []
   let lifeList: Chunk[] = []
   let entries: Array<{ s: number; name: string }> = []
   let farLayer: FarLayer | null = null
-  scene.onBeforeRender = (_renderer, _scene, activeCamera) => farLayer?.prepareDraw?.(activeCamera)
+  scene.onBeforeRender = (_renderer, _scene, activeCamera) => {
+    farLayer?.prepareDraw?.(activeCamera)
+    casters?.update(activeCamera, sunDir)
+    draws.begin()
+  }
+  scene.onAfterRender = () => draws.end()
   let climbSigns: ReturnType<typeof buildClimbSigns> | null = null
   // The OSM extras (extras-source.ts) come piece by piece (30 km, from the start): a chunk built
   // before its piece got in gets its extras when it does
@@ -939,6 +951,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === rider.group) return true
     return false
   }
+  function trackDraw(o: THREE.Object3D) {
+    if (o instanceof THREE.InstancedMesh) draws.track(o)
+  }
+  world.traverse(trackDraw)
   function applyShadows(root: THREE.Object3D = scene) {
     // Keep directional sun shadows active even if QualityGovernor steps post down
     const on = true
@@ -2260,6 +2276,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       climbSigns?.dispose()
       for (const d of disposables) d.dispose()
       LIFE_UNIFORMS.lifeTime.value = 0
+      draws.dispose()
       scene.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose()
       })
