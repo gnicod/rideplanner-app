@@ -13,12 +13,19 @@ async function checkPreview(page) {
   const hint = page.getByTestId('world3d-sound-hint')
   await hint.tap()
   await hint.waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: '×16', exact: true }).tap()
-  await page.keyboard.press('Space')
+  await page.locator('[data-opening="false"][data-sound="on"]').waitFor({ state: 'attached' })
+  const speed = page.getByRole('button', { name: '×16', exact: true })
+  await speed.tap()
+  // The keyboard shortcut is ignored while focus is on a power input.
+  // Check movement separately so a stopped rider cannot pass as a silent crowd.
+  await speed.press('Space')
+  const tyres = page.locator('[data-sound-layers~="tyres"]')
+  await tyres.waitFor({ state: 'attached', timeout: 15000 })
   const crowd = page.locator('[data-sound="on"][data-sound-layers~="crowd"]')
   await crowd.waitFor({ state: 'attached', timeout: 90000 })
   await page.waitForFunction(() => window.crowdChannels.has(1) && window.crowdChannels.has(2))
-  await page.keyboard.press('Space')
+  await speed.press('Space')
+  await tyres.waitFor({ state: 'detached' })
   await crowd.waitFor({ state: 'detached' })
   await page.locator('[data-sound="on"]').waitFor({ state: 'attached' })
 }
