@@ -878,3 +878,30 @@ We measured Chrome display intervals separately with the 30 fps setting, Ultra, 
 | Repeat, Carlisle | 21.75 | 22.19 | 63.4 | 62.1 | 26.11% | 20.65% |
 
 Treat this as a visual change. The full-HD runs still exceed the 33.3 ms budget and results on this laptop vary between runs. In a separate fixed-camera test we also tried drawing terrain depth ahead of the peloton. Output matched, but the additional draw cost 0.60–0.79 ms across the three climbs, so we left it out.
+
+## Batch the player’s outlines and measure the actual ride
+
+The race camera used to submit 17 back-face outlines and 17 double-sided shadows for the moving parts of the road bike and rider. The jersey colours change, and the cranks, wheels and limbs all move. The local positions, normals and indices stay fixed. Join those once and send an array of transforms for each view. Calculate each view matrix on the CPU before rounding to float32 to preserve small details far from the origin. Keep the two original extrusion widths for the colour pass. The sun needs the original surface, with both windings and no extrusion.
+
+Only parts marked by the bike builder and accepted by the existing shadow checks participate. The time-trial switch hides the first ten parts together, so advance the draw range past them. Seven parts remain shared with the road bike. The additional time-trial meshes and the original coloured surfaces retain their own materials, animation and visibility.
+
+### Verify the rendering work
+
+We compared the same frozen pose with the original shells enabled and with the combined mesh enabled. At 1920 × 1080 on Ultra, we checked the review section and 55 metres before the line on every 20-minute stage. All 84 HDR images matched across 174,182,400 pixels. Triangle counts matched at each position. We also compared each texel of the 4096² sun depth texture at both positions on Mende, Laruns, Zoncolan, Paris, Carlisle and Monza–Milano. All 12 maps matched.
+
+Across the 84 views, the combined mesh saved 16.7% of scene draws, counting shadows and excluding post-processing. It saved 32 calls per road view and 12 per time-trial view. Mende went from 245 to 213 calls for 1,675,242 triangles. To isolate the cost we replayed the two passes on the Intel HD 620, alternating their order for 24 pairs with eight repetitions per timing. The five road scenes saved about 0.1 ms of CPU submission time combined per frame. GPU time for those two passes stayed close to 0.04 ms in total. Small values in the CPU measurements can round to zero at the browser timer's resolution.
+
+### Check the 33.3 ms budget
+
+We timed Chrome display intervals with the 30 fps setting, full effects, 4096² shadows, audio and 40 racers. Each trial had 3 seconds of warmup and 8.3 seconds of riding. We alternated build order across the five road sections and ran two of them again at 1080p with the order reversed. Each aggregate pools the measured intervals. The repeats are separate.
+
+| Sample | Before fps | After fps | Before p95, ms | After p95, ms | Before over 50 ms | After over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Five sections at 1408 × 792 | 29.25 | 29.24 | 45.59 | 45.77 | 1.74% | 2.64% |
+| Five sections at 1920 × 1080 | 22.08 | 21.93 | 62.02 | 63.49 | 33.01% | 33.22% |
+| Repeat, Mende at 1080p | 23.15 | 23.27 | 62.82 | 61.31 | 25.52% | 21.24% |
+| Repeat, Laruns at 1080p | 23.10 | 22.88 | 60.46 | 60.62 | 18.32% | 24.34% |
+
+The isolated CPU saving did not yield a consistent frame-rate gain. Mende improved from 29.50 to 29.76 fps at 1408 × 792, but Paris had a 112 ms hitch and Laruns had more frames over 50 ms. The two 1080p trials varied more between runs than between builds. Continue measuring displayed intervals alongside CPU and GPU time.
+
+One tempting shortcut was to drop the spectator depth pass. On fixed views it increased the cost of drawing the crowds on all five tested sections. Mende rose from 2.885 to 3.790 ms and Paris from 2.201 to 2.891 ms. Keep that pass and the full crowds.

@@ -906,7 +906,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const rider: Rider = makeRider(toon, gd.hiPolyRiders ? 2.5 : 1, opts.riderKit, broadcast ? 'player' : undefined)
   scene.add(rider.group)
   const dossard = stageSky ? playerDossard(rider.group) : undefined
-  prepareRiderShadows(rider.group)
+  const riderInk = prepareRiderShadows(rider.group, !!stageSky)
   // The ghost riders: one draw each, no shadow (ghost-scene.ts)
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
@@ -2383,6 +2383,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       farLayer?.dispose()
       tiles.dispose()
       dossard?.dispose()
+      riderInk?.dispose()
       rider.dispose()
       ghosts.dispose()
       racers.dispose()

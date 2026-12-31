@@ -375,8 +375,14 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   }
   const nation = Object.values(gear).find(piece => piece.national)?.national
   if (nation || Object.values(gear).some(piece => piece.rainbow)) paintRainbowEquipment(mBody, nation)
-  const outline = inkMat('#1b1f2b', 0.009)
-  const stitching = inkMat('#1b1f2b', 0.004)
+  // Only these rigid, opaque shells can share a pose palette in the race scene.
+  const shell = (width: number) => {
+    const ink = inkMat('#1b1f2b', width)
+    ink.userData.riderInkWidth = width
+    return ink
+  }
+  const outline = shell(0.009)
+  const stitching = shell(0.004)
   // A soft contact shadow under the wheels: the rider sits on the road at every light (phones too)
   const contact = contactShadow(WR.x, WF.x)
   g.add(contact)

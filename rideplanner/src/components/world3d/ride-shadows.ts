@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { batchRiderInk, type RiderShell } from './rider-ink'
 
 // PCF in Three r186 samples the comparison depth texture exclusively. Keep
 // its exact bit depth and hardware filtering. The unused colour attachment
@@ -108,7 +109,8 @@ export class RideShadows {
 const bothSides: THREE.Mesh['onBeforeShadow'] = (_r, _o, _c, _s, _g, depth) => {
   depth.side = THREE.DoubleSide
 }
-export function prepareRiderShadows(rider: THREE.Group) {
+export function prepareRiderShadows(rider: THREE.Group, batchInk = false) {
+  const shells: RiderShell[] = []
   rider.traverse((o) => {
     o.userData.caster = true
     if (
@@ -139,5 +141,8 @@ export function prepareRiderShadows(rider: THREE.Group) {
       return
     parent.onBeforeShadow = bothSides
     o.userData.caster = false
+    const width = o.material.userData.riderInkWidth
+    if (batchInk && width > 0) shells.push({ part: parent, ink: o, width })
   })
+  if (shells.length > 1) return batchRiderInk(rider, shells)
 }
