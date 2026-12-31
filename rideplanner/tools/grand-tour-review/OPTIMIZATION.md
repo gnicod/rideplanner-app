@@ -556,3 +556,29 @@ Both builds used the compact rider buffers. Each stage ran twice per build in al
 One Paris control sample coincided with an increase in the CPU thermal throttle counter. The average p95 interval across the four stages improved slightly. The small overall FPS difference and the variation between repeats leave the effect on sustained frame rate uncertain.
 
 Mende looked slower in the short test. With the starting order reversed and two 18-second rides per version after four seconds of warmup, the control averaged 37.00 FPS and the update averaged 36.65. The new build lost one pair and won the other. The average p95 interval moved from 34.25 to 33.60 ms. These measurements justify the improvement in visible detail and the saving in tree shading time in close views. They do not establish an overall frame rate gain.
+
+## Let spectators follow the rider
+
+The track position of the rider drives the turn of the head, the lift of the hands and the pitch of a free arm. Share it as one uniform with the stand, the sun shader and the handhelds. Using the camera position would make spectators follow a television camera and cast a shadow in a different pose. A typical spectator picks up the rider between 17 and 27 metres away. The time and amplitude of the reaction vary with the person's stable track position. The CPU never has to animate individual faces.
+
+Measure the inner edge of each hand on both sides. A triangular hand, a square hand and a detailed palm have different contact widths. On odd-sided cross sections the two hands also need mirrored ring orientations. At full compression all three models now meet at the centreline. Use one displacement per arm, weighted from shoulder to wrist. The four corners of its range bound the possible triangle orientations. Test both extremes of mouth opening and allow for the complete 30-degree turn in either direction at the neck. Keep faces that span the collar and neck.
+
+The first version protected turning heads at every distance. In 16 short rides its mean fell from 37.89 to 36.98 FPS. Beyond the longest reaction distance a face is rigid again. Reuse the fixed indices for those distant views. When the rider passes fans seen by a remote camera, protect the moving heads independently of the camera distance.
+
+For each of 42 stages, replay the reference approach and a position 55 metres short of the finish. With the new animation held at the same instant, repeat the HDR render with every spectator triangle restored at the same level of detail. All 93,671,424 pixels matched across those 84 views. The directional indices skipped 4,926,182 triangles in total, including the depth draws. This comparison checks the geometry optimization. It does not compare the old stationary faces to the new animation.
+
+The two distance thresholds used for camera detail depend on each spectator's placement. Store them with the inverse instance transform and invalidate them when the instance matrix changes. Replay the same camera movement over recorded stands of 437 to 1,563 people. Across 16 alternating batches of 240 updates per version, the median cost of sorting and clipping the Zoncolan stands fell from 160 to 148 microseconds. The gain is small compared with the full frame.
+
+### Moving rides with the final distance check
+
+Repeat the four-stage test with the same Ultra settings and duration as the foliage test. Reverse the starting order of the builds. The two samples per build use the same positions, field, graphics settings, ambient audio, props and population. No video capture runs during the timing window.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.55 | 37.45 | 37.45 | 34.90 |
+| Ossau · Laruns | 35.85 | 35.50 | 35.55 | 35.65 |
+| Carnia · Monte Zoncolan | 36.90 | 35.30 | 33.80 | 35.55 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 41.10 | 40.05 | 31.15 | 32.10 |
+| Mean | 37.60 | 37.08 | 34.49 | 34.55 |
+
+The new crowd motion cost 0.52 FPS on average. Mende was faster in both pairs, while Paris and Zoncolan were slower. The CPU thermal throttle counter advanced during the faster Zoncolan control run. No sample had an interval above 100 ms. These short runs support a small CPU saving in the sorting step and show a small overall slowdown with the richer motion. The 60 FPS target remains open.

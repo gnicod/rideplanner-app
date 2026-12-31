@@ -339,7 +339,7 @@ it.each([true, false])('bounds each animated pose with the same sphere for all r
         aPart.getX(i) >= 0
           ? p.distanceTo(centre)
           : clap
-            ? p.distanceTo(centre) + 0.16
+            ? p.distanceTo(centre) + Math.hypot(.162, .14)
             : !elbow
               ? p.distanceTo(pivot) + pivot.distanceTo(centre)
               : p.distanceTo(elbow) + elbow.distanceTo(pivot) + pivot.distanceTo(centre),
@@ -484,9 +484,9 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
     const band = aPart.getX(i)
     const side = Math.sign(p.x)
     if (band < 0) {
-      const reach = THREE.MathUtils.clamp((-.197 - p.z) / .18, 0, 1)
-      p.x += side * reach * (.066 + .079 * x)
-      p.y += reach * .044 * y
+      const reach = THREE.MathUtils.clamp((-.065 - p.z) * 4, 0, 1)
+      p.x += side * reach * (.067 + .095 * x)
+      p.y += reach * (-.02 + .12 * y)
     } else if (band === 10) {
       const t = (y + 1) / 2
       p.y = 1.52 + (p.y - 1.52) * (.57 + t * .99) + Math.abs(p.x) * (.22 - t * .185)
@@ -501,7 +501,7 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
     }
     return p
   }
-  let arms = 0, lenses = 0, lips = 0
+  let arms = 0, lenses = 0, lips = 0, skull = 0
   const pages = new Set<THREE.Object3D>()
   for (let sector = 0; sector < 8; sector++) {
     for (const edge of [-1, 1]) {
@@ -516,21 +516,32 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
       for (let i = 0; i < row.index!.count; i += 3) {
         const ids = Array.from(row.index!.array.slice(i, i + 3))
         const band = aPart.getX(ids[0])
-        if ((band >= 0 && band < 7) || kept.has(ids.join())) continue
+        if (kept.has(ids.join())) continue
+        if (band >= 0 && band < 7 && ids.every((id) => position.getY(id) <= 1.45)) continue
         if (band < 0) arms++
         else if (band === 10) lips++
-        else lenses++
+        else if (band >= 7) lenses++
+        else skull++
         for (const x of [-1, .2, 1]) {
           for (const y of [-1, .5, 1]) {
-            const [a, b, c] = ids.map((k) => vertex(k, x, y, x > 0))
-            const normal = b.sub(a).cross(c.sub(a))
-            if (normal.lengthSq()) expect(normal.dot(eye.clone().sub(a))).toBeLessThan(0)
+            const points = ids.map((k) => vertex(k, x, y, x > 0))
+            for (const sine of band < 0 ? [0] : [-.5, -.17, 0, .28, .5]) {
+              const cosine = Math.sqrt(1 - sine * sine)
+              const [a, b, c] = points.map((p) => {
+                if (band < 0 || p.y <= 1.45) return p.clone()
+                const z = p.z + .058
+                return new THREE.Vector3(cosine * p.x - sine * z, p.y, sine * p.x + cosine * z - .058)
+              })
+              const normal = b.sub(a).cross(c.sub(a))
+              if (normal.lengthSq() && normal.dot(eye.clone().sub(a)) >= 0) throw Error('visible face omitted')
+            }
           }
         }
       }
     }
   }
   expect(pages.size).toBe(8)
+  expect(skull).toBeGreaterThan(0)
   expect(lips).toBeGreaterThan(0)
   expect(lenses).toBeGreaterThan(0)
   expect(arms > 0).toBe(clap)
@@ -611,4 +622,73 @@ describe('Opaque race crowd on integrated graphics', () => {
     expect(cameraPage(50).children).toHaveLength(0)
     queue.dispose()
   })
+})
+
+
+it('keeps the palms together at impact without crossing on any row', () => {
+  const shape = supporter(true)
+  for (const model of [shape, shape.userData.frontRow, shape.userData.backRow] as THREE.BufferGeometry[]) {
+    const { position, aPart } = model.attributes
+    const contact = [Infinity, Infinity]
+    for (let i = 0; i < position.count; i++) {
+      if (aPart.getX(i) >= 0) continue
+      const p = new THREE.Vector3().fromBufferAttribute(position, i)
+      const side = Math.sign(p.x)
+      shape.userData.frontRow.userData.crowdPose(p, aPart.getX(i), 1)
+      const hand = side > 0 ? 1 : 0
+      contact[hand] = Math.min(contact[hand], side * p.x)
+    }
+    for (const distance of contact) expect(distance).toBeCloseTo(0, 6)
+  }
+  shape.dispose()
+})
+
+it('refreshes near and far thresholds after moving a spectator in the same slot', () => {
+  const shape = supporter(true)
+  const stand = new THREE.InstancedMesh(shape, new THREE.MeshLambertMaterial(), 1)
+  stand.setColorAt(0, new THREE.Color('white'))
+  const eye = new THREE.Vector3()
+  const projection = new THREE.Vector4(0, 0, 0, .106)
+  const view = new THREE.FrustumArray()
+  const front = shape.userData.frontRow, back = shape.userData.backRow
+  useFacingInstances(stand, eye, front, back, projection)
+  const row = (x: number, d: number) => {
+    stand.setMatrixAt(0, new THREE.Matrix4().makeTranslation(x, 0, -d))
+    stand.instanceMatrix.needsUpdate = true
+    expect(stand.intersectsFrustum(view)).toBe(false)
+    return (stand.children.find(o => o.visible) as THREE.InstancedMesh).geometry.attributes.position
+  }
+  expect(row(0, 32)).toBe(back.attributes.position)
+  expect(row(-5, 32)).toBe(front.attributes.position)
+  expect(row(-5, 60)).toBe(shape.attributes.position)
+  expect(row(0, 60)).toBe(back.attributes.position)
+  stand.dispose()
+  shape.dispose()
+})
+
+it.each([false, true])('protects turning heads when the rider passes a remote camera, far %s', (far) => {
+  const shape = supporter()
+  const rider = { value: new THREE.Vector2(80, 90) }
+  const material = standMaterial(new THREE.MeshLambertMaterial(), false, { value: 0 }, { value: 1 }, rider)
+  const stand = new THREE.InstancedMesh(shape, material, 1)
+  stand.setColorAt(0, new THREE.Color('white'))
+  const eye = new THREE.Vector3(62, 1, -100)
+  const depth = new THREE.Vector4(0, 0, 0, far ? 1 : 0)
+  useFacingInstances(stand, eye, shape.userData.frontRow, shape.userData.backRow, depth)
+  const view = new THREE.FrustumArray()
+  function visible() {
+    stand.intersectsFrustum(view)
+    return stand.children.find(o => o.visible) as THREE.InstancedMesh
+  }
+  const fixed = visible()
+  rider.value.set(5, 0)
+  const turning = visible()
+  expect(turning).not.toBe(fixed)
+  expect(turning.geometry.attributes.position).toBe(fixed.geometry.attributes.position)
+  expect(turning.geometry.index).toBe((far ? shape.userData.backRow : shape).index)
+  rider.value.set(0, 27.1)
+  expect(visible()).toBe(fixed)
+  stand.dispose()
+  shape.dispose()
+  material.dispose()
 })

@@ -52,9 +52,12 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
       .crossVectors(axis, Math.abs(axis.z) > 0.94 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1))
       .normalize()
     const v = new THREE.Vector3().crossVectors(axis, u)
+    // With an odd number of sides the left ring needs a half-step
+    // offset to mirror the right palm, including the distant triangle.
+    const offset = clap && id < 0 && first[0] < 0 && count % 2 ? 0 : .5
     const pts = rings.map(([x, y, z, rx, rz, a]) =>
       Array.from({ length: count }, (_, i) => {
-        const angle = (Math.PI * 2 * (i + 0.5)) / count
+        const angle = (Math.PI * 2 * (i + offset)) / count
         const c = Math.cos(angle),
           s = Math.sin(angle)
         const normal = u
@@ -447,23 +450,34 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
       const [x, y, z] = hand
       section(
         [
-          [x, y - .018, z, .041, .037, .71],
+          [x, y - .018, z, clap ? .03 : .041, .037, .71],
           [x, y + .048, z, clap ? .03 : .055, clap ? .054 : .031, 1],
           [x, y + .079, z, clap ? .022 : .052, clap ? .049 : .022, .83],
         ],
         limb, -2, skin, 2,
       )
-      const thumb: Point = [x - side * (clap ? .021 : .06), y + .083, z - (clap ? .061 : .036)]
-      link([x - side * .019, y + .008, z - .012], thumb, .024, .014, -2, skin, 2)
+      const thumb: Point = [x - side * (clap ? .013 : .06), y + .083, z - (clap ? .061 : .036)]
+      link([x - side * (clap ? .006 : .019), y + .008, z - .012], thumb, .024, .014, -2, skin, 2)
       for (let finger = 0; finger < 4; finger++) {
         const across = (finger - 1.5) * .023
         const reach = [.15, .16, .15, .13][finger]
         const base: Point = [x + (clap ? 0 : side * across), y + .068, z + (clap ? across : 0)]
         const tip: Point = [
-          x + side * (clap ? -.009 : across * 1.38), y + reach, z + (clap ? across * 1.16 : -.017),
+          x + side * (clap ? -.022 : across * 1.38), y + reach, z + (clap ? across * 1.16 : -.017),
         ]
         section([[...base, .018, .017, .75], [...tip, .011, .011, 1]], 4, -2, skin, 2, false)
       }
+    } else if (clap) {
+      // The square and triangular sections present different widths to
+      // the opposite palm. Keep the inside edge at x = ±.028 on both.
+      const width = distant ? .03 : .03 * Math.SQRT2
+      section(
+        [
+          [hand[0], hand[1] - .026, hand[2], width, .057, .76],
+          [hand[0], hand[1] + .112, hand[2], width, .049, 1],
+        ],
+        limb, -2, skin, 3, false,
+      )
     } else link([hand[0], hand[1] - 0.026, hand[2]], [hand[0], hand[1] + 0.112, hand[2]], 0.056, 0.045, -2, skin, 3)
   }
   const g = new THREE.BufferGeometry()
@@ -478,18 +492,21 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
   }
   g.userData.stance = stance
   g.userData.crowd = true
+  g.userData.crowdGaze = gaze
   return g
 }
 
 // Camera index construction only. Bound the exact vertex motions used by
 // gesture() and palette below. Each clapping corner of an arm translates
-// by reach times a vector in [-.013,.145] × [-.044,.044], mirrored at x=0.
+// by reach times one vector, mirrored at x=0. Keep the entire palm
+// rigid, share the travel with the elbow and anchor the sleeve at the shoulder.
+const applause = { contact: -.028, open: .162, low: -.14, high: .10, shoulderZ: -.065, slope: 4 }
 function poseCorner(p: THREE.Vector3, band: number, pose: number) {
   const side = Math.sign(p.x)
   if (band < 0) {
-    const reach = THREE.MathUtils.clamp((-.197 - p.z) / .18, 0, 1)
-    p.x += side * reach * (pose > 2 ? .145 : -.013)
-    p.y += reach * (pose % 2 ? .044 : -.044)
+    const reach = THREE.MathUtils.clamp((applause.shoulderZ - p.z) * applause.slope, 0, 1)
+    p.x += side * reach * (pose > 2 ? applause.open : applause.contact)
+    p.y += reach * (pose % 2 ? applause.high : applause.low)
   } else if (band === 10) {
     p.y = 1.52 + (p.y - 1.52) * (pose === 1 ? .57 : 1.56) + Math.abs(p.x) * (pose === 1 ? .22 : .035)
   } else {
@@ -499,9 +516,21 @@ function poseCorner(p: THREE.Vector3, band: number, pose: number) {
   }
 }
 
+// Yaw around the neck. These limits also bound the camera index, even
+// when a TV camera is well away from the rider attracting attention.
+const gaze = { neck: 1.45, pivot: -.058, sine: .5, radius: 27 }
+
 // Controller shared with hand-held signs and bells, including the sun pass.
 export const cheerGLSL = `
   uniform float villageTime, villageMotion;
+  uniform vec2 villageRider;
+
+  // The spectator and the rider are both in track coordinates. Each
+  // spectator picks up the rider a little earlier or later than the next.
+  float attention(vec2 toRider, float phase) {
+    return 1.-smoothstep(42., 290.+${gaze.radius ** 2 - 290}.0*fract(phase*.771), dot(toRider,toRider));
+  }
+
   mat2 partRotation(float angle) {
     float c = cos(angle), s = sin(angle);
     return mat2(c,s,-s,c);
@@ -510,7 +539,12 @@ export const cheerGLSL = `
   vec3 cheer(vec3 p, float side, float phase, float beats, inout vec3 n) {
     float pose = fract(phase*.327 + side*.241);
     float lift = -.46 + .48*sin(phase+side) + .36*step(.81,pose);
-    float wave = villageMotion*.31*sin(beats+side*.8);
+    // A longer hold at the top on one side, loose wrist-height
+    // sweeps on the other. The cadence comes from the same world clock.
+    float approach = attention(villageRider-instanceMatrix[3].xz,phase);
+    float stroke = sin(beats+side*.8);
+    float wave = villageMotion * (.13 + .08*approach + .10*fract(phase*.843 + side*.19))
+                 * mix(stroke, 1.-.5*(1.-stroke)*(1.-stroke), pose);
     // Let the elbow fold when the upper arm swings out. The same
     // transform moves the palm, wristband, bell and placard grip.
     if (p.y > 1.56) {
@@ -524,11 +558,12 @@ export const cheerGLSL = `
     vec2 shoulder = vec2(.187*side,1.321);
     p.xy = shoulder + swing*(p.xy-shoulder);
     n.xy = swing*n.xy;
-    // The three possible shoulder pitches stay fixed.
+    // Only the free arm can lean out and down towards the passing riders.
     if (pose >= .64) {
       // The road is local -Z. Reach down towards the rider or out
       // over the rail, keeping raised placards in the upright pose.
-      mat2 pitch = pose >= .83 ? partRotation(-1.96) : partRotation(-.82);
+      float lean = pose >= .83 ? -1.60 - 3.9*(pose-.83) : -.43 - 4.65*(pose-.64);
+      mat2 pitch = partRotation(lean + .58*wave*side + .64*approach);
       vec2 pivot = vec2(1.321,-.03);
       p.yz = pivot + pitch*(p.yz-pivot);
       n.yz = pitch*n.yz;
@@ -559,11 +594,19 @@ function gesture(clap: boolean) {
    ${
      clap
        ? `
-     float reach = clamp((-.197-position.z)/.18,0.,1.);
-     vec2 clap = vec2(side*(.066 + villageMotion*.079*sin(beats*1.83)), .044*sin(phase));
+     float reach = clamp((${applause.shoulderZ}-position.z)*${applause.slope}.0,0.,1.);
+     // Close quickly, hold contact briefly, then ease back out. Both
+     // hands share an accent that rises and falls over several claps.
+     float accent = .5 + .5*sin(phase + villageMotion*beats*.217);
+     float stroke = max(0., 1.11*abs(sin(villageMotion*beats*.915 + phase))-.11);
+     float spread = stroke * (.54 + .46*accent);
+     float approach = attention(villageRider-instanceMatrix[3].xz,phase);
+     float height = .51*fract(phase*.859) + .24*accent + .07*spread + .18*approach;
+     vec2 clap = vec2(side*mix(${applause.contact},${applause.open},spread),
+                     mix(${applause.low},${applause.high},height));
      transformed.xy += reach*clap;
-     // Inverse transpose of the shear between the elbow and palm.
-     if (reach > 0. && reach < 1.) objectNormal.z += dot(objectNormal.xy,clap)/.18;
+     // Inverse transpose of the shear between shoulder and wrist.
+     if (reach > 0. && reach < 1.) objectNormal.z += dot(objectNormal.xy,clap)*${applause.slope}.0;
    `
        : `
      transformed = cheer(transformed,side,phase,beats,objectNormal);
@@ -572,6 +615,22 @@ function gesture(clap: boolean) {
  }
  `
 }
+// Turn the entire head after posing the mouth, glasses and eyebrows.
+// Local -Z faces the road. Project onto local X to choose the turn,
+// keeping the same orientation in the shadow, depth and colour passes.
+const follow = `
+ vec2 toRider = villageRider - instanceMatrix[3].xz;
+ if(aPart >= 0. && position.y > ${gaze.neck} && dot(toRider,toRider) < ${gaze.radius ** 2}.0){
+   float across = dot(toRider,instanceMatrix[0].xz)*inversesqrt(max(4.,dot(toRider,toRider)));
+   float s = attention(toRider,phase)*clamp(across,-${gaze.sine},${gaze.sine});
+   float c = sqrt(1.-s*s);
+   mat2 turn = mat2(c,s,-s,c);
+   vec2 pivot = vec2(0.,${gaze.pivot});
+   transformed.xz = pivot + turn*(transformed.xz-pivot);
+   objectNormal.xz = turn*objectNormal.xz;
+ }
+`
+
 const palette = `
   // Stable features, including when a person moves to another draw page.
   float shade = fract(phase * 2.317);
@@ -661,6 +720,7 @@ export function standMaterial(
   clap: boolean,
   clock: THREE.IUniform,
   motion: THREE.IUniform,
+  rider: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2() },
 ) {
   const paint = base.clone()
   paint.flatShading = false
@@ -670,15 +730,15 @@ export function standMaterial(
   depth.customProgramCacheKey = () => key + '|sun'
   paint.userData.rigidParts = true
   paint.userData.crowdDepth = depth
-  paint.userData.cheerClock = { villageTime: clock, villageMotion: motion }
+  paint.userData.cheerClock = { villageTime: clock, villageMotion: motion, villageRider: rider }
   const joint = gesture(clap)
   function animate(sh: THREE.WebGLProgramParametersWithUniforms, tint: boolean) {
-    Object.assign(sh.uniforms, { villageTime: clock, villageMotion: motion })
+    Object.assign(sh.uniforms, paint.userData.cheerClock)
     sh.vertexShader =
       `
       attribute float aPart;
       ${cheerGLSL}
-    ` + supporterPose(sh.vertexShader, joint + (tint ? palette : ''), tint)
+    ` + supporterPose(sh.vertexShader, joint + (tint ? palette : '') + follow, tint)
   }
   paint.onBeforeCompile = (sh, r) => {
     base.onBeforeCompile.call(paint, sh, r)

@@ -21,6 +21,7 @@ export function villageLife(root: THREE.Group) {
   const hour = { value: 0 }
   const clock = { value: 0 }
   const motion = { value: 0 }
+  const rider = { value: new THREE.Vector2() }
   const roof = new Map<THREE.InstancedMesh, THREE.Vector3[]>()
   const positions = new THREE.BufferAttribute(new Float32Array(POOLS * PUFFS * 3), 3)
   const geometry = new THREE.BufferGeometry()
@@ -73,7 +74,7 @@ export function villageLife(root: THREE.Group) {
   function material(name: string, base: THREE.MeshLambertMaterial, glazed = false) {
     if (name === 'cheering' || name === 'clapping') {
       const key = base.uuid + name
-      if (!materials.has(key)) materials.set(key, standMaterial(base, name === 'clapping', clock, motion))
+      if (!materials.has(key)) materials.set(key, standMaterial(base, name === 'clapping', clock, motion, rider))
       return materials.get(key)!
     }
     const kind = name === 'roe' || name === 'fawn' ? 'deer' : name === 'cow' || name === 'montbeliarde' ? 'cow' : name === 'fan' || name === 'walker' || name === 'sheep' ? name : 'window'
@@ -195,6 +196,7 @@ export function villageLife(root: THREE.Group) {
     },
     update(x: number, z: number, dt: number, season: Season, elevation: number) {
       hour.value = 1 - THREE.MathUtils.smoothstep(elevation, 3, 14)
+      rider.value.set(x, z)
       motion.value = dt > 0 ? 1 : 0
       clock.value += dt
       if (dt <= 0 || season === 'summer') {

@@ -123,7 +123,8 @@ it('borrows the correct two flag panels for the shirt without changing the shado
 it.each([true, false])('poses the lit surface and shadow together (clapping %s)', (clap) => {
   const base = new THREE.MeshLambertMaterial()
   const clock = { value: 7.1 }, motion = { value: 1 }
-  const stand = standMaterial(base, clap, clock, motion)
+  const rider = { value: new THREE.Vector2(652, -310) }
+  const stand = standMaterial(base, clap, clock, motion, rider)
   const compile = (material: THREE.Material, lib: typeof THREE.ShaderLib.lambert) => {
     const shader = {
       uniforms: {},
@@ -133,6 +134,9 @@ it.each([true, false])('poses the lit surface and shadow together (clapping %s)'
     material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
     expect(shader.uniforms.villageTime).toBe(clock)
     expect(shader.uniforms.villageMotion).toBe(motion)
+    expect(shader.uniforms.villageRider).toBe(rider)
+    expect(shader.vertexShader).toContain('transformed.xz = pivot + turn')
+    expect(shader.vertexShader).toContain('attention(villageRider-instanceMatrix[3].xz,phase)')
     expect(shader.vertexShader.match(/#include <begin_vertex>/g)).toHaveLength(1)
     return shader.vertexShader
   }
@@ -145,6 +149,8 @@ it.each([true, false])('poses the lit surface and shadow together (clapping %s)'
   expect(sun).toContain(pose)
   expect(sun).toContain('vec3 objectNormal = vec3(0.)')
   expect(sun).not.toContain('varying vec4 shirt')
+  expect(lit.indexOf('transformed.xz = pivot + turn')).toBeGreaterThan(lit.indexOf('if (band==10.)'))
+  expect(stand.userData.cheerClock.villageRider).toBe(rider)
   expect(lit).toContain('objectNormal /= vec3(.29,.39,.44)')
   stand.dispose()
   base.dispose()
