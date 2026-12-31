@@ -94,6 +94,10 @@ export class RadioPlan {
     for (const event of events) {
       // The race leader's kilometre banner and finish can be well ahead of us.
       if (event.type === 'flammeRouge' || event.type === 'finish') continue
+      // The simulation still regroups staggered starters for the timing
+      // display. Separating from them at the ramp isn't getting dropped.
+      if (tt && event.type !== 'ttSplit' && event.type !== 'ttCatch'
+        && !(event.type === 'blown' && event.rider === userId)) continue
       if (event.type === 'attack') {
         if (!updates || busy || event.group !== me.group || field.riders[event.rider].team === field.riders[userId].team) continue
         const plan = readMove(race, frequent)

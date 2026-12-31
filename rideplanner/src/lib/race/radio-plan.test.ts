@@ -112,3 +112,35 @@ it('leaves room for an order and reserves unrelated drops for Frequent', () => {
   expect(at(20, [event])).toBeUndefined()
   expect(at(20, [event], 'frequent')?.key).toBe('dropped')
 })
+
+it('ignores start ramp groups in a time trial but reports real splits, passes and the last kilometre', () => {
+  const race = createRace({
+    format: 'itt', size: 20, difficulty: 'amateur', user: { ftpW: 220, weightKg: 70 },
+  }, syntheticProfile('flat', 3, 8), 3)
+  const { riders, userId } = race.data
+  const me = riders[userId]
+  const other = riders.find(r => r.id !== userId)!
+  const split = { timeS: 45, place: 2, gapBestS: 3, gapPrevS: 3 }
+  for (const level of ['essential', 'regular', 'frequent'] as const) {
+    const radio = new RadioPlan()
+    const at = (t: number, events: RaceEvent[]) => {
+      race.data.t = t
+      return radio.update(race, events, race.course.length - me.d, level)?.key
+    }
+    me.d = 0
+    expect(at(30, [
+      { type: 'dropped', t: 30, rider: userId, from: me.group },
+      { type: 'caught', t: 30, group: me.group, riders: [userId], by: other.group },
+    ])).toBeUndefined()
+    me.d = 500
+    expect(at(45, [
+      { type: 'dropped', t: 45, rider: userId, from: me.group },
+      { type: 'ttSplit', t: 45, rider: userId, check: 1, split },
+    ])).toBe('ttBehind')
+    expect(at(65, [{ type: 'ttCatch', t: 65, rider: userId, caught: other.id }])).toBe('ttCatch')
+    expect(at(95, [{ type: 'ttCatch', t: 95, rider: other.id, caught: userId }])).toBe('ttCaught')
+    expect(at(120, [{ type: 'blown', t: 120, rider: userId }])).toBe('blownYou')
+    me.d = race.course.length - 995
+    expect(radio.update(race, [], 1005, level)?.key).toBe('flammeRouge')
+  }
+})
