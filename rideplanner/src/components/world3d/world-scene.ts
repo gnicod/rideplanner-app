@@ -1727,6 +1727,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   resize()
 
   let last = performance.now()
+  let raf = 0
   // The standalone review harness measures uncapped throughput by default.
   const limit = new URLSearchParams(location.search).get('w3dfps') === '30'
   const pacer = new RideFramePacer(opts.frameRate ?? (() => limit ? '30' : 'uncapped'))
@@ -1839,11 +1840,12 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const bodyMeter = new BodyMeter()
   const frameStats = { maxGapMs: 0, frames: 0, maxStreamMs: 0 }
   if (!landscape) stream.setRider(state.s, true)
-  function frame(stamp?: number) {
+  function frame() {
+    raf = requestAnimationFrame(frame)
     // performance.now(), not the rAF timestamp: some engines hand rAF a different clock,
     // and a negative step froze the HUD. Clamped to [0, 50 ms]
     const now = performance.now()
-    pacer.schedule(frame, now, visible && readyOnce && !state.paused && !waiting && !state.finished, stamp)
+    if (!pacer.due(now, visible && readyOnce && !state.paused && !waiting && !state.finished)) return
     const rawMs = now - last
     const dt = Math.max(0, Math.min(0.05, rawMs / 1000))
     last = now
@@ -2057,9 +2059,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     if (!dual && !post.render(scene, camera, sunDir, camera.position.distanceTo(R), dt)) {
       direct.draw(camera)
     } else if (!dual) direct.release()
-    // Timed draws run outside requestAnimationFrame. Submit the work
-    // without waiting for the GPU or a later browser callback.
-    if (pacer.limited) renderer.getContext().flush()
     if (measuring) {
       timer?.end()
       pacer.noteGpu(drawMs)
@@ -2108,7 +2107,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   placeRider()
   updateCamera(0)
-  pacer.schedule(frame, last, false)
+  raf = requestAnimationFrame(frame)
 
   const reviewApi = reviewOn ? installReview({ track, route, signDrops: () => signClearance?.count ?? 0, live: () => [...live.values()], stretches, scene, traffic, trains, state, rider: rider.group, review, groundY, moto: () => raceProps.where(), finish: () => raceProps.finishWhere(), lines: () => raceProps.linesWhere(), camera }) : null
 
@@ -2362,7 +2361,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     dispose: () => {
       gone = true
       captures.clear()
-      pacer.cancel()
+      cancelAnimationFrame(raf)
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
       window.removeEventListener('pointerdown', onIntroTap)

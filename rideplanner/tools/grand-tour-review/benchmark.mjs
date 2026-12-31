@@ -1,6 +1,6 @@
 // Use a Vite server on localhost and the same GPU, window and settings for both revisions.
 import { chromium } from '../../e2e/node_modules/playwright/index.mjs'
-import { summarize } from '../ride-performance/metrics.mjs'
+import { displayedIntervals, summarize } from '../ride-performance/metrics.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -8,6 +8,8 @@ const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
 // GPU_PROFILE=1 node tools/grand-tour-review/benchmark.mjs /tmp/profile http://localhost:5173 19 39 34
 // Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
 const gpuProfile = process.env.GPU_PROFILE === '1'
+const displayTrace = process.env.DISPLAY_TRACE === '1'
+if (displayTrace && gpuProfile) throw Error('Run DISPLAY_TRACE and GPU_PROFILE separately')
 const frameRate = process.env.FRAME_RATE
 if (frameRate !== undefined && !['30', 'uncapped'].includes(frameRate)) throw Error('Use FRAME_RATE=30 or uncapped')
 const audio = process.env.RIDE_AUDIO === '1'
@@ -69,10 +71,11 @@ try {
     }
     const race = typeof index === 'number'
     const position = fraction ?? (!race ? 0.36 : index === 3 && (mixed || process.env.FLAT) ? 0.46 : approaches[index])
+    const finishTrace = displayTrace ? await traceDisplay(page) : null
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
-        benchmark: { fieldSize, frameRate, detail, post, viewport, warmMs, durationMs, gpuProfile, audio, audit: process.env.ROADSIDE_AUDIT === '1', settleFrames: mixed ? 6 : 2 },
+        benchmark: { fieldSize, frameRate, displayTrace, detail, post, viewport, warmMs, durationMs, gpuProfile, audio, audit: process.env.ROADSIDE_AUDIT === '1', settleFrames: mixed ? 6 : 2 },
         ride: true,
         bunch: race,
         raceLines: race,
@@ -83,6 +86,12 @@ try {
         high: true,
       },
     })
+    if (finishTrace) {
+      const gaps = await finishTrace()
+      const summary = summarize(gaps)
+      console.log(index, 'Chrome displayed', summary)
+      info.display = { ...summary, intervals: gaps }
+    }
     if (info.endM <= info.startM) throw Error('Stationary ride on ' + info.name)
     if (info.field.size > 1 && (info.field.size !== fieldSize || !info.field.opponentsAtStart))
       throw Error('Unexpected race field on ' + info.name)
@@ -106,4 +115,31 @@ try {
   }
 } finally {
   await browser.close()
+}
+
+// Chrome's compositor can combine two completed game draws in one display
+// update. Trace a single page in isolation and keep only the timing events.
+async function traceDisplay(page) {
+  const session = await page.context().newCDPSession(page)
+  const events = []
+  session.on('Tracing.dataCollected', ({ value }) => {
+    for (const { name, ts, ph, pid } of value) {
+      if (name === 'Display::FrameDisplayed' || name === 'ride-sample-start' || name === 'ride-sample-end') {
+        events.push({ name, ts, ph, pid })
+      }
+    }
+  })
+  await session.send('Tracing.start', {
+    categories: 'viz,blink.user_timing',
+    transferMode: 'ReportEvents',
+    options: 'record-continuously',
+  })
+  return async () => {
+    const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve))
+    await session.send('Tracing.end')
+    const result = await complete
+    await session.detach()
+    if (result.dataLossOccurred) throw Error('Display trace overflowed. Shorten SAMPLE_MS.')
+    return displayedIntervals(events)
+  }
 }

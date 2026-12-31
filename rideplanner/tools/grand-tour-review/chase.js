@@ -267,6 +267,7 @@ window.snap = async (index, options = {}) => {
       let profile, endM
       try {
         measuring = true
+        if (options.benchmark.displayTrace) performance.mark('ride-sample-start')
         while (last - start < durationMs) {
           const now = await frame()
           if (lost) checkGraphics()
@@ -279,6 +280,7 @@ window.snap = async (index, options = {}) => {
           sizes.add(dev.sceneSize())
           outputSizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
         }
+        if (options.benchmark.displayTrace) performance.mark('ride-sample-end')
         measuring = false
         endM = dev.at()
       } finally {

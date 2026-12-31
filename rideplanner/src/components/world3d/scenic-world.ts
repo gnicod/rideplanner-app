@@ -424,9 +424,10 @@ export function createScenicWorld(
   let elapsed = 0
   let fpsCount = 0
   let fpsAcc = 0
-  let frameMaxMs = 0
+  let frameMaxMs = 0, lastDrawMs = 0
   let readySent = false
   let gone = false
+  let raf = 0
   // The standalone review harness measures uncapped throughput by default.
   const limit = new URLSearchParams(location.search).get('w3dfps') === '30'
   const pacer = new RideFramePacer(opts.frameRate ?? (() => limit ? '30' : 'uncapped'))
@@ -459,14 +460,15 @@ export function createScenicWorld(
 
   opts.onMap?.([scenic.minimapLines])
 
-  const tick = (stamp?: number) => {
+  const tick = () => {
     if (gone) return
+    raf = requestAnimationFrame(tick)
     const now = performance.now()
-    pacer.schedule(tick, now, visible && readySent && !state.paused && !state.finished, stamp)
+    if (!pacer.due(now, visible && readySent && !state.paused && !state.finished)) return
     if (!visible) return
 
     const frameInterval = now - lastNow
-    const loadMs = pacer.pressure(frameInterval, frameMaxMs)
+    const loadMs = pacer.pressure(frameInterval, lastDrawMs)
     if (governor.auto && readySent && resolution.step(loadMs)) resize()
     const dt = Math.min(0.05, Math.max(0.001, frameInterval / 1000))
     lastNow = now
@@ -514,8 +516,8 @@ export function createScenicWorld(
 
     const t0 = performance.now()
     if (!tv.duelActive() || !drawDuel(racersNow, state.s)) atelier.render(camera)
-    if (pacer.limited) renderer.getContext().flush()
     const frameMs = performance.now() - t0
+    lastDrawMs = frameMs
     captures.flush(canvas)
 
     fpsAcc += dt
@@ -590,7 +592,7 @@ export function createScenicWorld(
     }
   }
 
-  pacer.schedule(tick, lastNow, false)
+  raf = requestAnimationFrame(tick)
 
   return {
     setPower: (w) => { state.power = w },
@@ -707,7 +709,7 @@ export function createScenicWorld(
     captureFrame: () => captures.request(),
     dispose: () => {
       gone = true
-      pacer.cancel()
+      cancelAnimationFrame(raf)
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
       captures.clear()

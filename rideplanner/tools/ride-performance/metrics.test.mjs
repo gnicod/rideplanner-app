@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
+import { displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
 
 const ride = { ...summarize(Array(40).fill(25)), sizes: ['1280x720'] }
 
@@ -48,4 +48,16 @@ it('distinguishes background shader links from blocking shader queries', () => {
   expect(evaluateRide({ ...ride, shaders })).toEqual([])
   shaders.slow.push({ method: 'getProgramInfoLog', atMs: 23109, ms: 28.4 })
   expect(evaluateRide({ ...ride, shaders })).toEqual(['blocking shader calls over 8 ms'])
+})
+
+it('measures complete displayed frames inside the ride window across unordered trace batches', () => {
+  const frame = (ts, ph = 'X', pid = 22) => ({ name: 'Display::FrameDisplayed', ts, ph, pid })
+  const window = [{ name: 'ride-sample-start', ts: 50000 }, { name: 'ride-sample-end', ts: 155000 }]
+  const events = [frame(92000), frame(20000), frame(60000), frame(92000, 'B'), frame(93000, 'E'),
+    frame(152500), frame(170000), ...window]
+  expect(displayedIntervals(events)).toEqual([32, 60.5])
+  expect(() => displayedIntervals(events.slice(1, -1))).toThrow(/ride-sample-end/)
+  expect(() => displayedIntervals([...window, ...events])).toThrow(/ride-sample-start/)
+  expect(() => displayedIntervals([...window, frame(62000)])).toThrow(/display events/)
+  expect(() => displayedIntervals([...events, frame(81000, 'X', 23)])).toThrow(/display events/)
 })

@@ -2,7 +2,7 @@
 
 **Target 30 FPS while riding.** For the Tour, Giro and other rides rendered by the shared scene or Atelier, this is the default. In **Light → Frame rate while riding** choose **30 FPS** or **Uncapped**. The choice takes effect during a ride and is remembered locally. The separate World v2 renderer keeps its own clock.
 
-The first refresh-skipping limiter in the table below struggled on crowded climbs. The current scheduler uses a deadline for each draw. See [the timing comparison](#target-30-fps-and-measure-delivery) for the distinction between starting a draw and presenting a frame.
+The first refresh-skipping limiter in the table below struggled on crowded climbs. The default checks a fractional deadline at each browser refresh. The [timing comparison](#target-30-fps-and-measure-delivery) explains the clocks. The [compositor measurements](#measure-displayed-frames-in-chrome) show how many frames Chrome displayed.
 
 ## Why the average was misleading
 
@@ -709,6 +709,8 @@ Across the 16 measured runs no frame exceeded 100 ms. Two samples per build at e
 
 The 30 FPS choice is a cadence target. A slow GPU or a busy compositor can still miss a frame. Keep the uncapped option for riders who prefer it and for throughput profiling.
 
+### Deadline timer
+
 Start the first deadline near the browser clock on a 60 Hz display, then carry forward the fractional part of 1000 / 30 ms. Schedule the next draw before starting the current one. After a significant miss, start a fresh period to avoid a fast catch-up frame. Submit timed WebGL draws with a non-blocking flush. Return to animation callbacks for the loading screen, preview, pause and finished state. A visibility change resets the clock and a disposed scene cancels its pending wake-up.
 
 The simulation uses the real elapsed time with the original 50 ms safety limit. Keep the measured intervals in the HUD. For automatic graphics, an on-time frame includes deliberate idle time. Use measured work when available, a neutral estimate when GPU queries are unavailable and the elapsed interval on missed deadlines. The cap itself changes no detail tier, shadow size, crowd placement, rider count or audio mix.
@@ -744,3 +746,41 @@ Across the four timed routes with the target on, 99.9% of draw starts fell in th
 Laruns had a 120.9 ms browser gap while no draw submission interval exceeded 54.2 ms. A separate 8.5 s Chrome compositor trace on the same section recorded 30 draws per second and 28.5 displayed frames per second with a longest display interval of 83.1 ms. The uncapped trace recorded 33.5 displayed frames per second and a longest interval of 59.1 ms. Trace overhead and run-to-run variation matter. Use the browser and compositor measurements alongside the game clock before claiming a stable lock.
 
 A 30-second repeat on Laruns covered 342 m with all 40 riders, 10,081 summit fans on the route and full effects. It yielded 900 draw intervals but only 844 browser intervals. Draw starts averaged 29.99 FPS with a 34.3 ms p95. Browser observations averaged 28.12 FPS with a 57.2 ms p95 and an 80.6 ms maximum. Use that longer test to check improvements in presentation. A stable simulation by itself did not guarantee even delivery.
+
+## Measure displayed frames in Chrome
+
+Compare the game clock with Chrome's compositor. A new draw can replace a pending frame before the compositor presents it. The game can then report 30 FPS while the rider sees uneven motion.
+
+The deadline timer and the refresh scheduler both target one draw every 33.33 ms. The timer schedules the next draw independently of the browser. The refresh scheduler checks a fractional deadline at each animation callback. It accepts a callback up to 4 ms early, keeps at least 22 ms between draws, carries at most 10 ms of lateness and starts a fresh period after a stall. Skipping a callback does not advance the simulation clock. The next draw uses elapsed time with the existing 50 ms limit.
+
+### Laptop comparison
+
+Hardware-accelerated headless Chrome, Intel HD Graphics 620, 1408 × 792 at DPR 1, Ultra, 4096 shadows, 40 racers and live audio. Both versions used the same route marker, 20-minute variant, 445 W, crowd inventory, rider camera and full effects. The two Auto checks also retained full effects. The first four rows pool two 8.8-second samples per scheduler with 2.8 seconds of warmup, reversing the starting order for the repeat. Each extra row is one pair. The 1080p rows used a 1920 × 1080 viewport at DPR 1, reversing the starting order for the repeat. The longer Laruns test used 4.2 seconds of warmup.
+
+| Course | Timer FPS | Refresh FPS | Timer p95 ms | Refresh p95 ms | Timer >50 ms | Refresh >50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Zoncolan | 29.46 | 28.83 | 46.8 | 48.3 | 3.5% | 4.1% |
+| Mende | 29.94 | 29.84 | 44.4 | 44.6 | 1.7% | 1.5% |
+| Laruns | 28.85 | 29.54 | 48.6 | 46.2 | 4.7% | 1.7% |
+| Paris | 29.91 | 29.63 | 44.8 | 46.0 | 2.1% | 1.5% |
+| Mende · Auto | 28.68 | 29.75 | 53.7 | 43.3 | 6.0% | 1.1% |
+| Zoncolan · Auto | 29.37 | 29.30 | 47.0 | 46.7 | 3.5% | 3.1% |
+| Laruns · 30 s | 28.80 | 29.07 | 49.0 | 46.4 | 4.4% | 3.2% |
+| Mende · 1080p | 8.62 | 24.36 | 211.0 | 59.9 | 97.3% | 18.7% |
+| Laruns · 1080p | 8.05 | 22.99 | 185.7 | 60.2 | 100.0% | 20.8% |
+| Mende · 1080p repeat | 13.58 | 24.23 | 158.4 | 56.7 | 68.9% | 17.4% |
+| Laruns · 1080p repeat | 3.97 | 23.01 | 370.9 | 60.1 | 100.0% | 21.3% |
+
+Across the eight short full-effects samples per scheduler, the share of gaps over 50 ms changed from 2.99% to 2.22%. Displayed FPS went from 29.54 to 29.46. The longest gaps were 81.4 and 83.0 ms. The largest improvement came at 1080p. Across the four samples per version on Mende and Laruns, the timer averaged 8.55 displayed FPS and the refresh scheduler averaged 23.65. The refresh scheduler is the new default for the 30 FPS setting. It still falls short of a steady 30 at full resolution. At 1408 × 792, Laruns had fewer gaps over 50 ms, while Zoncolan had more.
+
+### Reproduce a display trace
+
+With the review page served locally and the e2e packages installed, run the following command from the app directory. Compare one browser page at a time. Repeat on the same laptop, with the same power state and warmup. Change SAMPLE_MS to 30000 and WARM_MS to 4200 for the longer sample. Use POST=auto for the Auto checks.
+
+```sh
+DISPLAY_TRACE=1 FRAME_RATE=30 DETAIL=ultra POST=full VIEWPORT=1408x792 \
+  FIELD_SIZE=40 RIDE_AUDIO=1 WARM_MS=2800 SAMPLE_MS=8800 REST_MS=1800 \
+  node tools/grand-tour-review/benchmark.mjs /tmp/ride-display http://localhost:5173 39 34 19 41
+```
+
+The optional trace adds `display` to each JSON result. Its `intervals` are milliseconds between consecutive, distinct `Display::FrameDisplayed` timestamps inside the ride sample. The top-level intervals still describe the animation callback that observed a draw. Keep `GPU_PROFILE` off for this test. Tracing itself has a cost. Chrome's compositor events are a proxy for delivery and cannot measure physical screen scanout. Compare multiple runs before drawing conclusions about stutter.

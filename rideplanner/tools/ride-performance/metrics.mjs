@@ -69,3 +69,21 @@ export function evaluateRide(row, reference) {
   }
   return issues
 }
+
+// DevTools timestamps are in microseconds. Batches can arrive out of order.
+// Discard partial intervals at either end of the marked sample.
+export function displayedIntervals(events) {
+  const mark = name => {
+    const matches = events.filter(e => e.name === name)
+    if (matches.length !== 1) throw Error('Expected one ' + name + ' mark in the display trace')
+    return matches[0].ts
+  }
+  const start = mark('ride-sample-start')
+  const end = mark('ride-sample-end')
+  const displayed = events.filter(e => e.name === 'Display::FrameDisplayed' &&
+    ['X', 'B', 'I', 'i', 'b', 'R'].includes(e.ph) && e.ts >= start && e.ts <= end)
+  const times = [...new Set(displayed.map(e => e.ts))].sort((a, b) => a - b)
+  if (times.length < 2 || new Set(displayed.map(e => e.pid)).size !== 1)
+    throw Error('Missing or ambiguous display events in the ride sample')
+  return times.slice(1).map((t, i) => (t - times[i]) / 1000)
+}
