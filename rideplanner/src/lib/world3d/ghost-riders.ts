@@ -106,13 +106,24 @@ export function lanesClear(): boolean {
 export const RACER_DRAW_M = { behind: 120, ahead: 400 }
 
 /** Where a racer rides: our road at its distance, in its lane (the frame of ghostPose) */
-export function racerPose(track: Track, distanceM: number, laneM: number): Omit<GhostPose, 'kind'> {
+export function racerPose(
+  track: Track,
+  distanceM: number,
+  laneM: number,
+  contact?: (x: number, z: number, tx: number, tz: number, y: number, pitch: number) => { y: number; pitch: number } | undefined,
+): Omit<GhostPose, 'kind'> {
   const lane = laneM * laneSide()
   const s = Math.max(0, Math.min(track.total, distanceM))
   const p = trackAt(track, s)
   const [tx, tz] = tangentAt(track, s, 4)
   const pitch = visualPitchAt(track, s)
-  return { s, x: p.x - tz * lane, y: riderSurfaceY(track, s, pitch), z: p.z + tx * lane, yaw: Math.atan2(-tz, tx), pitch }
+  const x = p.x - tz * lane, z = p.z + tx * lane
+  // Use the same tyre chord as the player on crowns and cambered
+  // bends. A missing triangle or the wrong deck keeps the track pose.
+  const tyres = contact?.(x, z, tx, tz, p.y, pitch)
+  const yaw = Math.atan2(-tz, tx)
+  if (tyres && Math.abs(tyres.y - p.y) < 0.24) return { s, x, y: tyres.y, z, yaw, pitch: tyres.pitch }
+  return { s, x, y: riderSurfaceY(track, s, pitch), z, yaw, pitch }
 }
 
 /** Margins of the marker band: the HUD keeps the top and bottom of the view */

@@ -1,0 +1,98 @@
+import * as THREE from 'three'
+import { expect, it } from 'vitest'
+import { FX, makeToon } from '@terrae/engine/scene'
+import { standMaterial } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
+import { StageLighting } from './stage-lighting'
+
+function compile(material: THREE.Material) {
+  const sh = { ...THREE.ShaderLib.lambert, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(sh, {} as THREE.WebGLRenderer)
+  return sh
+}
+
+it('specializes shared race uniforms while preserving poses, print hooks and live theme switches', () => {
+  const light = new StageLighting(false)
+  const base = makeToon()({})
+  const fans = standMaterial(base, false, { value: 0 }, { value: 1 })
+  const key = fans.customProgramCacheKey()
+  const original = compile(fans)
+  expect(original.fragmentShader).toContain('uniform float uStyleMode;')
+  expect(original.fragmentShader).toContain('float fxTexMac = .48')
+  expect(compile(base).fragmentShader).toContain('vec4 txT0')
+  expect(fans.flatShading).toBe(false)
+  expect(base.flatShading).toBe(true)
+  light.prepare(fans)
+  light.prepare(fans)
+  expect(fans.customProgramCacheKey()).toBe(key)
+  light.setActive(true)
+  expect(fans.customProgramCacheKey()).not.toBe(key)
+  const active = compile(fans)
+  expect(active.vertexShader).toBe(original.vertexShader)
+  expect(active.fragmentShader).toMatch(/const float uStyleMode = [0-9]+\.[0-9]+;/)
+  expect(active.fragmentShader).not.toContain('uniform float uStyleMode;')
+  const version = fans.version
+  light.setActive(true)
+  expect(fans.version).toBe(version)
+  light.setActive(false)
+  expect(fans.version).toBe(version + 1)
+  expect(fans.customProgramCacheKey()).toBe(key)
+  expect(compile(fans).fragmentShader).toBe(original.fragmentShader)
+  fans.dispose()
+  light.setActive(true)
+  expect(fans.version).toBe(version + 1)
+  base.dispose()
+})
+
+it('leaves independent style controls and depth materials alone', () => {
+  const light = new StageLighting(true)
+  const surface = new THREE.MeshLambertMaterial()
+  let privateStyle = true
+  surface.onBeforeCompile = (shader) => {
+    shader.uniforms.uStyleMode = privateStyle ? { value: FX.styleMode.value } : FX.styleMode
+    shader.uniforms.uFacet = { value: FX.facet.value }
+    shader.fragmentShader = 'uniform float uStyleMode; uniform float uFacet;'
+  }
+  light.prepare(surface)
+  expect(compile(surface).fragmentShader).toBe('uniform float uStyleMode; uniform float uFacet;')
+  privateStyle = false
+  expect(compile(surface).fragmentShader).toContain('uniform float uFacet;')
+  const depth = new THREE.MeshLambertMaterial({ colorWrite: false })
+  light.prepare(depth)
+  expect(depth.version).toBe(0)
+  depth.dispose()
+  surface.dispose()
+})
+
+it('skips only directional shadow reads where the Lambert weight is zero', () => {
+  const prior = THREE.ShaderChunk.lights_fragment_begin
+  const key = 'receiveShadow ) ? getShadow( directionalShadowMap'
+  const gate = 'receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap'
+  const light = new StageLighting(true)
+  const base = makeToon()({})
+  light.prepare(base)
+  const shader = compile(base).fragmentShader
+  expect(shader).toContain(gate)
+  expect(shader.replace(gate, key)).toContain(prior)
+  expect(THREE.ShaderChunk.lights_fragment_begin).toBe(prior)
+  light.setActive(false)
+  expect(compile(base).fragmentShader).toContain('#include <lights_fragment_begin>')
+  base.dispose()
+})
+
+it('preserves shadow receivers with a custom diffuse response', () => {
+  const light = new StageLighting(true)
+  const base = makeToon()({})
+  const before = base.onBeforeCompile
+  base.onBeforeCompile = function (shader, renderer) {
+    before.call(this, shader, renderer)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_lambert_pars_fragment>',
+      THREE.ShaderChunk.lights_lambert_pars_fragment.replace('saturate( dot(', 'saturate( 0.25 + dot('),
+    )
+  }
+  light.prepare(base)
+  const shader = compile(base).fragmentShader
+  expect(shader).toContain('saturate( 0.25 + dot(')
+  expect(shader).toContain('#include <lights_fragment_begin>')
+  base.dispose()
+})

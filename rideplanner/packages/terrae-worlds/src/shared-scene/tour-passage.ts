@@ -1,3 +1,4 @@
+import { tourmalet as tourmaletProfile } from '../../portet-profile'
 import type { RoadsideProp } from './tour-roadside'
 
 export interface PassageKit {
@@ -50,23 +51,39 @@ import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import type { Place } from './tour-roadside'
 import { appiaCrossing, garigliano } from './garigliano'
+import { crestFraction } from '../../race-profiles'
 import { sequence } from './tour-sequence'
+import { tourmaletColour, tourmaletGround } from './tourmalet-relief'
 
 type Stop = ReturnType<typeof sequence>[number]
 // Roadside elevations and saddle locations checked against OpenStreetMap
 // contributors (https://www.openstreetmap.org/copyright). They describe
 // the real passes, independent of the compressed training profile.
 const cols: Record<string, number> = {
+  'Culmine di San Pietro': 1261,
+  'Forcella di Bura': 884,
+  'Miragolo San Salvatore': 953,
+  Alino: 687,
   'Passo del Mortirolo': 1852,
+  'Passo del Mortirolo (2)': 1852,
   'Passo di Gavia': 2621,
   'Passo della Forcella': 910,
   'Col du Berthiand': 780,
   'Col de Cuvéry': 1178,
   'Col de Richemond': 1060,
+  'Montée de Brison': 991,
+  'Côte de Domancy (1)': 810,
+  'Montée du Bettex': 1353,
+  'Côte du Plateau d’Assy': 990,
+  'Côte de Domancy (2)': 810,
   'Col de la Colombière': 1613,
+  'Col de la Forclaz de Queige': 853,
+  'Col du Pré': 1748,
+  'Montée de Bisanne': 1723,
+  'Col de Marie Blanque': 1035,
   'Col de la Croix Fry': 1467,
   'Col du Soulor': 1474,
-  'Col du Tourmalet': 2115,
+  'Col du Tourmalet': tourmaletProfile.altitude,
   'Hourquette d’Ancizan': 1564,
   'Col de Burdincurutcheta': 1135,
   'Col de Bagargui': 1327,
@@ -122,38 +139,82 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
     bounds.some((p) => x >= p.lo && x <= p.hi && Math.abs(z - p.z) < p.span)
   // The cut side, width of the saddle and steepness change from pass
   // to pass. Leave room for the plateau at each summit building.
-  const passes = stops.filter((p) => p.name === 'Le Salève' || p.name === 'Magland' || cols[p.name])
+  const summits = new Set(stops.filter(p => p === tourmalet || crestFraction(key, p.name) !== undefined))
+  const passes = stops.filter(p => summits.has(p) || p.name === 'Magland')
   const mountainAt = (s: number) => passes.find((p) => Math.abs(s - p.station) < p.half + 50)
-  function highGround(s: number, d: number, road: number, base: number) {
+  function highGround(s: number, d: number, road: number, base: number, point?: { x: number; z: number }) {
     if (appia) return appia.ground(s, d, road, base)
+    const cut = mountainCut(s, d, road, base)
+    return crest && tourmalet && point
+      ? tourmaletGround(crest, point, s - tourmalet.station, d, road, cut)
+      : cut
+  }
+  function mountainCut(s: number, d: number, road: number, base: number) {
     const w = Math.abs(d)
-    if (tourmalet && d < -6 && w < 990) {
-      // The Barèges side stays open behind the silver cyclist even as
-      // the far rows come round the right bend on the La Mongie side.
-      const u = s - tourmalet.station
-      const k = (1 - smooth(Math.abs(u), 184, 337)) * (1 - smooth(w, 441, 990))
-      if (k > 0) {
-        const edge = 10 + 16 * (1 - smooth(Math.abs(u), 24, 61))
-        const hollow = Math.min(196, Math.max(0, w - edge)) * (0.78 + 0.14 * Math.sin(0.024 * u + 0.018 * d))
-        return base + k * (road - 0.16 - hollow - base)
-      }
-    }
     if (w < 6 || w >= 400) return base
     const p = mountainAt(s)
     if (!p) return base
     const u = s - p.station
-    const fold = Math.sin(0.097 * u + 0.085 * d) + 0.43 * Math.cos(0.15 * d - 0.29 * u)
+    const fold = Math.sin(0.055 * u + 0.071 * d) + 0.43 * Math.cos(0.092 * d - 0.097 * u)
     let cut = 1,
       bench = 34,
       rise = 0.49,
       fall = 0.34
     switch (p.name) {
+      case 'Madonna del Ghisallo':
+        bench = 38
+        rise = 0.38
+        fall = 0.49
+        cut = -1
+        break
+      case 'Jubilee Tower':
+      case 'Forest of Bowland':
+      case 'Moorfoot Hills':
+        cut = p.name === 'Jubilee Tower' ? -1 : 1
+        rise = 0.18
+        fall = 0.12
+        bench = 18
+        break
+      case 'Bannau Brycheiniog':
+      case 'Rhondda':
+        rise = 0.35
+        fall = 0.39
+        cut = p.name === 'Rhondda' ? 1 : -1
+        break
+      case 'Col de Bagargui':
+      case 'Col de Burdincurutcheta':
+        rise = 0.28
+        fall = 0.55
+        cut = p.name === 'Col de Bagargui' ? -1 : 1
+        bench = 29
+        break
+      case 'Mont Aigoual':
+        rise = 0.19
+        fall = 0.44
+        cut = -1
+        bench = 32
+        break
       case 'Passo di Gavia':
         bench = 27 + 16 * (1 - smooth(Math.abs(u), 28, 62))
         rise = 0.7
         fall = 0.29
         break
+      case 'Forcella di Bura':
+        cut = 1
+        bench = 12
+        rise = 0.86
+        fall = 0.62
+        break
+      case 'Culmine di San Pietro':
+      case 'Miragolo San Salvatore':
+      case 'Alino':
+        cut = p.name === 'Miragolo San Salvatore' ? 1 : -1
+        rise = 0.37
+        fall = 0.67
+        bench = 26
+        break
       case 'Passo del Mortirolo':
+      case 'Passo del Mortirolo (2)':
         bench = 21
         rise = 0.62
         fall = 0.41
@@ -165,7 +226,7 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
         break
       case 'Col du Tourmalet':
         bench = 7 + 22 * (1 - smooth(Math.abs(u), 17, 52))
-        rise = 1.02
+        rise = 0.36 + 0.23 * smooth(Math.abs(u), 49, 108)
         fall = 0.98
         break
       case 'Col de la Colombière':
@@ -173,6 +234,30 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
         rise = 0.87
         bench = 30
         fall = 0.54
+        break
+      case 'Montée du Bettex':
+      case 'Côte du Plateau d’Assy':
+        cut = p.name === 'Montée du Bettex' ? 1 : -1
+        bench = 28
+        rise = 0.45
+        fall = 0.79
+        break
+      case 'Col du Pré':
+        cut = -1
+        bench = 16
+        rise = 0.37
+        fall = 0.74
+        break
+      case 'Montée de Bisanne':
+        bench = 21
+        rise = 0.29
+        fall = 0.83
+        break
+      case 'Col de Marie Blanque':
+        cut = -1
+        bench = 19
+        rise = 0.67
+        fall = 0.26
         break
       case 'Col de Soudet':
         cut = -1
@@ -222,22 +307,28 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
     const k = (1 - smooth(Math.abs(u), p.half - 26, p.half + 50)) * (1 - smooth(w, 135, 400))
     return base + k * (y - base)
   }
-  function highColour(s: number, d: number) {
+  function highColour(s: number, d: number, point: { x: number; z: number }) {
     if (appia) return appia.colour(s, d)
-    const p = mountainAt(s)
+    if (crest && tourmalet) {
+      const field = tourmaletColour(crest, point, s - tourmalet.station, d)
+      if (field) return field
+    }
     const w = Math.abs(d)
+    const p = mountainAt(s)
     if (!p || w < 4.2 || w > 230) return
     const u = s - p.station
     if (Math.abs(u) > p.half) return
     if (p.name === 'Passo di Gavia' && w > 6) return w < 22 || d < 0 ? '#aaa392' : '#85827b'
-    if (p.name === 'Col du Tourmalet') {
-      if (w < 8 || (Math.abs(u) < 24 && w < 25)) return '#aa9e8e'
-      if (d < 0) return w > 56 ? '#6d8259' : '#898567'
-      return Math.sin(s * 0.42 + d * 0.31) > 0.54 ? '#999581' : '#7f7974'
-    }
     if ((p.name === 'Magland' && w > 55) || (p.name === 'Col de la Colombière' && d < -34)) return '#aaa8a1'
     if (p.name === 'Col de Soudet' && d < -12) return '#aba891'
     if (cols[p.name] && w < 7) return '#aba892'
+    if (w < 8 || !summits.has(p) || p === tourmalet) return
+    const bands = Math.sin(point.x / 47 + point.z / 25) + 0.49 * Math.cos(point.x / 19 - point.z / 67)
+    if (!p.giro && p.day < 4) return bands > 0.91 ? '#967659' : bands < -0.5 ? '#739049' : '#909c51'
+    if (p.name === 'Mont Aigoual' || p.name === 'Col de la Serreyrède')
+      return w > 26 && bands > 0.9 ? '#a79c86' : '#858e4d'
+    if (!p.giro && p.day >= 18) return w > 65 && bands > 1.17 ? '#a29c85' : bands > 0 ? '#739e43' : '#88ab53'
+    return bands > 0.69 ? '#a0a953' : bands < -0.65 ? '#5d873b' : '#799a48'
   }
   function frame(s: number) {
     const p = mountainAt(s) ?? stopAt(s)
@@ -245,8 +336,18 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
     const u = s - p.station
     if (p === bridge && appia) return appia.frame(u)
     if (p.name === 'Col du Tourmalet') {
-      const k = smooth(u, -65, -24) * (1 - smooth(u, 1, 25))
-      return { yaw: -0.22 * k, back: 0.57 * k, up: 0.48 * k, pitch: 0.058 * k, side: -0.56 * k }
+      const k = smooth(u, -74, -25) * (1 - smooth(u, -8, 13))
+      const exit = smooth(u, -18, 12) * (1 - smooth(u, 48, 98))
+      const bend = smooth(u, -84, -56) * (1 - smooth(u, -55, -19))
+      return { yaw: -0.32 * k + 0.34 * bend, back: 0.88 * k, up: 0.45 * k + 0.84 * exit, pitch: 0.052 * k - 0.051 * exit, side: -0.66 * k }
+    }
+    if (summits.has(p)) {
+      // Hold the panel and landmark in view, then look down the far ramp.
+      const k = smooth(u, -72, -28) * (1 - smooth(u, -9, 12))
+      const exit = smooth(u, -10, 15) * (1 - smooth(u, 37, 91))
+      const towards = p.side ?? 1
+      return { yaw: towards * 0.16 * k, back: 0.53 * k, up: 0.45 * k + 0.65 * exit,
+        pitch: 0.038 * k - 0.043 * exit, side: towards * 0.26 * k }
     }
     if (p.build && p.side && !p.crossing) {
       // Pan into the square after the entry sign is behind the rider.
@@ -276,7 +377,11 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
     const altitude = cols[p.name]
     const summit = p.scene === 'pass',
       uk = !p.giro && p.day < 4
-    const s = p.station - (altitude ? -2 : p.nav ? 330 : Math.min(81, p.half - 12))
+    // The summit panel and the Géant stand side by side on the
+    // left shoulder. Keep its inner edge clear of the race barriers.
+    const besideStatue = p === tourmalet
+    const crestMarker = summits.has(p)
+    const s = crestMarker ? p.station : p.station - (p.nav ? 330 : Math.min(81, p.half - 12))
     const a = trackAt(track, s),
       [tx, tz] = tangentAt(track, s)
     const canvas = document.createElement('canvas')
@@ -317,21 +422,33 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
       ctx.fillText(altitude + ' m', 385, 165)
       ctx.fillStyle = '#152730'
       ctx.font = 'bold 84px sans-serif'
-      ctx.fillText(p.name.toLocaleUpperCase('fr-FR'), 384, 269, 690)
+      ctx.fillText(p.name.replace(/ \([12]\)$/, '').toLocaleUpperCase('fr-FR'), 384, 269, 690)
     }
     const map = new THREE.CanvasTexture(canvas)
     map.colorSpace = THREE.SRGBColorSpace
     const mat = new THREE.MeshBasicMaterial({ map })
     resources.push(mat)
-    const w = altitude ? 3.78 : Math.min(5.3, Math.max(3.1, p.name.length * 0.26))
+    const w = besideStatue ? 3.18 : altitude ? 3.78 : Math.min(5.3, Math.max(3.1, p.name.length * 0.26))
     const board = new THREE.Mesh(new THREE.PlaneGeometry(w, (w * canvas.height) / 768), mat)
-    const d = 4.34 + w / 2
-    board.position.set(a.x - d * tz, a.y + 2.17, a.z + d * tx)
+    const d = besideStatue ? -5.39 - w / 2 : crestMarker ? (p.side ?? 1) * (5.1 + w / 2) : 4.34 + w / 2
+    const lift = besideStatue ? 0.42 : crestMarker ? 0.98 : 0
+    board.position.set(a.x - d * tz, a.y + 2.17 + lift, a.z + d * tx)
     board.rotation.y = -Math.PI / 2 - Math.atan2(tz, tx)
+    if (crestMarker && !besideStatue) {
+      // Face the approaching rider on the curve. Keep both post feet
+      // behind the rail even when the approach has a strong cross angle.
+      const eye = trackAt(track, s - 26)
+      const dx = eye.x - board.position.x, dz = eye.z - board.position.z
+      const yaw = Math.atan2(dx, dz) - board.rotation.y
+      board.rotation.y += THREE.MathUtils.clamp(Math.atan2(Math.sin(yaw), Math.cos(yaw)), -0.31, 0.31)
+    }
     board.name = p.name
     group.add(board)
-    for (const v of [d - w * 0.34, d + w * 0.34])
-      place('box', a.x - v * tz + 0.08 * tx, a.y + 0.68, a.z + v * tx + 0.08 * tz, 0.12, 2.88, 0.12, '#8e928d')
+    for (const v of [-w * 0.34, w * 0.34]) {
+      const dx = v * Math.cos(board.rotation.y), dz = -v * Math.sin(board.rotation.y)
+      place('box', board.position.x + dx + 0.08 * tx, a.y + 0.68 + lift / 2,
+        board.position.z + dz + 0.08 * tz, 0.12, 2.88 + lift, 0.12, '#8e928d')
+    }
   }
   function render(group: THREE.Group, start: number, end: number) {
     for (const p of stops) {
@@ -354,12 +471,17 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
           ? ['#ddcfbb', '#f2ebd5', '#c1af90', '#e9d8b8', '#efc883']
           : ['#d79760', '#eabe78', '#bd785c', '#e6ce9e', '#dfaf80']
       const side = p.side ?? 1
+      const rigid = summits.has(p)
       const kit: PassageKit = {
         box(u, d, y, w, h, l, c, lean = 0, turn = 0, shape = 'box') {
-          const s = station + u,
-            a = trackAt(track, s),
-            [tx, tz] = tangentAt(track, s)
-          place(shape, a.x - d * tz, a.y + y, a.z + d * tx, w, h, l, c, -Math.atan2(tz, tx) + turn, lean)
+          // Keep the café windows, roof and terrace on a single rigid
+          // frame at the crest, even where the tangent changes sharply.
+          const local = rigid && Math.abs(u) <= 12 && (p === tourmalet || Math.abs(d) > 7) ? u : 0
+          const s = station + u - local
+          const a = trackAt(track, s)
+          const [tx, tz] = tangentAt(track, s)
+          place(shape, a.x - d * tz + local * tx, a.y + y, a.z + d * tx + local * tz,
+            w, h, l, c, -Math.atan2(tz, tx) + turn, lean)
         },
         prop(k, u, d, size = 1, ink = 1, turn = 0, rise = 0) {
           const s = station + u,
@@ -380,16 +502,96 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
       }
       const { box, prop } = kit
       p.build?.(kit)
+      // The Toulouse time trial skirts the Garonne at Portet. Keep the
+      // opposite bank in the river ribbon's coordinate system (only its
+      // first eight metres turn with the road), clear of the race pavement.
+      if (key === 'gt-capitole' && scene === 'river') {
+        for (let i = 0, u = 8 - half; u <= half - 8; i++, u += 6) {
+          const s = station + u
+          const a = trackAt(track, s)
+          const [tx, tz] = tangentAt(track, s)
+          const x = a.x - side * 8 * tz
+          const z = a.z + side * (61 + tx * 8 - 1.7 * Math.sin(i * .49))
+          const grade = Math.atan2(trackAt(track, s + 3).y - trackAt(track, s - 3).y, 6)
+          // The gravel toe and the green flood terrace overlap the water's edge.
+          place('box', x, a.y - 2.28, z + side * 2, 8.5, 3.27, 8, '#bca783', 0, grade, .93)
+          place('box', x, a.y - 1.97, z + side * 21, 8.5, 4.1, 41, '#819d55', 0, grade, .96)
+          const k = .74 + .28 * Math.sin(i * 1.81)
+          place('shrub', x, a.y - .26, z + side * 1.8, 3.2, 1.7, 2.6, '#758d3d', i, 0, .92)
+          place('broadleaf', x, a.y - .42, z + side * (7 + 4 * k), k, 1.25*k, k, i % 4 ? 1 : 2, i, 0, .94)
+          if (i % 7 < 4)
+            place('poplar', x, a.y - .64, z + side * 19, .9, 1.21 + k * .49, .9, 2, i, 0, .87)
+          if (i % 6 === 1) {
+            // Small terracotta-roofed homes behind the riparian tree line.
+            place('casa-red', x, a.y - .72, z + side * 32, 1.35, 1.38, 1.35, '#ffffff', Math.PI, 0, .95)
+          }
+
+          // Behind the first row of cottages, leave gaps for the gardens.
+          // The shaded rear street picks up the brick palette of the run-in.
+          const back = a.z - side * (34 + tx * 8 + 4 * Math.cos(i * .6))
+          if (i % 3 === 1) {
+            const height = 6.6 + (i % 4) * 1.24
+            const wall = ['#da9777', '#cf8167', '#e4b695', '#eca982'][i % 4]
+            place('box', x, a.y + height / 2 - 1, back, 14, height + 2, 10, wall, 0, 0, .94)
+            place('box', x, a.y + height + .6, back, 14.5, 1.4, 10.6, '#a35139', 0, 0, .93)
+            place('box', x - 4, a.y + height + 1.25, back, 1, 2.9, 1.35, wall, 0, 0, .95)
+            for (const bay of [-4, 0, 4]) {
+              place('box', x + bay, a.y + height - 2, back + side * 5, 1.62, 2.25, .29, '#435568', 0, 0, .86)
+              place('box', x - 7, a.y + height - 2, back + .81 * bay, .25, 2.25, 1.59, '#455760', 0, 0, .83)
+            }
+          } else if (i % 3 === 0) {
+            place('broadleaf', x, a.y - .36, back + side * 10, 1.24, 1.4, 1.24, i % 2 + 1, i, 0, .92)
+          }
+        }
+      }
       if (p.name === 'Col du Tourmalet') {
         // Scree along the cut face. A low stone barrier protects the
         // valley edge and stops before the cyclist and café terrace.
         for (let i = 0; i < 32; i++) {
           const u = -116 + i * 2.52
           const a = Math.sin(i * 17.53)
-          prop('rock', u, 11 + a * 1.54, 2.1 + 0.94 * a, i % 3 ? '#a29a8c' : '#716f6b', i, 0.18)
+          prop('rock', u, 10.1 + a * 1.15, 1.56 + 0.75 * a, i % 3 ? '#848374' : '#6f7067', i, 0.08)
           const grade = Math.atan2(trackAt(track, station + u + 1).y - trackAt(track, station + u - 1).y, 2)
-          box(u, -5.24, 0.09, 2.76, 1.34, 0.62, '#959288', grade)
+          box(u, -5.24, 0.09, 2.76, 1.34, 0.62, ['#8c877f', '#968f84', '#888675'][i % 3], grade)
           box(u, -5.24, 0.79, 2.77, 0.16, 0.71, '#dad1bc', grade)
+        }
+        // D918 snow poles continue into the first descending curve.
+        for (let i = 0; i < 10; i++) {
+          const u = 46 + i * 14
+          const d = i % 2 ? 4.81 : -4.81
+          box(u, d, 0.32, 0.24, 1.08, 0.24, '#8e8b80')
+          box(u, d, 1.50, 0.075, 2.71, 0.075, '#e96321')
+          box(u, d, 2.38, 0.084, 0.42, 0.084, '#faf4db')
+        }
+        // A tight crowd behind the parapet and a clear sight line from
+        // the approach to both the cyclist and its altitude panel.
+        const shirts = ['#d42437', '#efbe28', '#246ca3', '#f7eed1', '#33765a', '#e28f46']
+        for (const sign of [-1, 1]) {
+          for (let i = 0; i < 111; i++) {
+            const u = -112 + i * 0.92 + 0.11 * Math.sin(i * 5 + sign)
+            if (sign < 0 && u > -30) break
+            if (Math.abs(u + 63) < 0.8 || Math.abs(u + 37) < 0.8 || Math.abs(u + 15) < 0.75) continue
+            const s = station + u
+            const a = trackAt(track, s)
+            const [tx, tz] = tangentAt(track, s)
+            const outer = u > -69
+            const d = sign * ((sign < 0 ? 6.24 : 5.34) + (outer ? 1.03 : 0) + 0.16 * Math.cos(i * 7))
+            const scale = 0.97 + 0.09 * Math.sin(i * 2.67)
+            const yaw = -Math.atan2(tz, tx) + (sign < 0 ? Math.PI : 0) + sign * (0.32 + 0.21 * Math.sin(i))
+            const y = highGround(s, d, a.y, a.y - 0.12, a)
+            place('fan', a.x - d * tz, y, a.z + d * tx, scale, scale, scale, shirts[(i * 5 + 2 + sign) % shirts.length], yaw, 0, 1)
+          }
+        }
+        // The left shoulder stays clear between the rider and the
+        // statue. The other side follows the terrace as far as the
+        // first snow pole. Leave the two café entrances accessible.
+        for (let i = 0; i < 53; i++) {
+          const u = -10 + i * 0.91
+          if (Math.abs(u + 6) < 1.1 || Math.abs(u - 9) < 1.3 || Math.abs(u - 21) < 0.7) continue
+          const d = 4.81 + 0.25 * Math.sin(i * 3.83)
+          prop(i % 3 ? 'fan' : 'walker', u, d, 0.94 + 0.09 * Math.sin(i * 1.7), shirts[(5 * i) % shirts.length],
+            0.42 + Math.sin(i) * 0.25, -0.07)
+          if (i % 3 && u < 18) prop('fan', u + 0.26, d + 1.2, 1, shirts[(i + 2) % shirts.length], 0.34)
         }
         for (const sign of [-1, 1]) {
           for (let i = 0; i < 17; i++) {
@@ -662,6 +864,7 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
     inside,
     protectedArea,
     water: appia?.water,
+    tourmaletStation: tourmalet?.station,
     highGround,
     highColour,
     frame,

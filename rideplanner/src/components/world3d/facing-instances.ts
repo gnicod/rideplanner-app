@@ -86,6 +86,10 @@ function sectorIndex(g: THREE.BufferGeometry, sector: number) {
         // Test the sunglasses and the bare-eye variant. The temple
         // collapses to a point on the latter, so it only has one pose.
         if (hiddenAt(j, k, l, band, 0) && (band === 9 || hiddenAt(j, k, l, band, 1))) continue
+      } else if (posed && band === 10) {
+        // Mouth vertices move only along Y. The eye-side determinant
+        // is affine in the opening, so both endpoints bound every pose.
+        if (hiddenAt(j, k, l, band, 1) && hiddenAt(j, k, l, band, 2)) continue
       } else if (posed && g.userData.clapping && band < 0) {
         // Each corner moves by a fixed fraction of one displacement
         // vector. For an arm on one side, all quadratic terms cancel
@@ -175,6 +179,7 @@ export function useFacingInstances(
   frontRow?: THREE.BufferGeometry,
   backRow?: THREE.BufferGeometry,
   projection?: THREE.Vector4,
+  onFrontRow?: (draw: THREE.InstancedMesh) => void,
 ) {
   const g = source.geometry
   if (!g.boundingBox) g.computeBoundingBox()
@@ -205,7 +210,9 @@ export function useFacingInstances(
     // The full sun pass is independent of the order of these camera pages.
     const opaque = source.material instanceof THREE.MeshLambertMaterial && !source.material.transparent
     const row = model === backRow ? 2 : model === frontRow ? 0 : 1
-    mesh.renderOrder = segmented && opaque && source.renderOrder === -0.125 ? -0.125 + row * 0.001 : source.renderOrder
+    const race = segmented && opaque && source.renderOrder === -0.125
+    mesh.renderOrder = race ? -0.125 + row * 0.001 : source.renderOrder
+    if (race && row === 0) onFrontRow?.(mesh)
     source.add(mesh)
     return { mesh, slots: new Int32Array(0), first: capacity, last: -1 }
   })

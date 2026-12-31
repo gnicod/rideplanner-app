@@ -1,6 +1,9 @@
 import { raceRoadClosed } from './race-road'
+import { StageLighting } from './stage-lighting'
+import { lightCumulus } from './sunlit-clouds'
 import { CloudCoverage } from './cloud-coverage'
-import { prepareRidePost, pacingSample, rideDisplay } from './ride-post'
+import { prepareRidePost, pacingSample, rideDisplay, StageWater } from './ride-post'
+import { stageAsphalt } from './stage-asphalt'
 import { directView } from './direct-view'
 import { RIDE_THEME } from './ride-theme'
 import { RideShadows, prepareRiderShadows, sunTarget, useDepthClear } from './ride-shadows'
@@ -73,6 +76,7 @@ import {
 } from '@terrae/engine/environment'
 import type { RacerPosition } from '../../lib/world3d/ghost-riders'
 import { relativeCall } from '../../lib/audio/supporter-call'
+import { playerDossard } from './player-dossard'
 import { buildGhosts, buildRacers } from './ghost-scene'
 import { buildRaceProps, reviewProps, type RacePropsProvider } from './race-props-scene'
 import {
@@ -346,7 +350,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   // A themed ride always resolves the 3D scene before the final
   // full-screen pass, even when the automatic effects tier changes.
   const resolveDirect = opts.theme === RIDE_THEME && det.antialias
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: det.antialias && !resolveDirect, powerPreference: 'high-performance' })
+  // Both post and the direct MSAA fallback resolve into a fullscreen
+  // rectangle. Only their offscreen scene targets need a depth buffer.
+  const renderer = new THREE.WebGLRenderer({
+    canvas, antialias: det.antialias && !resolveDirect, depth: !resolveDirect, powerPreference: 'high-performance',
+  })
   const display = rideDisplay(opts.gpuRenderer ?? '', renderer)
   const { resolution } = display
   CLOUD_SHADOW.csCount.value = resolution.integrated ? 4 : CLOUD_SHADOW_N
@@ -443,7 +451,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   setSceneSampling(det.tier)
   const direct = directView(renderer, scene, resolveDirect)
-  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir)
+  const stageWater = stageSky && !opts.openWorld ? new StageWater() : undefined
+  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir, stageWater)
 
   // Sun shadows: desktop over ~140 m around the rider (trees, houses, rider), phones the rider only
   renderer.shadowMap.enabled = true
@@ -500,6 +509,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const silhouettes = new Map<Species, THREE.BufferGeometry>()
   const species = new Map<Species, THREE.BufferGeometry>()
   const waterMat = own(bindWater(makeWater(L, true, coastal || !!opts.openWorld), sunDir))
+  stageWater?.track(waterMat)
   // The far layer: the terrain's shading with no painted road anywhere
   // Review A/B: ?w3dhorizon=0 leaves the horizon out (and the far layer as it was)
   const noHorizon = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('w3dhorizon') === '0'
@@ -537,6 +547,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     },
   }
 
+  if (typeof opts.scenic === 'object' && opts.scenic.landmark?.startsWith('gt-')) own(stageAsphalt(mats.ourBase))
   // One material tag for procedural foliage leaf textures without touching bareCrowns source
   mats.tree.userData.isFoliage = true
   const tiles = new TileStore(route.proj, opts.endpoints)
@@ -644,6 +655,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   const stretches = env.stretches
   const world = new SceneryRoot()
+  const stageLighting = stageSky ? new StageLighting(theme === RIDE_THEME) : undefined
   const cloudCoverage = resolution.integrated ? null : new CloudCoverage()
   const shadows = new RideShadows()
   const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
@@ -664,6 +676,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let entries: Array<{ s: number; name: string }> = []
   let farLayer: FarLayer | null = null
   scene.onBeforeRender = (_renderer, _scene, activeCamera) => {
+    if (stageWater) stageWater.drawn = false
     farLayer?.prepareDraw?.(activeCamera)
     casters?.update(activeCamera, sunDir)
     draws.begin(activeCamera, display.sceneHeight)
@@ -860,6 +873,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     CLOUD_SHADOW.csCover.value = !weather ? 0.6 * cover : weather.sky === 'clear' || weather.sky === 'partly' ? Math.min(0.9, weather.cloud) : 0
   }
   applyWeatherShade()
+  if (stageSky) lightCumulus(clouds)
   own(clouds.geometry)
   own(clouds.material as THREE.Material)
   // Opaque foreground and terrain already have depth by this point.
@@ -886,12 +900,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const aimLamp = (mount: THREE.Vector3, forward: THREE.Vector3) => bikeLampPose(rider, mount, forward)
   const rider: Rider = makeRider(toon, gd.hiPolyRiders ? 2.5 : 1, opts.riderKit, broadcast ? 'player' : undefined)
   scene.add(rider.group)
+  const dossard = stageSky ? playerDossard(rider.group) : undefined
   prepareRiderShadows(rider.group)
   // The ghost riders: one draw each, no shadow (ghost-scene.ts)
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
   // Race mode: the peloton, instanced (ghost-scene.ts buildRacers)
-  const racers = buildRacers(scene, track, toon, 60, gd.hiPolyRiders, det.tier === 'low' ? 4 : undefined, opts.riderKit)
+  const racers = buildRacers(scene, track, toon, 60, gd.hiPolyRiders, det.tier === 'low' ? 4 : undefined, opts.riderKit, landscape?.pavement)
   let racerProvider: RacerProvider | null = null
   // ...and its props (race-props-scene.ts). Review: ?w3dprops=moto rides the moto with a sample slate
   const raceGround = landscape && 'groundY' in landscape ? landscape.groundY : groundY
@@ -1005,6 +1020,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       o.castShadow = on && !!o.userData.caster && (allCasters || isRiderPart(o))
       shadows.prepare(o)
       cloudCoverage?.prepare(o.material)
+      stageLighting?.prepare(o.material)
     })
   }
   // Anisotropic filtering on every material texture by detail level (capped by the GPU)
@@ -1032,6 +1048,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const samples = landscape && 'shaderSamples' in landscape ? landscape.shaderSamples() : []
     const banners = stageSky ? raceProps.shaderSamples() : []
     shaderWarm.warm(landscape ? scene : world, [glow, ...samples, ...banners, ...draws.shaderSamples()])
+    shadows.warmOpening(scene, (casters) => {
+      const target = sun.shadow.map
+      const depthWarm = new ShaderWarm(renderer, scene, camera, () =>
+        target instanceof THREE.WebGLRenderTarget ? target : post.sceneTarget(),
+      )
+      depthWarm.warm(new THREE.Group(), casters)
+    })
   }
   renderer.info.autoReset = false
 
@@ -2010,16 +2033,18 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     ghosts.update(!closed && ghostProvider ? ghostProvider(state.s) : null, state.s, dt, reducedMotion || state.paused || state.finished)
     if (canvas.dataset.ghosts !== ghosts.kinds()) canvas.dataset.ghosts = ghosts.kinds()
     racers.setTT(!!ttNow)
+    const propsNow = racePropsProvider ? racePropsProvider() : reviewMoto ? (reviewLinesAt !== null ? reviewProps(reviewLinesAt, undefined, false, true, reviewJersey) : reviewProps(state.s, reviewFinishM, reviewPropsParam === 'podium', false, reviewJersey, reviewPropsParam === 'moto-stopped')) : reviewTTOn ? reviewTTProps(state.s) : null
+    if (stageSky) racers.setNumberPalette(propsNow?.jerseyPalette)
     racers.update(racersNow, state.s, dt, reducedMotion || state.paused || state.finished, !reducedMotion)
     if (canvas.dataset.racers !== String(racers.count())) canvas.dataset.racers = String(racers.count())
     const cyclists = traffic.cyclistsOn() ? 'on' : 'off'
     if (canvas.dataset.cyclists !== cyclists) canvas.dataset.cyclists = cyclists
-    const propsNow = racePropsProvider ? racePropsProvider() : reviewMoto ? (reviewLinesAt !== null ? reviewProps(reviewLinesAt, undefined, false, true, reviewJersey) : reviewProps(state.s, reviewFinishM, reviewPropsParam === 'podium', false, reviewJersey, reviewPropsParam === 'moto-stopped')) : reviewTTOn ? reviewTTProps(state.s) : null
     raceProps.update(propsNow, dt, camera.position, reducedMotion || state.paused, racePropsProvider ? state.s : undefined)
     ttNow = propsNow?.tt ?? null
     ttScene.update(ttNow, dt, camera.position)
     // Race mode: the leader's jersey we wear (none outside a race)
     rider.setJersey(propsNow?.userJersey ?? null, propsNow?.userKit, propsNow)
+    dossard?.update(!!propsNow && !propsNow.tt, propsNow?.jerseyPalette === 'giro')
     renderer.info.reset()
     const measuring = governor.auto && readyOnce && !state.paused
     const drawMs = measuring ? timer?.begin() : undefined
@@ -2252,6 +2277,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     setTheme: (th) => {
       FX.facet.value = facetShareOf(th)
       setFxStyle(styleModeOf(th))
+      stageLighting?.setActive(th === RIDE_THEME)
       post.setTheme(th)
       refreshGrade?.()
       canvas.dataset.theme = th
@@ -2342,6 +2368,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       stream.dispose()
       farLayer?.dispose()
       tiles.dispose()
+      dossard?.dispose()
       rider.dispose()
       ghosts.dispose()
       racers.dispose()

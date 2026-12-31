@@ -8,6 +8,10 @@ const ink = '#18243a',
   skin = '#d79065',
   cloth = '#efefef'
 
+export function supporterStance(clap: boolean) {
+  return { x: clap ? .147 : .194, z: clap ? .11 : -.068, toe: .052 }
+}
+
 // Keep the stance, joints and clothes exactly aligned between the two meshes.
 // The sign of aPart selects vertices that move with the arms. The magnitude
 // selects the fabric or pigment. Colour seams share vertices in the depth pass.
@@ -62,6 +66,19 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         return { p, normal, a, wall: -1, cap: -1 }
       }),
     )
+    // A flared shoulder, the curve of a cheek and the taper from
+    // elbow to wrist need the longitudinal slope as well as a radial
+    // normal. Hard caps still own their separate end-facing normals.
+    const tangent = new THREE.Vector3()
+    for (let j = 0; j < pts.length; j++) {
+      const lo = pts[Math.max(0, j - 1)], hi = pts[Math.min(pts.length - 1, j + 1)]
+      for (let i = 0; i < count; i++) {
+        const { normal } = pts[j][i]
+        tangent.subVectors(hi[i].p, lo[i].p)
+        const height = tangent.dot(axis)
+        if (height > 1e-6) normal.addScaledVector(axis, -normal.dot(tangent) / height).normalize()
+      }
+    }
     function vert(point: (typeof pts)[number][number], end = 0) {
       if (row !== 'main') {
         const face = end ? 'cap' : 'wall'
@@ -133,10 +150,11 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
       3,
     )
   }
+  const stance = supporterStance(clap)
   const shift = clap ? -0.035 : 0.031
   for (const sign of [-1, 1]) {
-    const x = sign * (clap ? 0.147 : 0.194)
-    const z = sign * (clap ? 0.11 : -0.068)
+    const x = sign * stance.x
+    const z = sign * stance.z
     const knee: Point = [sign * 0.126 + shift, 0.488, z * 0.64 - 0.045]
     const shin: Point = [x, 0.072, z]
     const hip: Point = [sign * 0.091 + shift, 0.886, 0]
@@ -145,7 +163,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     if (!close) {
       section(
         [
-          [x, 0.002, z - 0.052, 0.094, 0.175, 0.44],
+          [x, 0.002, z - stance.toe, 0.094, 0.175, 0.44],
           [x, 0.13, z - 0.042, 0.078, 0.152, 0.93],
         ],
         4,
@@ -156,7 +174,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     } else
       section(
         [
-          [x, 0.002, z - 0.052, 0.094, 0.175, 0.44],
+          [x, 0.002, z - stance.toe, 0.094, 0.175, 0.44],
           [x, 0.076, z - 0.06, 0.092, 0.17, 0.89],
           [x, 0.136, z, 0.067, 0.088, 0.93],
         ],
@@ -384,8 +402,8 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         link([sign * 0.092, 1.603, -0.186], [sign * 0.128, 1.611, -0.02], 0.011, 0.008, 9, ink)
       }
       round(0, 1.562, -0.188, 0.02, 0.026, 0.027, 2, skin)
-      round(0, 1.514, -0.181, 0.037, 0.015, 0.008, 0, '#602e2a')
-      round(0, 1.52, -0.186, 0.027, 0.005, 0.006, 0, sole)
+      round(0, 1.514, -0.181, 0.037, 0.015, 0.008, 10, '#602e2a')
+      round(0, 1.52, -0.186, 0.027, 0.005, 0.006, 10, sole)
       if (clap) round(0, 1.594, 0.079, 0.093, 0.106, 0.08, 4, '#472d28')
     } else
       section(
@@ -404,16 +422,49 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     const hand: Point = clap ? [side * 0.058, 1.33, -0.377] : [side * 0.468, 1.854, -0.192]
     const end = shoulder.map((x, i) => x * 0.41 + elbow[i] * 0.59) as Point
     link(shoulder, end, 0.105, 0.087, -1, cloth, distant ? 2 : 3)
-    link(end, elbow, 0.07, 0.058, -2, skin, 2)
-    link(elbow, hand, 0.067, 0.039, -2, skin, 1)
+    if (!clap) {
+      // Continuous skin through the elbow. Both arm segments share the
+      // shoulder rotation and the wrist stays at the prop's grip.
+      section(
+        [
+          [...end, .069, .069, .66],
+          [...elbow, .059, .059, .9],
+          [...hand, .038, .038, .94],
+        ],
+        limb, -2, skin, 0, false,
+      )
+    } else {
+      link(end, elbow, 0.07, 0.058, -2, skin, 2)
+      link(elbow, hand, 0.067, 0.039, -2, skin, 1)
+    }
     if (close) {
       const band = hand.map((x, i) => x * 0.8 + elbow[i] * 0.2) as Point
       link(band, hand.map((x, i) => x * 0.87 + elbow[i] * 0.13) as Point, 0.049, 0.048, -6, sole, 3)
       link(shoulder.map((x, i) => x * 0.5 + elbow[i] * 0.5) as Point, end, 0.096, 0.09, -6, sole, 2)
-      round(hand[0] - side * (clap ? 0.016 : 0.044), hand[1] + 0.01, hand[2] - 0.028, 0.026, 0.051, 0.026, -2, skin)
-    }
-    if (close) round(hand[0], hand[1] + 0.04, hand[2], 0.053, clap ? 0.089 : 0.076, 0.047, -2, skin, limb)
-    else link([hand[0], hand[1] - 0.026, hand[2]], [hand[0], hand[1] + 0.112, hand[2]], 0.056, 0.045, -2, skin, 3)
+      // A broad palm, bent thumb and four tapered fingers. Turn the
+      // clapping palms in towards one another without crossing X = 0,
+      // which selects the shoulder in both the depth and colour shaders.
+      const [x, y, z] = hand
+      section(
+        [
+          [x, y - .018, z, .041, .037, .71],
+          [x, y + .048, z, clap ? .03 : .055, clap ? .054 : .031, 1],
+          [x, y + .079, z, clap ? .022 : .052, clap ? .049 : .022, .83],
+        ],
+        limb, -2, skin, 2,
+      )
+      const thumb: Point = [x - side * (clap ? .021 : .06), y + .083, z - (clap ? .061 : .036)]
+      link([x - side * .019, y + .008, z - .012], thumb, .024, .014, -2, skin, 2)
+      for (let finger = 0; finger < 4; finger++) {
+        const across = (finger - 1.5) * .023
+        const reach = [.15, .16, .15, .13][finger]
+        const base: Point = [x + (clap ? 0 : side * across), y + .068, z + (clap ? across : 0)]
+        const tip: Point = [
+          x + side * (clap ? -.009 : across * 1.38), y + reach, z + (clap ? across * 1.16 : -.017),
+        ]
+        section([[...base, .018, .017, .75], [...tip, .011, .011, 1]], 4, -2, skin, 2, false)
+      }
+    } else link([hand[0], hand[1] - 0.026, hand[2]], [hand[0], hand[1] + 0.112, hand[2]], 0.056, 0.045, -2, skin, 3)
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -425,6 +476,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     g.userData.crowdPose = poseCorner
     g.userData.clapping = clap
   }
+  g.userData.stance = stance
   g.userData.crowd = true
   return g
 }
@@ -438,6 +490,8 @@ function poseCorner(p: THREE.Vector3, band: number, pose: number) {
     const reach = THREE.MathUtils.clamp((-.197 - p.z) / .18, 0, 1)
     p.x += side * reach * (pose > 2 ? .145 : -.013)
     p.y += reach * (pose % 2 ? .044 : -.044)
+  } else if (band === 10) {
+    p.y = 1.52 + (p.y - 1.52) * (pose === 1 ? .57 : 1.56) + Math.abs(p.x) * (pose === 1 ? .22 : .035)
   } else {
     const x = side * .052
     if (band === 7) p.set(x + (p.x - x) * .29, 1.596 + (p.y - 1.596) * .39, -.184 + (p.z + .184) * .44)
@@ -447,21 +501,52 @@ function poseCorner(p: THREE.Vector3, band: number, pose: number) {
 
 // Controller shared with hand-held signs and bells, including the sun pass.
 export const cheerGLSL = `
-      uniform float villageTime, villageMotion;
-      vec2 turnPart(vec2 p, vec2 o, float a) {
-        float c=cos(a), s=sin(a);
-        return o + mat2(c,s,-s,c)*(p-o);
-      }
+  uniform float villageTime, villageMotion;
+  mat2 partRotation(float angle) {
+    float c = cos(angle), s = sin(angle);
+    return mat2(c,s,-s,c);
+  }
 
-  vec3 cheer(vec3 transformed, float side, float phase, float beats) {
-     float pose = fract(phase*.327 + side*.241);
-     float lift = -.46 + .48*sin(phase+side) + .36*step(.81,pose);
-     float wave = villageMotion*.31*sin(beats+side*.8);
-     transformed.xy = turnPart(transformed.xy,vec2(.187*side,1.321),side*lift + wave);
-     transformed.yz = turnPart(transformed.yz,vec2(1.321,-.03),step(.64,pose)*(1.12+1.36*step(.83,pose)));
-    return transformed;
+  vec3 cheer(vec3 p, float side, float phase, float beats, inout vec3 n) {
+    float pose = fract(phase*.327 + side*.241);
+    float lift = -.46 + .48*sin(phase+side) + .36*step(.81,pose);
+    float wave = villageMotion*.31*sin(beats+side*.8);
+    // Let the elbow fold when the upper arm swings out. The same
+    // transform moves the palm, wristband, bell and placard grip.
+    if (p.y > 1.56) {
+      float bend = clamp(.15 - .81*lift - .76*wave*side, 0., 1.);
+      mat2 flex = partRotation(side * bend * smoothstep(1.56, 1.62, p.y));
+      vec2 elbow = vec2(.355*side, 1.557);
+      p.xy = elbow + flex*(p.xy - elbow);
+      n.xy = flex*n.xy;
+    }
+    mat2 swing = partRotation(side*lift + wave);
+    vec2 shoulder = vec2(.187*side,1.321);
+    p.xy = shoulder + swing*(p.xy-shoulder);
+    n.xy = swing*n.xy;
+    // The three possible shoulder pitches stay fixed.
+    if (pose >= .64) {
+      // The road is local -Z. Reach down towards the rider or out
+      // over the rail, keeping raised placards in the upright pose.
+      mat2 pitch = pose >= .83 ? partRotation(-1.96) : partRotation(-.82);
+      vec2 pivot = vec2(1.321,-.03);
+      p.yz = pivot + pitch*(p.yz-pivot);
+      n.yz = pitch*n.yz;
+    }
+    return p;
   }
 `
+
+// Deform in local space, before Three applies the instance and view
+// transforms to the normal. The depth shader has no normal attribute.
+export function supporterPose(source: string, pose: string, lit: boolean) {
+  const start = '#include <begin_vertex>'
+  const normals = '#include <defaultnormal_vertex>'
+  const setup = start + '\n' + (lit ? '' : 'vec3 objectNormal = vec3(0.);\n') + pose
+  if (!lit) return source.replace(start, setup)
+  return source.replace(start, '').replace(normals, setup + '\n' + normals)
+}
+
 // Both the camera and the light use these shoulder pivots. A shadow can't
 // depend on the light's camera position. Drive the gestures from world time.
 function gesture(clap: boolean) {
@@ -475,11 +560,13 @@ function gesture(clap: boolean) {
      clap
        ? `
      float reach = clamp((-.197-position.z)/.18,0.,1.);
-     transformed.x += side*reach*(.066 + villageMotion*.079*sin(beats*1.83));
-     transformed.y += reach*.044*sin(phase);
+     vec2 clap = vec2(side*(.066 + villageMotion*.079*sin(beats*1.83)), .044*sin(phase));
+     transformed.xy += reach*clap;
+     // Inverse transpose of the shear between the elbow and palm.
+     if (reach > 0. && reach < 1.) objectNormal.z += dot(objectNormal.xy,clap)/.18;
    `
        : `
-     transformed = cheer(transformed,side,phase,beats);
+     transformed = cheer(transformed,side,phase,beats,objectNormal);
    `
    }
  }
@@ -501,11 +588,27 @@ const palette = `
   if (band==4.) vColor.rgb *= mix(vec3(.23,.25,.32),vec3(5.,4.7,3.8),smoothstep(.2,1.,style));
   if (band==5.) vColor.rgb *= mix(vec3(.57),vec3(2.2,2.4,2.4),fract(phase*.83));
   // Bare eyes and brows use the same vertices as shades and glints.
-  if (style < .42 && band >= 7.) {
+  if (band==10.) {
+    // Animate the existing lip and teeth rings around the upper gum.
+    // A mix of cadences and pauses keeps the crowd from chanting in sync.
+    float call = villageTime * (5.7 + fract(phase*.673)*3.4) + phase;
+    float voice = smoothstep(-.7,1.,sin(call)*.68 + .46*sin(call*.44 + phase));
+    float openMouth = mix(.24, voice, clamp(villageMotion,0.,1.));
+    float stretch = mix(.57,1.56,openMouth);
+    float smile = mix(.22,.035,openMouth);
+    transformed.y = 1.52 + (position.y-1.52)*stretch + abs(position.x)*smile;
+    objectNormal.y /= stretch;
+    objectNormal.x -= sign(position.x)*smile*objectNormal.y;
+  }
+  if (style < .42 && band >= 7. && band <= 9.) {
     vec3 anchor = vec3(sign(position.x)*.052,1.596,-.184);
-    if (band==7.) transformed = anchor + (position-anchor)*vec3(.29,.39,.44);
+    if (band==7.) {
+      transformed = anchor + (position-anchor)*vec3(.29,.39,.44);
+      objectNormal /= vec3(.29,.39,.44);
+    }
     if (band==8.) {
       transformed = anchor + (position-anchor)*vec3(.83,.94,.46) + vec3(0.,.009,0.);
+      objectNormal /= vec3(.83,.94,.46);
       vColor.rgb = vec3(.044,.026,.023);
     }
     if (band==9.) transformed = anchor;
@@ -540,6 +643,19 @@ const clubPrint = `
       }
 `
 
+// Use the garment's own colours and seams on the fans. In the shared
+// landscape shader, two world-space terrain samples would otherwise
+// slide across arms as they wave and apply stone relief to skin.
+export function crowdSurface(source: string) {
+  const start = 'vec4 txT0 = texture2D(uTexTerrain, vFxW.xz * 0.036);'
+  const finish = 'float fxTexWarm = txT0.b;'
+  const from = source.indexOf(start), to = source.indexOf(finish, from)
+  if (from < 0 || to < from || source.slice(from, to).includes('}')) return source
+  return source.slice(0, from) +
+    'float fxTexMac = .48, fxTexMic = .5, fxTexWarm = .5, fxTexBump = 0.;' +
+    source.slice(to + finish.length)
+}
+
 export function standMaterial(
   base: THREE.MeshLambertMaterial,
   clap: boolean,
@@ -547,6 +663,7 @@ export function standMaterial(
   motion: THREE.IUniform,
 ) {
   const paint = base.clone()
+  paint.flatShading = false
   const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
   const key = base.customProgramCacheKey() + (clap ? '|clapping' : '|cheering')
   paint.customProgramCacheKey = () => (prints.has(paint) ? key + '|club' : key)
@@ -561,11 +678,12 @@ export function standMaterial(
       `
       attribute float aPart;
       ${cheerGLSL}
-    ` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + joint + (tint ? palette : ''))
+    ` + supporterPose(sh.vertexShader, joint + (tint ? palette : ''), tint)
   }
   paint.onBeforeCompile = (sh, r) => {
     base.onBeforeCompile.call(paint, sh, r)
     animate(sh, true)
+    sh.fragmentShader = crowdSurface(sh.fragmentShader)
     const print = prints.get(paint)
     if (print) {
       sh.uniforms.jerseySheet = { value: print.map }

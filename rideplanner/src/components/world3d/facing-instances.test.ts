@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
-import { supporter } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
+import { standMaterial, supporter } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
 import { FrontRowView, useFacingInstances } from './facing-instances'
 import { SceneryDraws } from './scenery-draws'
 
@@ -332,13 +332,17 @@ it.each([true, false])('bounds each animated pose with the same sphere for all r
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i)
       const pivot = new THREE.Vector3(Math.sign(p.x) * 0.187, 1.321, -0.03)
+      // The waving forearm can rotate around the elbow before the shoulder turns.
+      const elbow = p.y > 1.56 ? new THREE.Vector3(Math.sign(p.x) * 0.355, 1.557, -0.125) : null
       reach = Math.max(
         reach,
         aPart.getX(i) >= 0
           ? p.distanceTo(centre)
           : clap
             ? p.distanceTo(centre) + 0.16
-            : p.distanceTo(pivot) + pivot.distanceTo(centre),
+            : !elbow
+              ? p.distanceTo(pivot) + pivot.distanceTo(centre)
+              : p.distanceTo(elbow) + elbow.distanceTo(pivot) + pivot.distanceTo(centre),
       )
     }
     expect(reach).toBeLessThan(1.25)
@@ -483,6 +487,9 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
       const reach = THREE.MathUtils.clamp((-.197 - p.z) / .18, 0, 1)
       p.x += side * reach * (.066 + .079 * x)
       p.y += reach * .044 * y
+    } else if (band === 10) {
+      const t = (y + 1) / 2
+      p.y = 1.52 + (p.y - 1.52) * (.57 + t * .99) + Math.abs(p.x) * (.22 - t * .185)
     } else if (!glasses) {
       const anchor = new THREE.Vector3(side * .052, 1.596, -.184)
       if (band === 7) p.sub(anchor).multiply(new THREE.Vector3(.29, .39, .44)).add(anchor)
@@ -494,7 +501,7 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
     }
     return p
   }
-  let arms = 0, lenses = 0
+  let arms = 0, lenses = 0, lips = 0
   const pages = new Set<THREE.Object3D>()
   for (let sector = 0; sector < 8; sector++) {
     for (const edge of [-1, 1]) {
@@ -511,6 +518,7 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
         const band = aPart.getX(ids[0])
         if ((band >= 0 && band < 7) || kept.has(ids.join())) continue
         if (band < 0) arms++
+        else if (band === 10) lips++
         else lenses++
         for (const x of [-1, .2, 1]) {
           for (const y of [-1, .5, 1]) {
@@ -523,8 +531,84 @@ it.each([true, false])('keeps the front of each moving arm and both eyewear styl
     }
   }
   expect(pages.size).toBe(8)
+  expect(lips).toBeGreaterThan(0)
   expect(lenses).toBeGreaterThan(0)
   expect(arms > 0).toBe(clap)
   stand.dispose()
   shape.dispose()
+})
+
+describe('Opaque race crowd on integrated graphics', () => {
+  function audience(prefill: boolean, clap: boolean) {
+    const shadow = new THREE.Frustum(), view = new THREE.Frustum()
+    for (const plane of view.planes) plane.setComponents(1, 0, 0, 1000)
+    const queue = new SceneryDraws(shadow, prefill)
+    const material = standMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), clap, { value: 1 }, { value: 1 })
+    const stand = new THREE.InstancedMesh(supporter(clap), material, 80)
+    stand.userData.sharedScenery = true
+    stand.intersectsFrustum = () => true
+    stand.renderOrder = -0.125
+    for (let i = 0; i < stand.count; i++) {
+      stand.setColorAt(i, new THREE.Color(1, 0, 0))
+      stand.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, 0, -9))
+    }
+    queue.track(stand)
+    function cameraPage(count: number, distance = 0) {
+      const camera = new THREE.PerspectiveCamera()
+      camera.position.z = distance
+      camera.updateMatrixWorld()
+      stand.count = count
+      queue.begin(camera)
+      expect(stand.intersectsFrustum(shadow)).toBe(true)
+      expect(stand.intersectsFrustum(view)).toBe(false)
+      const page = queue.children[0] as THREE.InstancedMesh
+      expect(page.intersectsFrustum(view)).toBe(false)
+      const row = page.children.find(c => c.visible) as THREE.InstancedMesh
+      queue.end()
+      return row
+    }
+    return { queue, material, view, cameraPage }
+  }
+
+  it.each([true, false])('reuses the exact animated front row after growth, clapping %s', clap => {
+    const { queue, material, view, cameraPage } = audience(true, clap)
+    const [sample] = queue.shaderSamples()
+    let released = 0
+    sample.material.addEventListener('dispose', () => released++)
+    const row = cameraPage(1)
+    const cover = row.children[0] as THREE.InstancedMesh
+    expect(cover.material).toBe(sample.material)
+    expect(cover.material).not.toBe(material.userData.crowdDepth)
+    expect(sample.material.colorWrite).toBe(false)
+    expect(cover.geometry).toBe(row.geometry)
+    expect(cover.matrixWorld).toBe(row.matrixWorld)
+    expect(cover.castShadow).toBe(false)
+    expect(cover.renderOrder).toBeLessThan(row.renderOrder)
+    expect(cover.intersectsFrustum(view)).toBe(true)
+    const initial = cover.instanceMatrix
+    expect(cameraPage(80)).toBe(row)
+    expect(cover.intersectsFrustum(view)).toBe(true)
+    expect(cover.instanceMatrix).not.toBe(initial)
+    expect(cover.instanceMatrix).toBe(row.instanceMatrix)
+    expect(cover.instanceColor).toBe(row.instanceColor)
+    expect(cover.count).toBe(80)
+    material.alphaTest = 0.5
+    expect(cover.intersectsFrustum(view)).toBe(false)
+    material.alphaTest = 0
+    material.depthFunc = THREE.LessDepth
+    expect(cover.intersectsFrustum(view)).toBe(false)
+    material.depthFunc = THREE.LessEqualDepth
+    expect(cameraPage(80, 100).children).toHaveLength(0)
+    expect(row.visible).toBe(false)
+    expect(released).toBe(0)
+    queue.dispose()
+    expect(released).toBe(1)
+  })
+
+  it('does not prepare or submit extra geometry on the default render path', () => {
+    const { queue, cameraPage } = audience(false, true)
+    expect(queue.shaderSamples()).toHaveLength(0)
+    expect(cameraPage(50).children).toHaveLength(0)
+    queue.dispose()
+  })
 })

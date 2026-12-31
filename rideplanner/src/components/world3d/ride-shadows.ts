@@ -41,9 +41,32 @@ export class RideShadows {
   private readonly plain = new THREE.MeshDepthMaterial({ colorWrite: false })
   private readonly painted = new THREE.MeshDepthMaterial({ colorWrite: false })
 
+  private readonly opening = new Map<THREE.Material, THREE.InstancedMesh>()
+
+  warmOpening(scene: THREE.Scene, prepare: (samples: THREE.InstancedMesh[]) => void) {
+    if (!this.opening.size) return
+    // Three draws the sun pass with no scene fog. Its presence changes
+    // the program key even for depth-only materials. Compile collects
+    // the keys synchronously, before waiting for parallel linking.
+    const fog = scene.fog
+    try {
+      scene.fog = null
+      prepare([...this.opening.values()])
+    } finally {
+      scene.fog = fog
+    }
+  }
+
   prepare(mesh: THREE.Mesh) {
-    if (!mesh.castShadow || !(mesh instanceof THREE.InstancedMesh) || mesh.customDepthMaterial || mesh.morphTexture)
+    if (!mesh.castShadow || !(mesh instanceof THREE.InstancedMesh) || mesh.morphTexture) return
+    const depth = mesh.customDepthMaterial
+    if (depth) {
+      // Only opt-in shaders whose map and winding already match the sun pass.
+      // No new geometry, instance data or draws, even on a packed climb.
+      if (depth.userData.warmShadow && !this.opening.has(depth))
+        this.opening.set(depth, new THREE.InstancedMesh(mesh.geometry, depth, 0))
       return
+    }
     const m = mesh.material
     // Leave custom depth, foliage cutouts, displacement, clipping and multi-
     // material geometries to Three's normal per-material variant handling.
@@ -62,6 +85,7 @@ export class RideShadows {
   }
 
   dispose() {
+    this.opening.clear()
     this.plain.dispose()
     this.painted.dispose()
   }

@@ -31,9 +31,17 @@ if (mixed && gpuProfile) throw Error('Profile individual race stages only. Open 
 const selected = mixed
   ? [39, 'alps', 19, 'scenic-costa-brava', 41, 'outback', 3, 'japan', 34, 'norway', 6, 'tuscany']
   : stages.length ? stages.map(Number) : approaches.map((_, i) => i)
+// A summit can be far from the stage's default benchmark location.
+const start = process.env.START_FRACTION
+const fraction = start === undefined ? undefined : Number(start)
+if (start !== undefined && (selected.length !== 1 || !start.trim() || !(fraction >= 0 && fraction < 1)))
+  throw Error('Use START_FRACTION in [0, 1) with a single race stage')
 const warmMs = Number(process.env.WARM_MS ?? 3000)
 const durationMs = Number(process.env.SAMPLE_MS ?? 5000)
 const minutes = Number(process.env.MINUTES ?? 20)
+const fieldSize = Number(process.env.FIELD_SIZE ?? 40)
+// The race menu offers 10, 20 and 40. Twelve reproduces earlier films and benchmarks.
+if (![10, 12, 20, 40].includes(fieldSize)) throw Error('Use FIELD_SIZE=10, 12, 20 or 40')
 const restMs = Number(process.env.REST_MS ?? 0)
 if (!out || ![20, 30, 45].includes(minutes) || (!mixed && selected.some(i => !Number.isInteger(i) || approaches[i] == null)))
   throw Error('Use an output directory, 20, 30 or 45 minutes and stage indices from 0 to 41 or --mixed')
@@ -58,11 +66,11 @@ try {
       await page.waitForFunction(() => window.snap !== undefined, null, { timeout: 90000 })
     }
     const race = typeof index === 'number'
-    const position = !race ? 0.36 : index === 3 && (mixed || process.env.FLAT) ? 0.46 : approaches[index]
+    const position = fraction ?? (!race ? 0.36 : index === 3 && (mixed || process.env.FLAT) ? 0.46 : approaches[index])
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
-        benchmark: { detail, post, viewport, warmMs, durationMs, gpuProfile, audio, settleFrames: mixed ? 6 : 2 },
+        benchmark: { fieldSize, detail, post, viewport, warmMs, durationMs, gpuProfile, audio, audit: process.env.ROADSIDE_AUDIT === '1', settleFrames: mixed ? 6 : 2 },
         ride: true,
         bunch: race,
         raceLines: race,
@@ -74,6 +82,9 @@ try {
       },
     })
     if (info.endM <= info.startM) throw Error('Stationary ride on ' + info.name)
+    if (info.field.size > 1 && (info.field.size !== fieldSize || !info.field.opponentsAtStart))
+      throw Error('Unexpected race field on ' + info.name)
+    console.log(info.name, 'field', info.field)
     const result = { index, position, minutes, ...info, ...(gpuProfile ? {} : summarize(intervals)) }
     const file = join(out, String(index).padStart(2, '0'))
     await writeFile(file + '.png', Buffer.from(photo.split(',')[1], 'base64'))

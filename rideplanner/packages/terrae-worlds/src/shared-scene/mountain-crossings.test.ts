@@ -1,3 +1,4 @@
+import { galleryShift } from '../../portet-profile'
 import { describe, expect, it } from 'vitest'
 import { MeshBasicMaterial } from 'three'
 import { trackAt, type Track } from '@terrae/engine/simulation'
@@ -65,14 +66,25 @@ describe('mountain crossings', () => {
     mesh.geometry.dispose()
     mat.dispose()
   })
-  it.each([4888, 7320, 10985])('keeps summit approaches outside the Portet tunnel at %im', (length) => {
+  it.each([4888, 7320, 10985, 6020, 9016, 13552])('keeps summit approaches outside the Portet tunnel at %im', (length) => {
     const stops = sequence('gt-portet', length)
     const pass = stops.find((p) => p.name === 'Col du Tourmalet')!
     const saddle = stops.find((p) => p.name === 'Hourquette d’Ancizan')!
     expect(saddle.station).toBeGreaterThan(pass.station + 260)
-    expect(saddle.station + saddle.half).toBeLessThan(length - 1120)
+    expect(saddle.station).toBeCloseTo(length * 22 / 28)
+    const entrance = length - 1120 + galleryShift(length)
+    expect(saddle.station + saddle.half).toBeLessThan(entrance)
+    expect(entrance + 220).toBeLessThan(length - 280)
+    if (length >= 6020) expect(galleryShift(length)).toBe(0)
     const heading = stageApproach('gt-portet', length, false)!
-    expect(heading(pass.station + 137, 0) - heading(pass.station, 0)).toBeGreaterThan(1.15)
+    // The west ramp kinks left, swings right before the Géant, then
+    // sweeps right again on the east side. Keep the terrace rigid.
+    const angle = (u: number) => heading(pass.station + u, 0)
+    expect(angle(-55) - angle(-90)).toBeLessThan(-0.45)
+    expect(angle(0) - angle(-50)).toBeGreaterThan(1)
+    expect(angle(-8)).toBeCloseTo(angle(12))
+    expect(angle(88) - angle(12)).toBeGreaterThan(1.15)
+    expect(angle(137) - angle(0)).toBeGreaterThan(1.15)
     for (let u = -240; u < 240; u += 5) {
       const a = heading(pass.station + u, 0),
         b = heading(pass.station + u + 5, 0)

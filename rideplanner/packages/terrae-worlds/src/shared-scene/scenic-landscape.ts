@@ -1,5 +1,11 @@
+import { galleryShift } from '../../portet-profile'
+import { balconyColours, cafeFront, cafeTable } from './village-frontages'
 import { stageStands } from './stage-stands'
-import { stageRange } from './stage-range'
+import { roadCut } from './stage-outcrop'
+import { stageFlora, standColours } from './stage-flora'
+import { finishMeadow } from './finish-meadow'
+import { villageSite } from './village-site'
+import { stageRange, foothillRange, distantRange, outlooks } from './stage-range'
 import { markWindows } from './village-glass'
 import { detailedBuilding, hasJoinery } from './architecture'
 import { groveModel } from './grove-model'
@@ -43,6 +49,7 @@ import { coastalMirror, coastalTerrainLod, frontage } from './coastal-detail'
 import { grazingGroups } from './kangaroos'
 import { alpineFan, crowdProximity } from './alpine-fans'
 import { soaringBirds } from './soaring-birds'
+import { pavingModel, pavingStones } from './paving-stones'
 import { groundContacts } from './ground-contacts'
 import { villageLife } from './village-life'
 import { rideModel } from './world-model'
@@ -282,7 +289,8 @@ export function scenicLandscape(
   const tussocks = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })))
   const land = withCloudShadow(toon({ flatShading: limestoneCoast, vertexColors: true, side: THREE.DoubleSide }))
   land.userData.paintLand = true
-  const contacts = groundContacts(land)
+  const contacts = groundContacts(land, { roadLighting: false })
+  let paving: THREE.MeshLambertMaterial | undefined
   rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
   const terrainPaint = biome && paintHillsides(land, biome)
   const leaves = canopyMaterial(toon, true, terrainPaint || undefined)
@@ -292,10 +300,18 @@ export function scenicLandscape(
   const hero = heroMaterial(toon, false, terrainPaint || undefined)
   const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
   const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
-  const range = alpine && typeof setting === 'object' ? stageRange(setting.landmark, season) : undefined
+  const monument = typeof setting === 'object' ? setting.landmark : undefined
+  const stand = monument && stageFlora[monument]
+  const range = alpine && monument ? stageRange(monument, season) : undefined
+  const foothills = monument && foothillRange(monument, season)
+  const divide = range && !foothills && monument ? distantRange(monument, season) : undefined
   const shapes: Record<Shape, THREE.BufferGeometry> = {
     ...(site ? {
       fan: supporter(), pennants: pennants(site.flags),
+      'cafe-front': cafeFront(site),
+      'cafe-tables': cafeTable(site),
+      'village-paving': pavingModel(),
+      'balcony-colours': balconyColours(site),
       'casa-red': rideModel('casa-red'),
       'casa-blue': rideModel('casa-blue'),
       'casa-tall': rideModel('casa-tall'),
@@ -328,7 +344,7 @@ export function scenicLandscape(
     rockcut: rideModel('rockcut'),
     'garrigue-far': groveModel('garrigue-far'),
     'parasol-far': groveModel('parasol-far'),
-    scree: rideModel('scree'),
+    scree: ridgePass && foothills ? roadCut(monument === 'gt-colombier') : rideModel('scree'),
     chalet: rideModel('chalet'),
     sheep: rideModel('sheep'),
     roe: rideModel('roe'),
@@ -352,7 +368,7 @@ export function scenicLandscape(
     spruce: groveModel('spruce'),
     beacon: rideModel('beacon'),
     blooms: groveModel('blooms'),
-    crag: rideModel('crag'),
+    crag: monument === 'gt-portet' ? roadCut(true) : rideModel('crag'),
     barn: rideModel('barn'),
     cow: rideModel('montbeliarde'),
     house: rideModel('house'),
@@ -365,7 +381,7 @@ export function scenicLandscape(
     'wind-larch': groveModel('wind-larch'),
     'dwarf-pine': groveModel('dwarf-pine'),
     gneiss: rideModel('gneiss'),
-    snowrange: rideModel('snowrange'),
+    snowrange: foothills?.geometry ?? divide?.geometry ?? rideModel('snowrange'),
     escarpment: rideModel('escarpment'),
     falaise: rideModel('falaise'),
     cingles: rideModel('cingles'),
@@ -386,6 +402,13 @@ export function scenicLandscape(
     casa_torre: rideModel('casa_torre'),
     locanda: rideModel('locanda'),
   }
+  if (site) {
+    // All faces use a single material. Drop the primitive's default
+    // material groups so adjacent sectors can share an instance page.
+    shapes.box.clearGroups()
+    shapes.drum.clearGroups()
+    shapes.alloy.clearGroups()
+  }
   if (localStyle) {
     for (const shape of ['fell-wall', 'field-gate', 'parapet', 'rail'] as const) {
       const replacement = regionalModel(shape, localStyle, shapes[shape])
@@ -397,15 +420,23 @@ export function scenicLandscape(
     }
     const leafy = biome === 'scotland' || biome === 'asturias' || biome === 'atlantic' || biome === 'dales'
     shapes.broadleaf.dispose()
-    shapes.broadleaf = treeModel(leafy ? 'orchard-elm' : 'oak')
+    shapes.broadleaf = treeModel(stand?.[0] ?? (leafy ? 'orchard-elm' : 'oak'))
     if (leafy) {
       shapes.parasol.dispose()
       shapes.parasol = treeModel('ash')
     }
-    if (biome === 'pyrenees' || biome === 'alps' || biome === 'dolomites') {
-      shapes.spruce.dispose()
-      shapes.spruce = treeModel(biome === 'pyrenees' ? 'silver-fir' : 'jura-spruce')
-      weatherSpruce(shapes.spruce)
+  }
+  if (stand) {
+    // The beech and Jura presets batch the nearest trees under different
+    // names. Keep those batches intact, including their seasonal updates.
+    const slot = city ? 'broadleaf' : beech ? 'beech' : jura ? 'spruce' : undefined
+    if (slot) {
+      shapes[slot].dispose()
+      const tree = slot === 'broadleaf' ? stand[0] : stand[1]
+      const crown = treeModel(tree)
+      if (tree === 'silver-fir') crown.scale(.87, .78, .87)
+      if (/fir|spruce|larch/.test(tree)) weatherSpruce(crown)
+      shapes[slot] = crown
     }
   }
   // Use the Blender village kit on race roads too. Attach the joinery
@@ -424,7 +455,12 @@ export function scenicLandscape(
     }
   }
   if (shadowFrustum || site) {
-    if (site) indexStageModel(shapes.fan)
+    if (site) {
+      indexStageModel(shapes.fan)
+      indexStageModel(shapes['cafe-front'])
+      indexStageModel(shapes['cafe-tables'])
+      indexStageModel(shapes['balcony-colours'])
+    }
     for (const shape of ['walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock'] as const) {
       indexStageModel(shapes[shape])
     }
@@ -447,7 +483,11 @@ export function scenicLandscape(
   const distantFir = broadcast && (ridgePass || dolomites) ? groveModel('fir-far') : null
   const vergeBatches: { mesh: THREE.InstancedMesh; mid: number; reach: number }[] = []
   const repaints: ((palette: string[]) => void)[] = []
-  const palette = regionalPalette(style, season)
+  const coloursFor = (next: Season) => {
+    const base = regionalPalette(style, next)
+    return monument ? standColours(monument, next, base) : base
+  }
+  const palette = coloursFor(season)
   // The original Jura rides share a fixed lake. Scaled stages have different
   // valley floors, so place their lake below the lowest part of the road.
   const sea = typeof setting === 'object' && jura
@@ -509,12 +549,13 @@ export function scenicLandscape(
 
   // The climb crests at sector 14. The tower appears on the earlier riverside pass.
   const paris = region === 'paris'
-  const monument = typeof setting === 'object' ? setting.landmark : undefined
   const sight = RUNOUT + (monument ? sightStation(monument,ride.total) : ride.total - 120)
   const nav = monument==='gt-mende' ? gorge(track,RUNOUT+ride.total/3,place) : undefined
   const towerS = RUNOUT + (circuit?.tower ?? ride.total * .31212)
   const quay = paris ? parisQuay(track,towerS,place) : undefined
   const finish = RUNOUT + ride.total
+  const linePoint = trackAt(track, finish)
+  const summit = monument && finishMeadow(monument, finish, linePoint.x, linePoint.z)
   const crossing = monument && mountainCrossing(monument,track,RUNOUT,ride.total,side,place)
   const corridor = monument && tourCorridor(monument,track,RUNOUT,ride.total,place,circuit)
   const urban = monument && !circuit ? approachDistrict(monument,track,finish,sight,limestoneCoast,place,corridor?.inside) : undefined
@@ -539,7 +580,7 @@ export function scenicLandscape(
   const sightZ=trackAt(track,sight).z
   const level = plan?.rise ?? 0
   const town = site && typeof setting === 'object' ? tourRoadside(setting,site,track,RUNOUT,RUNOUT+ride.total,sight,
-    coast || (jura && !inland), side, meshY, place,urban?.inside) : undefined
+    coast || (jura && !inland), side, meshY, place,rand,urban?.inside) : undefined
   const townIndex = town && !city ? new RouteIndex(track) : undefined
   // Local basins sit just below the quays, independent of sea-level
   // elevation on the compressed profile. The low bed intersects the
@@ -646,12 +687,29 @@ export function scenicLandscape(
       const k = THREE.MathUtils.smoothstep(w,70,230)
       const low = monument==='gt-chambord' ? centre.y : p.y
       y = THREE.MathUtils.lerp(y,low-.15+(1+ridge)*Math.min(12,Math.max(0,w-345)*.016),k)
+      // Keep the terminal plain around Cardiff and Liverpool, then
+      // fold the fields into the valley sides before the town begins.
+      if (dales) {
+        const rural = 1 - THREE.MathUtils.smoothstep((s - RUNOUT) / ride.total, 0.64, 0.78)
+        const rise = THREE.MathUtils.smoothstep(w, 80, 600)
+        const shoulder = 0.86 + 0.6 * ridge + 0.23 * vnoise(x / 130, d / 143)
+        y += rural * rise * shoulder * (monument === 'gt-cardiff' ? 68 : 84)
+      }
     }
     if(tarn && w>168){
       const blend=(1-THREE.MathUtils.smoothstep(Math.abs(s-sight),440,940))*THREE.MathUtils.smoothstep(w,168,230)
       y=THREE.MathUtils.lerp(y,p.y+Math.max(0,w-260)*.034*(1+ridge),blend)
     }
-    if(corridor)y=corridor.highGround(s,d,p.y,y)
+    if (summit) {
+      // Preserve the model's level footprint inside the new hillside. In
+      // particular the cross on the right at Colombier sits above the bend.
+      const shelf = d * bank > 5
+        ? (1 - THREE.MathUtils.smoothstep(Math.abs(s - sight), 40, 100))
+          * (1 - THREE.MathUtils.smoothstep(w, distance + 16, distance + 49))
+        : 0
+      if (shelf < 1) y = THREE.MathUtils.lerp(summit.ground(s, d, p, y), y, shelf)
+    }
+    if (corridor) y = corridor.highGround(s, d, p.y, y, p)
     if(crossing)return crossing.ground(s,d,p.y,y)
     return nav ? nav.ground(s,d,x,p.z,p.y,y) : y
   }
@@ -748,7 +806,7 @@ export function scenicLandscape(
       positions[k * 3 + 1] = y
       positions[k * 3 + 2] = p.z
       const shade = w > 85 ? 0.92 + 0.16 * ridge : 0.88 + 0.32 * vnoise(x / 16, d / 21) + 0.1 * rand()
-      const tint=crossing?.shade(s,d) ?? corridor?.highColour(s,d)
+      const tint = crossing?.shade(s, d) ?? corridor?.highColour(s, d, p) ?? summit?.colour(s, d, x, p.z)
       if(tint)setPigment(tint)
       else if(nav && nav.intensity(s)>.1 && w>=5){
         const r=nav.radius(x-nav.origin.x,p.z-nav.origin.z)
@@ -781,8 +839,22 @@ export function scenicLandscape(
       } else if (broadcast && ridgePass && d > 7 && d <= 44 && vnoise(x / 47, d / 18) > -.32) {
         grass.push([k, shade * .74])
         setPigment(palette[0]).multiplyScalar(.74)
-      } else if (ridgePass && d > 7) setPigment('#aba8a1')
-      else if ((w <= 22 && d >= -12) || (dales && w <= 600) || (outback && w <= 400) || (jura && w <= 44 && d >= -12)) {
+      } else if (ridgePass && d > 7) {
+        if (foothills && d < 400) {
+          const patch = vnoise(x / 82, d / 48)
+          if (patch < -.38) setPigment(monument === 'gt-colombier' ? '#9a9c8b' : '#b9a784')
+          else {
+            const light = .81 + .16 * patch
+            grass.push([k, shade * light])
+            setPigment(palette[0]).multiplyScalar(light)
+          }
+        } else setPigment('#aba8a1')
+      } else if (dales && site && w >= 110 && w <= 600 && s < RUNOUT + 0.7 * ride.total) {
+        const patch = vnoise(x / 121, d / 92)
+        const light = 0.72 + 0.22 * patch + 0.085 * ridge
+        grass.push([k, shade * light])
+        setPigment(palette[0]).multiplyScalar(light)
+      } else if ((w <= 22 && d >= -12) || (dales && w <= 600) || (outback && w <= 400) || (jura && w <= 44 && d >= -12)) {
         grass.push([k, shade])
         setPigment(palette[0])
       } else if (outback) setPigment('#b05b43').lerp(pigment('#c79a88'), Math.min(1, w / 2900))
@@ -954,8 +1026,9 @@ export function scenicLandscape(
   // Small props share a handful of instance batches per sector. Large
   // silhouettes remain visible on the skyline independent of near detail.
   const obj = new THREE.Object3D()
-  const tunnelStart = monument === 'gt-portet' ? trackAt(track, finish - 1120).x : Infinity
-  const tunnelEnd = monument === 'gt-portet' ? trackAt(track, finish - 900).x : -Infinity
+  const shift = monument === 'gt-portet' ? galleryShift(ride.total) : 0
+  const tunnelStart = monument === 'gt-portet' ? trackAt(track, finish + shift - 1120).x : Infinity
+  const tunnelEnd = monument === 'gt-portet' ? trackAt(track, finish + shift - 900).x : -Infinity
   const townStart = urban ? trackAt(track, finish - 3100).x : Infinity
   let batch = new Map<Shape, Prop[]>()
   const onLand = (d: number) => !(coast && d < -6) && !(jura && !inland && d < -6) && !(beach && d < 0)
@@ -972,13 +1045,15 @@ export function scenicLandscape(
     key: monument, root, track, start: RUNOUT, finish, floor: pavement,
     fan: shapes.fan, shirts: village.material('cheering', painted), lit, painted,
     surface: standGround,
+    settle: town?.settle,
+    space: town?.space,
     place: (shape, x, y, z, w, h, depth, ink, yaw, lean) =>
       place(shape, x, y, z, w, h, depth, ink, yaw, lean, .96),
     open: (s, d) => {
       if (junction(s, 30) || (s >= hillEntry && s < hillExit)) return false
       if (s > finish - 145 || Math.abs(s - sight) < 87 || nav?.intensity(s)) return false
       if (crossing && Math.abs(s - crossing.station) < 144) return false
-      if (monument === 'gt-portet' && s > finish - 1076 && s < finish - 928) return false
+      if (monument === 'gt-portet' && s > finish + shift - 1076 && s < finish + shift - 928) return false
       if (monument === 'gt-chambord' && s > sight - 990) return false
       return !d || (onLand(limestoneCoast ? -d : d) && !crossing?.shade(s, d))
     },
@@ -1044,6 +1119,7 @@ export function scenicLandscape(
       const material = HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
+        : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
         : site && (shape === 'fan' || shape === 'walker') ? village.material(shape === 'fan' ? 'cheering' : 'clapping', material)
         : geometry.hasAttribute('aPart') ? village.material(shape, material, geometry.hasAttribute('aPane')) : material
       const mesh = new THREE.InstancedMesh(geometry, surfaceMaterial, props.length)
@@ -1075,6 +1151,8 @@ export function scenicLandscape(
       props.forEach((v, i) => mesh.setMatrixAt(i, v.matrix))
       const floating = shape === 'boat' || shape === 'sloop' || (maresme && shape === 'llaut')
       if (floating) moorings.set(mesh, Float32Array.from(mesh.instanceMatrix.array))
+      if (shape === 'fan' || shape === 'walker' || shape === 'lamp' ||
+          shape === 'stall' || shape === 'pot' || shape === 'cafe-tables') town?.settle(mesh)
       contacts.register(mesh, tree)
       village.register(shape, mesh)
       const repaint = (p: string[]) => {
@@ -1146,12 +1224,13 @@ export function scenicLandscape(
   function heroAt(shape: Shape, s: number, ahead: number, lat: number, k: number, sink = 30, baseY?: number) {
     heroQueue.push({ s, place: () => placeHero(shape, s, ahead, lat, k, sink, baseY) })
   }
-  function placeHero(shape: Shape, s: number, ahead: number, lat: number, k: number, sink: number, baseY?: number) {
+  function placeHero(shape: Shape, s: number, ahead: number, lat: number, k: number, sink: number, baseY?: number, fixed = false) {
     const p = trackAt(track, Math.min(track.total, s))
     const [tx, tz] = tangentAt(track, Math.min(track.total, s))
     const x = p.x + tx * ahead - tz * lat
     const z = p.z + tz * ahead + tx * lat
-    const yaw = Math.atan2(-(p.x - x), -(p.z - z)) + (rand() - 0.5) * 0.3
+    // On the eastbound course, turn each near end away from the road.
+    const yaw = fixed ? 0.51 * Math.sign(lat) : Math.atan2(-(p.x - x), -(p.z - z)) + (rand() - 0.5) * 0.3
     // A ridge placed several kilometres ahead of a bend can land on
     // another part of the road. Move the entire rotated footprint beyond
     // that stretch, allowing 100 m for the settlements on either side.
@@ -1170,9 +1249,19 @@ export function scenicLandscape(
         lo=Math.min(lo,track.z[j]-reachZ)
         hi=Math.max(hi,track.z[j]+reachZ)
       }
-      if(z>lo&&z<hi)skylineZ=z-lo<hi-z?lo:hi
+      // A bend can put the closest clear ground on the wrong side of a bay.
+      if (fixed && lo < hi) skylineZ = lat < 0 ? Math.min(lo, z) : Math.max(hi, z)
+      else if (z > lo && z < hi) skylineZ = z - lo < hi - z ? lo : hi
     }
-    prop(shape, x, (baseY ?? p.y) - sink, skylineZ, k, k * (0.9 + rand() * 0.2), k, '#ffffff', yaw)
+    // An authored relief must not advance the scenery or crowd RNG.
+    if (!fixed && monument === 'gt-portet' && shape === 'aiguilles') {
+      // Layer slate ribs above the summer pastures. Keep the distant
+      // crest below the top of the frame on the west approach.
+      prop(shape, x, (baseY ?? p.y) - sink - 42, skylineZ, k, k * (0.78 + rand() * 0.12), k, '#ffffff', yaw)
+      return
+    }
+    if (fixed) prop(shape, x, (baseY ?? p.y) - sink, skylineZ, k, k, k, '#ffffff', yaw, 0, 1)
+    else prop(shape, x, (baseY ?? p.y) - sink, skylineZ, k, k * (0.9 + rand() * 0.2), k, '#ffffff', yaw)
   }
   function skyline() {
     const montserrat = stage === 'montserrat'
@@ -1214,18 +1303,16 @@ export function scenicLandscape(
       } else if (cirque || cingles) {
         // Their cliff bands are laid below
       } else if (ridgePass) {
-        // From the Faucille, the Alps across the basin
-        heroAt('snowrange', s, 5200 + rand() * 1200, side * (800 + rand() * 1800), 2.6 + rand() * 0.8, 120)
+        heroAt('snowrange', s, (foothills ? 3400 : 5200) + rand() * 1200, side * (800 + rand() * 1800), 2.6 + rand() * 0.8, foothills ? 25 : 120)
       } else if (jura) {
-        if (rand() < 0.5) heroAt('escarpment', s, 1600 + rand() * 900, side * (500 + rand() * 900), 1.2 + rand() * 0.5, 10)
+        if (rand() < 0.5) heroAt(foothills ? 'snowrange' : 'escarpment', s, 1600 + rand() * 900, side * (500 + rand() * 900), 1.2 + rand() * 0.5, 10)
       } else if (dales) {
         // Limestone scars on the fell sides
         if (rand() < 0.6) heroAt('escarpment', s, 1300 + rand() * 900, side * (400 + rand() * 800), 0.45 + rand() * 0.2, 8)
       } else if (montserrat) {
         heroAt('escarpment', s, 3200 + rand() * 900, side * (700 + rand() * 1400), 1.7 + rand() * 0.6, 20)
       } else if (beech) {
-        // From Montseny, the snowy Pyrenees on the northern skyline
-        heroAt('snowrange', s, 5600 + rand() * 1000, side * (900 + rand() * 1600), 2.4 + rand() * 0.6, 150)
+        heroAt('snowrange', s, (foothills ? 2700 : 5600) + rand() * 1000, side * (900 + rand() * 1600), 2.4 + rand() * 0.6, foothills ? 15 : 150)
       } else if (limestoneCoast) {
         // The Garraf's cingles are laid as a band below
       } else if (!coast) {
@@ -1247,7 +1334,21 @@ export function scenicLandscape(
     } else if (inland) {
       for (let j = 0; j < 5; j++) {
         const a = side(s + j * 57, ridgePass ? -740 : 260)
-        prop('crag', a.x, a.y - (ridgePass ? 260 : 10), a.z, 67, ridgePass ? 380 + rand() * 200 : 118, 72, ridgePass ? '#979ca4' : '#4c6c56', rand() * 5)
+        if (monument === 'gt-portet') {
+          // Root the spurs in the pasture even on the downhill side.
+          // Keep the same instances and random draws as the alpine kit.
+          prop('crag', a.x, meshY(s + j * 57, 260) - 14, a.z, 58, 38 + 12 * Math.sin(s / 62 + j), 30,
+            '#c9d2be', rand() * 0.9 - 0.45)
+          continue
+        }
+        // Broad outcrops on the scarp, lower meadow spurs in the Apennines.
+        const shoulder = ridgePass && foothills
+        const rise = ridgePass ? 380 + rand() * 200 : 118
+        const meadow = monument === 'gt-sibillini'
+        const fold = .5 + .5 * Math.sin(s / 192 + j * .28)
+        prop('crag', a.x, a.y - (ridgePass ? 260 : 10), a.z, shoulder ? 206 : 67,
+          shoulder ? 235 + rise * (meadow ? .17 : .34) * fold : rise, shoulder ? 166 : 72,
+          shoulder ? (meadow ? '#7a8559' : '#678173') : ridgePass ? '#979ca4' : '#4c6c56', rand() * 5)
       }
     } else if (jura) {
       const boat = side(s, -178 - rand() * 95)
@@ -1298,6 +1399,15 @@ export function scenicLandscape(
     }
   }
   if (!city && !plain && !tarn) skyline()
+  const outlook = monument && outlooks[monument]
+  if (outlook && foothills) {
+    const { station, forward, lateral, scale, seaLevel } = outlook
+    const s = RUNOUT + ride.total * station
+    heroQueue.push({
+      s,
+      place: () => placeHero('snowrange', s, forward, lateral, scale, 12, seaLevel ? sea : undefined, true),
+    })
+  }
   flush(root)
   heroQueue.sort((a, b) => a.s - b.s)
   for (let c = 0, i = 0; i < heroQueue.length; c++) {
@@ -1711,10 +1821,33 @@ export function scenicLandscape(
   }
 
   function uplands(start: number, end: number) {
+    const pass = corridor?.tourmaletStation
+    if (pass !== undefined && start < pass + 160 && end > pass - 92) {
+      // Low scrub gathers in pockets along the two cut banks. Anchor
+      // each plant to the rendered triangle and leave the café apron open.
+      for (let i = 0; i < 95; i++) {
+        const u = (i < 41 ? -92 + i * 1.69 : 41 + (i - 41) * 2.14) + 3.2 * Math.sin(i * 0.53)
+        const s = pass + u
+        if (s < start || s >= end) continue
+        const d = 8.48 + 1.25 * Math.cos(i * 1.65)
+        const size = 0.36 + 0.27 * Math.sin(i * 1.89) + 0.16 * Math.cos(i * 0.66)
+        const rock = surface(s, d)
+        const plant = surface(s + 0.79, d - 1.33)
+        const r = 0.26 + size
+        const k = 0.21 + size * 0.49
+        place('rock', rock.x, rock.y - 0.1, rock.z, r, r, r, i % 3 ? '#686b5c' : '#97927d', i, 0, 0.93)
+        place('gorse', plant.x, plant.y - 0.08, plant.z, k, k, k, i % 3 ? '#879635' : '#566331', i, 0, 0.96)
+      }
+    }
     for (let s = start; s < end; s += 8) {
+      const highFinish = (monument === 'gt-zoncolan' || monument === 'gt-bobbio' || monument === 'gt-portet') &&
+        s > finish - 234 && s < finish + 160
+      const treeline = highFinish || (pass !== undefined && s > pass + 35 && s < pass + 300)
       for (const sign of [-1, 1]) {
         const d = sign * (7.5 + rand() * 4)
-        const p = atGround(s, d)
+        // Keep the summit above the treeline. The spruce stands sit
+        // down in the bowl, on the actual triangles of the hillside.
+        const p = treeline ? surface(s, -118 + 4 * d + 25 * Math.sin(s / 19)) : atGround(s, d)
         const k = 0.7 + rand() * 0.7
         if (gardena) {
           // Leave windows between small stands of spruce along the valley edge.
@@ -1735,7 +1868,13 @@ export function scenicLandscape(
             const h = 4 + rand() * 6
             const yaw = rand()
             const scale = broadcast ? .64 + .43 * Math.sin(s * .082) : 1
-            prop('scree', p.x, p.y, p.z, 3, h * scale, 3, '#bdb8ae', yaw)
+            if (foothills) {
+              const [tx, tz] = tangentAt(track, s)
+              const tall = monument === 'gt-colombier'
+              const lift = tall ? .68 + .27 * Math.sin(s * .063) : .32 + .22 * Math.sin(s * .043)
+              prop('scree', p.x, p.y-.51, p.z, 5.7 + yaw, h*lift, 2.2, '#ffffff',
+                -Math.atan2(tz, tx) + (yaw-.5)*.24)
+            } else prop('scree', p.x, p.y, p.z, 3, h * scale, 3, '#bdb8ae', yaw)
           }
           else {
             block(s, -4.6, 0.39, 0.18, 1, 0.18, '#666c6d')
@@ -1760,7 +1899,8 @@ export function scenicLandscape(
           prop(beech ? 'beech' : 'spruce', p.x, p.y - 0.25, p.z, k, k * (pinewood ? 1.39 : 1), k, beech && rand() > 0.45 ? 2 : 1, rand() * 6)
         }
         if (!ridgePass && !gardena && s % 16 === 0) {
-          const b = atGround(s, sign * (19 + rand() * 29))
+          const offset = sign * (19 + rand() * 29)
+          const b = treeline ? surface(s, -184 + offset + 26 * Math.cos(s / 15)) : atGround(s, offset)
           prop(beech ? 'beech' : 'spruce', b.x, b.y - 0.5, b.z, 1.4, 1.67, 1.4, 1, rand() * 6)
         }
       }
@@ -1944,21 +2084,27 @@ export function scenicLandscape(
   // The skyline of the concept frames: a village round its bell tower up the far slope, a
   // chapel or castle on a summit ahead, a stone bridge over the lake
   function hamlet(s: number, d: number, n: number, kind: 'house' | 'chalet', tower = true) {
-    const centre = side(s, d)
-    const yc = meshY(s, d)
-    if (yc < sea + 2) return
-    if (tower) prop('tower', centre.x, yc - 1.5, centre.z, 1.3, 1.3, 1.3, '#ffffff', rand() * 6)
+    if (meshY(s, d) < sea + 2) return
+    const mountain = site && !circuit && s >= 60 && s <= track.total - 60 && (alpine || ridgePass || beech || pinewood)
+    if (mountain) {
+      const plot = villageSite(s, d, track.total, sea + 2, surface)
+      s = plot.s
+      d = plot.d
+    }
+    const plotGround = mountain ? surface : (s: number, d: number) => ({ ...side(s, d), y: meshY(s, d) })
+    const centre = plotGround(s, d)
+    if (tower) prop('tower', centre.x, centre.y - 1.5, centre.z, 1.3, 1.3, 1.3, '#ffffff', rand() * 6)
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + rand() * 0.5
       const r = 14 + rand() * 22 + (i % 3) * 8
       const ss = s + Math.cos(a) * r
       const dd = d + Math.sin(a) * r * 0.8
-      const p = side(ss, dd)
+      const p = plotGround(ss, dd)
       const k = kind === 'house' ? 1 + rand() * 0.3 : 1.1
-      prop(kind, p.x, meshY(ss, dd) - 0.8, p.z, k, k * (0.8 + rand() * 0.5), k, '#ffffff', rand() * 6)
+      prop(kind, p.x, p.y - 0.8, p.z, k, k * (0.8 + rand() * 0.5), k, '#ffffff', rand() * 6)
       if (i % 2 === 0) {
-        const t = side(ss + 6, dd + 5)
-        prop(kind === 'house' ? 'cypress' : 'broadleaf', t.x, meshY(ss + 6, dd + 5) - 0.5, t.z, 1.2, 1.2, 1.2, 1, rand() * 6)
+        const t = plotGround(ss + 6, dd + 5)
+        prop(kind === 'house' ? 'cypress' : 'broadleaf', t.x, t.y - 0.5, t.z, 1.2, 1.2, 1.2, 1, rand() * 6)
       }
     }
   }
@@ -2215,6 +2361,29 @@ export function scenicLandscape(
             const p=side(s, sign*offset)
             prop('box',p.x+tx*u,p.y+lift+u*Math.tan(grade),p.z+tz*u,w,h,depth,ink,yaw,0,1)
           }
+          // Regional rooflines and deep reveals above the shop awnings.
+          if (region === 'toulouse') {
+            for (const j of [-7.6,-3.8,0,3.8,7.6]) {
+              detail(j,11.58,6.65,2.4,.29,.54,'#edd5a7')
+              detail(j,11.58,4.46,2.28,.22,.59,'#eccda7')
+              detail(j,11.57,5.55,.09,2.07,.15,'#a8b8b2')
+            }
+            detail(0,11.52,height-.42,20,.23,.49,'#b65542')
+          } else if (region === 'milano') {
+            for(const x of [-9.55,-5.7,5.7,9.55]){
+              detail(x,11.61,height/2+1.94,.62,height-4,.75,'#e1c798')
+              detail(x,11.58,height-1,1.15,.62,.81,'#f1deb3')
+            }
+            detail(0,11.21,4.54,12.41,.27,1.8,'#f1dbb9')
+            for (const y of [5.06,5.53]) detail(0,10.43,y,12.28,.11,.14,ink)
+            for(let i=-6;i<=6;i++) detail(i,10.43,5.03,.08,.96,.08,ink)
+          } else if (region === 'roma') {
+            detail(0,11.58,height-.61,20.36,.41,.92,'#edc78d')
+            for (let i=-2;i<=2;i++){
+              detail(i*3.8,11.62,6.79,2.52,.31,.89,'#ffdea6')
+              for(const side of [-1,1])detail(i*3.8+side*1.1,11.52,height-3,.6,2.27,.25,'#4e6448')
+            }
+          }
           if (index % 3 !== 2) {
             // Painted shutters, a stone sill and a window box.
             const bay=index%2===0 ? -3.8 : 3.8
@@ -2304,15 +2473,16 @@ export function scenicLandscape(
     sectors.push({ group, mid: start + span / 2, far: farGroup })
     root.add(group, farGroup)
     if (!city && !(urban?.inside(start) && urban.inside(end)) && !(monument==='gt-chambord' && end>sight-990)) fill(farGroup, start, end)
+    town?.space.begin()
     if (!nav || !nav.intensity(start+160)) town?.dress(start, end,
-      circuit ? s => !!junction(s, 45) : corridor?.inside)
+      circuit ? s => !!junction(s, 45) : corridor?.inside, climbs?.banners.pennant)
     corridor?.render(group,start,end)
     crossing?.render(start,end,surface)
     nav?.render(start,end)
     climbs?.dress(group, start, end)
     if (monument) {
       if(site && !city && start>=RUNOUT && start<finish)tourFields({
-        start, end:Math.min(end,finish), motif:site.motif, altitude:track.baseAlt, mountain:alpine,
+        stage:monument, start, end:Math.min(end,finish), motif:site.motif, altitude:track.baseAlt, mountain:alpine,
         coast:coast || (jura && !inland), surface,
         open:(s,d)=>onLand(d) && Math.abs(s-sight)>180 && !town?.street(s,d) && !urban?.inside(s)
           && !corridor?.inside(s) && !nav?.intensity(s) && !crossing?.shade(s,d),
@@ -2322,7 +2492,7 @@ export function scenicLandscape(
         },
       })
       urban?.render(start,end)
-      if (monument==='gt-chambord'||monument==='gt-portet') stageCrossings(monument,track,finish,start,end,place)
+      if (monument==='gt-chambord'||monument==='gt-portet') stageCrossings(monument,track,finish,start,end,place,shift)
       if (wineRoad && start % 960 === 0) vineyard(start, end)
       district?.render(group,start,end)
       if (start <= sight && sight < end) disposeFans=localSupporters(group,monument,track,sight,place)
@@ -2334,6 +2504,10 @@ export function scenicLandscape(
         const right=bank*(limestoneCoast?-1:1)>0
         const turn=plan.facade*Math.PI/180
         mesh.rotation.y = right ? turn-Math.PI : -turn
+        if (summit && Math.abs(plan.bankM) < 14) {
+          const [sx, sz] = tangentAt(track, sight)
+          mesh.rotation.y -= Math.atan2(sz, sx)
+        }
         mesh.userData.caster = true
         group.add(mesh)
         if (monument!=='gt-chambord') disposePlace=stagePlace(group,plan,track,sight,limestoneCoast,side,meshY,place)
@@ -2522,7 +2696,7 @@ export function scenicLandscape(
       { model: shapes.fan, material: village.material('cheering', painted) },
       { model: shapes.walker, material: village.material('clapping', painted) },
       shadowFrustum, casters, climbs?.mountAudience,
-      typeof setting === 'object' ? setting.landmark : undefined, circuit,
+      typeof setting === 'object' ? setting.landmark : undefined, circuit, town?.settle,
     ) : undefined,
     callerAt: (s: number) => callers.find(c => Math.abs(c.s - s) < 38),
     roadsideCrowd: (s: number) => crowdProximity(s, centres),
@@ -2600,10 +2774,12 @@ export function scenicLandscape(
     },
     repaint(next: Season) {
       range?.repaint(next)
+      foothills?.repaint(next)
+      divide?.repaint(next)
       season = next
       for (const mesh of fawns) mesh.visible = next === 'spring' || next === 'summer'
       for (const mesh of blooms) mesh.visible = next !== 'winter'
-      for (const paint of repaints) paint(regionalPalette(style, next))
+      for (const paint of repaints) paint(coloursFor(next))
     },
     dispose() {
       moorings.clear()
@@ -2617,6 +2793,7 @@ export function scenicLandscape(
       stone?.dispose()
       village.dispose()
       birds.dispose()
+      paving?.dispose()
       contacts.dispose()
       terrainPaint?.dispose()
       world.remove(root)

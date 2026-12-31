@@ -294,35 +294,53 @@ function legs(k: Palette, gear: RiderEquipment) {
 }
 
 function helmet(h: Form, paint: T.Color, cut: number, detail: number) {
-  // Longitudinal ribs curve over a recessed shell. The climbing helmet has
-  // narrower fins, while the aero cut extends down behind the head.
-  const ribs = [5, 7, 3][cut],
-    tail = [0.156, 0.136, 0.185][cut]
-  const steps = Math.round(detail * 10)
+  // End the ribs at a cut-off tail. From the chase camera the back of the
+  // helmet shows the dark exhaust ports between the shell and the ribs.
+  const ribs = [5, 7, 3][cut]
+  const tail = [0.147, 0.129, 0.173][cut]
+  const outlet = [0.78, 0.86, 0.57][cut]
+  const span = 3.48 / ribs
+  const steps = Math.max(7, Math.round(detail * 10))
   function point(i: number, angle: number, rise: number): Point {
-    const t = 0.004 + ((Math.PI - 0.008) * i) / steps
-    const radius = Math.sin(t),
-      x = -Math.cos(t)
+    const t = outlet + (Math.PI - 0.004 - outlet) * Math.max(0, i - 2) / (steps - 2)
+    const radius = Math.sin(t)
+    const x = -Math.cos(t)
+    const aft = Math.min(1, Math.max(0, -x / Math.cos(outlet)))
+    if (i < 2) {
+      // The lower crosspiece joins the ribs across the width of the tail.
+      // Keep the slots separate even where the shell turns under the rim.
+      const z = 0.62 * Math.sin(angle) + 0.38 * angle / 1.79
+      return [
+        -0.008 - tail - rise + 0.024 * z * z + (i ? 0 : 0.008),
+        (i ? 0.045 : 0.023) - 0.027 * z * z,
+        radius * (i ? 0.125 : 0.116) * z,
+      ]
+    }
     return [
-      -0.008 + x * ((x < 0 ? tail : 0.129) + rise * 0.48),
+      -0.008 + (x < 0 ? -aft * tail : x * 0.129) + rise * (x - 0.32 * aft) + 0.022 * aft * Math.sin(angle) ** 2,
       0.032 - 0.011 * x + radius * (0.106 + rise) * Math.cos(angle),
       radius * (0.117 + rise) * Math.sin(angle),
     ]
   }
-  h.surface(steps + 1, 12, (i, j) => point(i, 1.79 - (3.58 * j) / 12, 0), rubber, false)
+  h.surface(steps + 1, 12, (i, j) => point(i, 1.79 - (3.58 * j) / 12, 0),
+    (i) => i === 0 ? slate : rubber, false)
   for (let rib = 0; rib < ribs; rib++) {
-    const span = 3.48 / ribs
     const centre = 1.74 - span * (rib + 0.5)
     h.surface(
       steps + 1,
       4,
       (i, j) => {
-        const gap = (cut === 2 ? 0.055 : cut === 1 ? 0.135 : 0.105) * Math.sin((Math.PI * i) / steps)
-        const u = [0.5, 0.46, 0, -0.46, -0.5][j]
-        const rise = [-0.004, 0.008, 0.016, 0.008, -0.004][j]
+        const gap = i < 2 ? 0 : (cut === 2 ? 0.1 : 0.22) * (1 - 0.86 * i / steps)
+        const u = [0.5, 0.43, 0, -0.43, -0.5][j]
+        const rise = i < 2 ? 0.008 : [-0.004, 0.008, 0.016, 0.008, -0.004][j]
         return point(i, centre + u * span * (1 - 2 * gap), rise)
       },
-      (i, j) => (cut === 2 && rib !== 1 && i < steps * 0.33 ? slate : j === 0 || j === 3 ? ink : paint),
+      (i, j) => {
+        if (i === 0) return rib === (ribs - 1) / 2 ? slate : paint
+        if (j === 0 || j === 3) return ink
+        if (cut === 2 && rib !== 1 && i < steps * 0.33) return slate
+        return paint
+      },
       false,
     )
   }

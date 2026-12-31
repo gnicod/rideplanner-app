@@ -119,3 +119,33 @@ it('borrows the correct two flag panels for the shirt without changing the shado
   expect(disposals).toBe(0)
   atlas.dispose()
 })
+
+it.each([true, false])('poses the lit surface and shadow together (clapping %s)', (clap) => {
+  const base = new THREE.MeshLambertMaterial()
+  const clock = { value: 7.1 }, motion = { value: 1 }
+  const stand = standMaterial(base, clap, clock, motion)
+  const compile = (material: THREE.Material, lib: typeof THREE.ShaderLib.lambert) => {
+    const shader = {
+      uniforms: {},
+      vertexShader: lib.vertexShader,
+      fragmentShader: lib.fragmentShader,
+    } as THREE.WebGLProgramParametersWithUniforms
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    expect(shader.uniforms.villageTime).toBe(clock)
+    expect(shader.uniforms.villageMotion).toBe(motion)
+    expect(shader.vertexShader.match(/#include <begin_vertex>/g)).toHaveLength(1)
+    return shader.vertexShader
+  }
+  const lit = compile(stand, THREE.ShaderLib.lambert)
+  const sun = compile(stand.userData.crowdDepth, THREE.ShaderLib.depth)
+  const pose = clap ? 'objectNormal.z += dot(objectNormal.xy,clap)' : 'cheer(transformed,side,phase,beats,objectNormal)'
+  expect(lit.indexOf(pose)).toBeGreaterThan(lit.indexOf('#include <beginnormal_vertex>'))
+  expect(lit.indexOf(pose)).toBeLessThan(lit.indexOf('#include <defaultnormal_vertex>'))
+  expect(lit.indexOf(pose)).toBeLessThan(lit.indexOf('#include <project_vertex>'))
+  expect(sun).toContain(pose)
+  expect(sun).toContain('vec3 objectNormal = vec3(0.)')
+  expect(sun).not.toContain('varying vec4 shirt')
+  expect(lit).toContain('objectNormal /= vec3(.29,.39,.44)')
+  stand.dispose()
+  base.dispose()
+})

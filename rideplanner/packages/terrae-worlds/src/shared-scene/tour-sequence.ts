@@ -5,6 +5,8 @@ import { giroStart } from './giro-start'
 import { giroFinale } from './giro-finale'
 import giroTrace from './giro-trace.json'
 import trace from './tour-trace.json'
+import { crestFraction } from '../../race-profiles'
+import { tourmaletFraction } from '../../portet-profile'
 import type { Passage } from './tour-passage'
 
 const stages: Record<number, Passage[]> = { ...north, ...east, ...south }
@@ -35,13 +37,9 @@ export function sequence(site: string, length: number, circuit?: ReturnType<type
   return stops.map((p, j) => {
     // The D713 descent is enlarged on either side of the Vis crossing.
     const nav = p.name === 'Cirque de Navacelles'
-    // The last kilometre contains the fixed Portet gallery. Keep the
-    // preceding pass clear of its entrance even on the short course.
-    const station = nav
-      ? length / 3 - 193
-      : p.name === 'Hourquette d’Ancizan'
-        ? Math.min(p.at * length, Math.max(0.69 * length, length - 1300))
-        : p.at * length
+    let station = (crestFraction(site, p.name) ?? p.at) * length
+    if (nav) station = length / 3 - 193
+    if (p.name === 'Col du Tourmalet') station = length * tourmaletFraction
     const crossing =
       p.name === 'Ponts de la Caille'
         ? ('caille' as const)

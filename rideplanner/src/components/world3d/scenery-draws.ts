@@ -6,6 +6,7 @@ import { useFacingInstances } from './facing-instances'
 // Once Three has accepted a stand, submit it together with the other visible
 // stands of the same model. Keep the unmodified sources for the light's view.
 const pageSize = 1024
+const identity = new THREE.Matrix4()
 type Mesh = THREE.InstancedMesh
 type Geometry = THREE.BufferGeometry
 type Slot = { id: number; offset: number; count: number; matrices: number; colors: number; fade: number }
@@ -22,9 +23,9 @@ function compatible(source: Geometry, view: Geometry) {
   return n === Object.keys(view.attributes).length
 }
 
-// Overlapping tree crowns and dense city blocks shade the same pixels
+// Crowds, overlapping tree crowns and city blocks shade the same pixels
 // many times. Prime depth with the original vertex shader and transforms.
-// Only the colour pass samples bark, stone, paint and moving shadows.
+// Only the colour pass samples fabric, bark, stone, paint and moving shadows.
 function depthMaterial(surface: THREE.MeshLambertMaterial) {
   const depth = new THREE.MeshLambertMaterial({
     vertexColors: surface.vertexColors,
@@ -46,24 +47,28 @@ function sceneryDepth(
   shared?: THREE.MeshLambertMaterial,
 ) {
   const house = draw.geometry.hasAttribute('aPane')
-  const walls = !shared || house
+  const crowd = !!surface.userData.crowdDepth
+  const canopy = shared && !house && !crowd
   const depth = shared ?? depthMaterial(surface)
   const geo = draw.geometry
   const cover = new THREE.InstancedMesh(geo, depth, 0)
   // Shader preparation runs before the first sector has been clipped.
   // Advertise the RGB instance layout even before the draw has a buffer.
   cover.instanceColor = draw.instanceColor ?? new THREE.InstancedBufferAttribute(new Float32Array(0), 3)
-  cover.name = walls ? 'Facade depth' : 'Canopy depth'
+  cover.name = crowd ? 'Crowd depth' : canopy ? 'Canopy depth' : 'Facade depth'
   cover.matrixAutoUpdate = cover.matrixWorldAutoUpdate = false
   cover.matrixWorld = draw.matrixWorld
   cover.renderOrder = draw.renderOrder - 0.001
   cover.intersectsFrustum = () => {
     if (!Number.isFinite(eye.x) || draw.material !== surface || surface.wireframe) return false
-    if (walls) {
-      // Only solid walls on the camera pass. Each sector allocates its
-      // clipped instance buffer lazily, so borrow it after culling.
+    let count = draw.count
+    if (!canopy) {
+      // A single supporter next to the rider can fill the frame. Only
+      // replay opaque geometry and borrow the current buffers after the
+      // directional buckets have grown and the camera has culled them.
       if (
-        draw.count < (house ? 1 : 768) ||
+        draw.count < (house || crowd ? 1 : 768) ||
+        surface.alphaMap ||
         surface.transparent ||
         surface.alphaTest ||
         surface.alphaHash ||
@@ -102,10 +107,22 @@ function sceneryDepth(
         if (dx * dx + dz * dz < 65 * 65 && ++nearby >= 16) break
       }
       if (nearby < 16) return false
+      // Only the foreground needs an occluder. Sectors usually arrive in
+      // road order, so trim the tail without sorting or changing buffers.
+      // Keep any distant trees interleaved by a bend. Every tree still
+      // writes depth and colour in the main pass and casts the same shadow.
+      if (draw.matrixWorld.equals(identity)) {
+        while (count > 16) {
+          const i = count * 16 - 4
+          const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
+          if (dx * dx + dz * dz <= 96 * 96) break
+          count--
+        }
+      }
     }
     cover.instanceMatrix = draw.instanceMatrix
     cover.instanceColor = draw.instanceColor
-    cover.count = draw.count
+    cover.count = count
     cover.boundingSphere = draw.boundingSphere
     return true
   }
@@ -279,6 +296,13 @@ export class SceneryDraws extends THREE.Group {
       this.sharedDepth(leaves.userData.fullCoverage, mesh.geometry)
     if (this.prefill && leaves instanceof THREE.MeshLambertMaterial && mesh.geometry.hasAttribute('aPane'))
       this.sharedDepth(leaves, mesh.geometry)
+    if (
+      this.prefill &&
+      leaves instanceof THREE.MeshLambertMaterial &&
+      leaves.userData.crowdDepth &&
+      mesh.geometry.userData.frontRow?.userData.crowd
+    )
+      this.sharedDepth(leaves, mesh.geometry.userData.frontRow)
     // The camera-only wall batch uses BoxGeometry's six face groups and
     // stays outside the merged pages. Its sibling handles sun shadows.
     if (
@@ -350,8 +374,19 @@ export class SceneryDraws extends THREE.Group {
     const page = new DrawPage(mesh, material, capacity)
     if (this.prefill && (g.hasAttribute('aPane') || (solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)))
       sceneryDepth(page.draw, material, this.eye, this.sharedDepth(material, g))
-    if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade)
-      useFacingInstances(page.draw, this.eye, g.userData.frontRow, g.userData.backRow, this.projection)
+    if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade) {
+      // Use the exact animated camera mesh and pose. The sun's crowdDepth
+      // material is for a different silhouette and stays on the caster.
+      const depth = m.userData.crowdDepth && this.depthSamples.get(material)
+      useFacingInstances(
+        page.draw,
+        this.eye,
+        g.userData.frontRow,
+        g.userData.backRow,
+        this.projection,
+        depth ? (draw) => sceneryDepth(draw, material, this.eye, depth.material) : undefined,
+      )
+    }
     pages.push(page)
     this.add(page.draw)
     return page.append(mesh, material)

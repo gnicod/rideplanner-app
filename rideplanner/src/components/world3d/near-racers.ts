@@ -49,6 +49,8 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
     batches.add(mesh)
     mesh.name = source.name
     if (source.name === 'rider-torso') number = numbers.attach(mesh, RIDER_FRAME.HIP, RIDER_FRAME.SH)
+    // Only the instance matrices move. The batch itself stays at identity.
+    mesh.matrixAutoUpdate = false
     mesh.renderOrder = source.renderOrder
     mesh.count = 0
     mesh.frustumCulled = false
@@ -75,13 +77,22 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
     draw(id: number, matrix: THREE.Matrix4, colour: THREE.Color, equipment: THREE.Color, crank: number, wheel: number, standing: number, speed: number, tt: boolean, motion: RiderMotion, stroke: PedalStroke, reaction?: RacerAppearance['reaction']) {
       rider.setTT(tt)
       rider.pose(crank, wheel, standing, motion, speed, stroke, reaction && { ...reaction, poseOnly: true })
-      rider.group.updateMatrixWorld(true)
+      // A visible traversal visits parents before children. Compose the pose
+      // here once, skipping hidden kit and leaf outlines that reuse the
+      // parent transform. Refresh newly visible parts before matching them.
       rider.group.traverseVisible(source => {
-        if (!(source instanceof THREE.Mesh)) return
-        const mesh = parts.get(source) ?? addPart(source)
+        if (!(source instanceof THREE.Mesh)) {
+          source.updateWorldMatrix(false, false, true)
+          return
+        }
+        const known = parts.get(source)
+        if (!known) source.updateWorldMatrix(false, false, true)
+        const mesh = known ?? addPart(source)
         const slot = mesh.count++
         mesh.visible = true
-        if (outlines.has(mesh)) return
+        const outline = outlines.has(mesh)
+        if (known && (!outline || source.children.length)) source.updateWorldMatrix(false, false, true)
+        if (outline) return
         if (source.name === 'rider-torso') number?.(slot, id)
         mesh.setMatrixAt(slot, world.multiplyMatrices(matrix, source.matrixWorld))
         if (slot === 0) mesh.instanceMatrix.needsUpdate = true

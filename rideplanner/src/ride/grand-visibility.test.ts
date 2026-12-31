@@ -64,6 +64,31 @@ describe('Grand Tour rendering', () => {
     draw(910)
   })
 
+  it('culls individual crowns even in a short row, keeping shadow casters on the far side', () => {
+    const geometry = new THREE.BoxGeometry(2, 8, 2)
+    geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(geometry.attributes.position.count), 1))
+    const row = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), 5)
+    row.userData.caster = true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(8 * i, 0, 0))
+      row.setColorAt(i, new THREE.Color(i / 4, 0, 0))
+    }
+    const sun = look(32)
+    clipBatch(row, sun)
+    const [main, depth] = row.children as THREE.InstancedMesh[]
+    row.updateMatrixWorld()
+    expect(main.intersectsFrustum(look(0))).toBe(true)
+    expect(main.count).toBe(2)
+    expect(depth.intersectsFrustum(sun)).toBe(true)
+    expect(depth.count).toBe(2)
+    expect(depth.instanceMatrix.array[12]).toBe(24)
+    // The branch padding must retain the crown at x=16 as the view approaches.
+    expect(main.intersectsFrustum(look(2))).toBe(true)
+    expect(main.count).toBe(3)
+    expect(main.instanceColor!.getX(2)).toBe(.5)
+    expect(row.count).toBe(5)
+  })
+
   it('keeps offscreen shadow casters, full inventories, paint and transform changes after seeks', () => {
     const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 48)
     source.userData.caster = true

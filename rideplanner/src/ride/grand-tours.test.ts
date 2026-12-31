@@ -1,3 +1,4 @@
+import { sequence } from '../../packages/terrae-worlds/src/shared-scene/tour-sequence'
 import { approachPlan, sightStation } from '../../packages/terrae-worlds/src/shared-scene/stage-approaches'
 import { localProjection } from '@terrae/engine/routes'
 import passages from '../../tools/grand-tour-review/passages.json'
@@ -82,6 +83,56 @@ describe('2027 Grand Tours', () => {
     const old = tourCourse('tour-regions-2027-14-500')!
     expect(old.heights[4] - old.heights[3]).toBe(15)
     expect(tourCourse('tour-regions-2027-13-500-navacelles')).toBeUndefined()
+  })
+
+  it.each(STAGE_RACE_DURATIONS)('crests at the Tourmalet statue and descends before Portet in %i minutes', minutes => {
+    for (const ftpW of [100, 245, 400]) {
+      const rider = riderFrom({ ftpW, weightKg: 75 }, { effort: 'race' })
+      const stage = grandStages(GRAND_TOURS[1], minutes, rider)[17]
+      expect(stage.id).toMatch(/-tourmalet$/)
+      const route = scenicRoute(stage)
+      const pass = sequence('gt-portet', route.totalDistance).find(p => p.name === 'Col du Tourmalet')!
+      const samples = route.elevationData.filter(p => Math.abs(p.distance - pass.station) <= 150)
+      const crest = samples.findIndex(p => Math.abs(p.distance - pass.station) < 0.001)
+      expect(crest).toBeGreaterThan(1)
+      expect(samples[crest].elevation).toBeCloseTo(2115)
+      // Stage 18 GPX in metres, aligned on the nearest point to the
+      // pass (42.908401, 0.145321), +X along the -5 to +25 m chord.
+      // Compare the ridden coordinates, including sector resampling.
+      const proj = localProjection(stage.lng, stage.lat)
+      const [x0, z0] = proj.toLocal(samples[crest].lng, samples[crest].lat)
+      for (const [u, x, z] of [[-95, -59, 65], [-50, -36, 28], [-25, -24, 7], [45, 45, 3], [90, 67, 40], [120, 70, 69]]) {
+        const sample = samples.reduce((best, point) =>
+          Math.abs(point.distance - pass.station - u) < Math.abs(best.distance - pass.station - u) ? point : best)
+        const [px, pz] = proj.toLocal(sample.lng, sample.lat)
+        expect(Math.hypot(px - x0 - x, pz - z0 - z), `${stage.id} at ${u} m`).toBeLessThan(6)
+      }
+      expect(samples.at(-1)!.elevation).toBeLessThan(2103)
+      for (let i = 1; i < samples.length; i++) {
+        const rise = samples[i].elevation - samples[i - 1].elevation
+        expect(i <= crest ? rise : -rise).toBeGreaterThan(0)
+      }
+      const offsets: number[] = []
+      pass.build!({
+        prop() {},
+        box(u, _d, _y, _w, _h, _l, _c, _lean, _turn, shape) {
+          if (shape === 'alloy') offsets.push(u)
+        },
+      })
+      expect(offsets.length).toBeGreaterThan(50)
+      expect(Math.max(...offsets.map(Math.abs))).toBeLessThan(0.5)
+      expect(route.elevationData.at(-1)!.elevation).toBeGreaterThan(2115)
+      expect(Math.abs(stageMinutes(route.elevationData, rider) - minutes)).toBeLessThan(0.26)
+    }
+  })
+
+  it('restores the original stage 18 profile and rejects the Tourmalet suffix on other stages', () => {
+    const saved = tourCourse('tour-regions-2027-18-376')!
+    expect(saved.heights).toHaveLength(14)
+    expect(saved.heights[0]).toBe(1640)
+    expect(saved.heights[8] - saved.heights[7]).toBeCloseTo(376 * 0.07)
+    expect(tourCourse('tour-regions-2027-19-376-tourmalet')).toBeUndefined()
+    expect(tourCourse('tour-giro-2027-18-376-tourmalet')).toBeUndefined()
   })
 
   it('climbs Montmartre before a level run-in and preserves the original Paris save', () => {

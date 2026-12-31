@@ -94,7 +94,7 @@ export type GroundFoot = {
   lantern: boolean
 }
 
-export function groundContacts(land: THREE.MeshLambertMaterial) {
+export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting = true } = {}) {
   const pixels = new Uint8Array(SIZE * SIZE)
   const map = new THREE.DataTexture(pixels, SIZE, SIZE, THREE.RedFormat)
   map.magFilter = map.minFilter = THREE.LinearFilter
@@ -112,6 +112,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
   const owners = new Map<THREE.Mesh, GroundFoot[]>()
   const cell = (f: GroundFoot) => key(Math.floor(f.x / BLOCK), Math.floor(f.z / BLOCK))
   let dirty = true
+  let paintLights = false
 
   // Use the terrain's local coordinates, like the matrices of the scenery
   // under the same root. Moving the world origin must not move the shade.
@@ -155,7 +156,9 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
     const grazing = stock.has(mesh.name)
     const vine = mesh.name === 'savagnin'
     const person = mesh.geometry.userData.crowd === true
-    if (!person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
+    const furniture = mesh.name === 'cafe-tables' || mesh.name === 'lamp' ||
+      mesh.name === 'stall' || mesh.name === 'pot'
+    if (!furniture && !person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
     const geo = mesh.geometry
     if (!geo.boundingBox) geo.computeBoundingBox()
     const { min, max } = geo.boundingBox!
@@ -167,8 +170,8 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
       const sx = Math.hypot(m[i], m[i + 2])
       const sz = Math.hypot(m[i + 8], m[i + 10])
       if (sx < 0.001 || sz < 0.001) continue
-      const scale = tree ? 1.19 : square ? 0.88 : 1.08
-      const tail = square ? 2.4 : grazing ? 0.49 : 0.76
+      const scale = furniture ? .89 : tree ? 1.19 : square ? 0.88 : 1.08
+      const tail = furniture ? .43 : square ? 2.4 : grazing ? 0.49 : 0.76
       const foot = {
         x: m[i + 12],
         z: m[i + 14],
@@ -177,7 +180,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
         cos: m[i] / sx,
         sin: m[i + 2] / sx,
         lantern,
-        strength: lantern ? 0 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
+        strength: lantern ? 0 : furniture ? 174 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
         square,
       }
       owned.push(foot)
@@ -215,7 +218,8 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
   function paint(f: GroundFoot) {
     const x = (f.x - centre.x) / TEXEL + SIZE / 2 - 0.5
     const z = (f.z - centre.y) / TEXEL + SIZE / 2 - 0.5
-    const radius = (f.lantern ? 9 : f.square ? Math.hypot(f.a, f.b) + 8 : Math.max(f.a, f.b)) / TEXEL
+    if (f.lantern && !paintLights) return
+    const radius = (f.lantern ? 9 : f.square ? Math.hypot(f.a, f.b) + (paintLights ? 8 : 0) : Math.max(f.a, f.b)) / TEXEL
     const x0 = Math.max(0, Math.ceil(x - radius)),
       x1 = Math.min(SIZE - 1, x + radius)
     const z0 = Math.max(0, Math.ceil(z - radius)),
@@ -227,7 +231,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
         const u = ((i - x) * f.cos + (j - z) * f.sin) * a
         const v = ((j - z) * f.cos - (i - x) * f.sin) * b
         const d = f.square ? Math.max(u * u, v * v) : u * u + v * v
-        if (f.square) {
+        if (f.square && paintLights) {
           const wall = Math.max(0, Math.sqrt(d) - 0.98)
           const light = f.lantern
             ? 242 * Math.max(0, 1 - ((i - x) ** 2 + (j - z) ** 2) * (TEXEL / 9) ** 2) ** 3
@@ -248,10 +252,14 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
     night.value = 1 - THREE.MathUtils.smoothstep(elevation, -4, 7)
     const cx = Math.round(x / STEP) * STEP,
       cz = Math.round(z / STEP) * STEP
-    if (!dirty && cx === centre.x && cz === centre.y) return
+    // Daytime races only sample contact shade. The night ride's headlamp
+    // also reads window pools, even if the sun is currently up.
+    const lights = roadLighting || night.value > .001
+    if (!dirty && cx === centre.x && cz === centre.y && lights === paintLights) return
+    paintLights = lights
     centre.set(cx, cz)
     pixels.fill(0)
-    pools.fill(0)
+    if (paintLights) pools.fill(0)
     const r = SPAN / 2 + PAD
     for (let i = Math.floor((cx - r) / BLOCK); i <= (cx + r) / BLOCK; i++) {
       for (let j = Math.floor((cz - r) / BLOCK); j <= (cz + r) / BLOCK; j++) {
@@ -260,7 +268,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
       }
     }
     map.needsUpdate = true
-    glow.needsUpdate = true
+    if (paintLights) glow.needsUpdate = true
     dirty = false
   }
   return {
@@ -268,6 +276,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
     registerFeet,
     retire,
     update,
+    footprint: { texture: map, centre, span: SPAN },
     roadLight: { texture: glow, centre, span: SPAN },
     dispose() {
       blocks.clear()

@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { banks, type Stage } from './tour-banks'
+import { crestFraction } from '../../race-profiles'
+import { sequence } from './tour-sequence'
+import { flyingCloth, windVertex, type Staff } from './tour-wind'
 import { supporterFlag } from './tour-flags'
 
 const white = '#fff9e8',
@@ -12,7 +15,30 @@ export const silk = { pink: '#ff5897', yellow: '#ffda18' }
 
 // One atlas for each stage. The first eight panels are flying flags and
 // the last eight are stencils, read looking uphill from the bike.
-function artwork(key: Stage) {
+// Reserve up to six lettering tiles for local climb names. Keep the
+// existing atlas, paint geometry and instanced flags for the entire stage.
+export function climbPaint(key: Stage, total: number) {
+  const signs = sequence(key, total)
+    .filter(p => p.name === 'Col du Tourmalet' || crestFraction(key, p.name) !== undefined)
+    .map((p, i) => ({
+      s: p.station,
+      side: p.name === 'Col du Tourmalet' ? -1 : p.side ?? 1,
+      text: p.name.replace(/^(?:Passo (?:di |del |della )|Madonna del |(?:Côte|Montée|Col) (?:du |de la |de )|Mont )/, '')
+        .replace(/ \([12]\)$/, '').replace('Forclaz de Queige', 'Forclaz')
+        .replace('Culmine di San Pietro', 'Culmine').replace('Forcella di Bura', 'Bura')
+        .replace('Miragolo San Salvatore', 'Miragolo').toUpperCase(),
+      panel: [2, 5, 1, 6, 3, 4][i],
+    }))
+  function stencil(s: number, panel: number) {
+    const sign = signs.find(p => s >= p.s - 52 && s <= p.s + 8)
+    if (sign && (panel === 1 || Math.abs(s - sign.s + 10) < 11)) return sign.panel
+    if (signs.some(p => p.panel === panel)) return panel === 5 ? 7 : 0
+    return panel
+  }
+  return { signs, stencil }
+}
+
+function artwork(key: Stage, signs: ReturnType<typeof climbPaint>['signs']) {
   const [shout, colour] = banks[key]
   const italy = colour === 'pink'
   const main = silk[colour]
@@ -123,7 +149,8 @@ function artwork(key: Stage) {
               : italy
                 ? 'VAI!'
                 : 'ALLEZ!'
-      const text = [home, shout, italy ? 'FORZA!' : 'ALLEZ!', '', '', italy ? 'DAI!' : 'GO!', '', ''][i - 8]
+      const text = signs.find(p => p.panel === i - 8)?.text ??
+        [home, shout, italy ? 'FORZA!' : 'ALLEZ!', '', '', italy ? 'DAI!' : 'GO!', '', ''][i - 8]
       if (text) {
         c.font = 'italic 1000 140px sans-serif'
         c.textAlign = 'center'
@@ -173,30 +200,19 @@ function artwork(key: Stage) {
 }
 
 type Floor = (x: number, z: number, y: number) => number | undefined
-export function fanArt(key: Stage, track: Track, floor: Floor) {
-  const fabric = artwork(key)
+export function fanArt(key: Stage, track: Track, floor: Floor, climbs: ReturnType<typeof climbPaint>) {
+  const fabric = artwork(key, climbs.signs)
   const { map } = fabric
   const time = { value: 0 }
-  const cloth = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide })
+  const cloth = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, vertexColors: true })
   const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
   // Both passes share the same wind. Modulate reflected light per vertex
   // so the troughs darken as the fabric curves away from the sky.
   cloth.onBeforeCompile = depth.onBeforeCompile = (shader) => {
     shader.uniforms.seconds = time
     shader.vertexShader =
-      'uniform float seconds; attribute vec4 fly; varying float vFold;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-      float ripple = fly.y - seconds * 5.3 + fly.x * 8.;
-      // Each flag billows normal to its own span, even on a hairpin.
-      // Both coordinates stay pinned to the pole at the hoist.
-      float curl = ripple*1.76 + fly.y*.23;
-      transformed.xz += fly.zw * (fly.x * (.22 * sin(ripple) + .079 * cos(curl)));
-      transformed.y += fly.x * (.116 * sin(ripple + .3) + .042 * sin(curl));
-      vFold = .76 + .27 * cos(ripple + .35) - .16 * sin(curl) + .075 * fly.x;
-    `,
-      )
+      'uniform float seconds; attribute vec4 fly; attribute vec4 cut; varying float vFold;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', windVertex)
     shader.fragmentShader =
       'varying float vFold;\n' +
       shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= vFold;')
@@ -216,17 +232,31 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
     const xyz: number[] = [],
       uv: number[] = [],
       fly: number[] = [],
+      cut: number[] = [],
+      dye: number[] = [],
       faces: number[] = []
-    function grid(panel: number, n: number, m: number, point: (u: number, v: number) => number[]) {
+    function grid(
+      panel: number, n: number, m: number, point: (u: number, v: number) => number[],
+      inks?: readonly THREE.Color[],
+    ) {
       for (let j = 0; j <= m; j++)
         for (let i = 0; i <= n; i++) {
           const u = i / n,
             v = j / m,
             k = xyz.length / 3
-          const [x, y, z, phase, tx, tz, free = u] = point(u, v)
+          const [x, y, z, phase, tx, tz, free = u, seam = u, dir = 0, slack = .4, gust = phase] = point(u, v)
           xyz.push(x, y, z)
-          if (material === cloth) fly.push(free, phase, tx, tz)
-          uv.push(((panel % 4) + 0.018 + 0.964 * u) / 4, 1 - (Math.floor(panel / 4) + 0.018 + 0.964 * v) / 4)
+          if (material === cloth) {
+            fly.push(free, phase, tx, tz)
+            cut.push(seam, dir, slack, gust)
+            if (inks) {
+              const c = inks[i === 2 || i === 3 ? 1 : 0]
+              dye.push(Math.round(255 * c.r), Math.round(255 * c.g), Math.round(255 * c.b))
+            } else dye.push(255, 255, 255)
+          }
+          // Tint the plain linen in the centre of panel 7 for local pennants.
+          const across = inks ? .41 + .18 * u : .018 + .964 * u
+          uv.push(((panel % 4) + across) / 4, 1 - (Math.floor(panel / 4) + 0.018 + 0.964 * v) / 4)
           if (i < n && j < m) faces.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1)
         }
     }
@@ -235,7 +265,14 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-      if (fly.length) g.setAttribute('fly', new THREE.Float32BufferAttribute(fly, 4))
+      if (fly.length) {
+        g.setAttribute('fly', new THREE.Float32BufferAttribute(fly, 4))
+        g.setAttribute('cut', new THREE.Float32BufferAttribute(cut, 4))
+        g.setAttribute('color', new THREE.Uint8BufferAttribute(dye, 3, true))
+        // Include wind displacement in both camera and shadow frusta.
+        g.computeBoundingSphere()
+        g.boundingSphere!.radius += 1.6
+      }
       g.setIndex(faces.slice())
       const mesh = new THREE.Mesh(g, material)
       mesh.name = material === cloth ? 'summit-flags' : 'road-chalk'
@@ -244,7 +281,7 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
         mesh.userData.caster = true
       }
       group.add(mesh)
-      xyz.length = uv.length = faces.length = fly.length = 0
+      xyz.length = uv.length = faces.length = fly.length = cut.length = dye.length = 0
     }
     return { grid, flush }
   }
@@ -264,24 +301,15 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
           top - height * v,
           z + width * u,
           phase + u * 2.8 + 0.44 * Math.sin(fold),
-          scale, 0, v,
+          scale, 0, v, u, 0, .4, phase,
         ]
       })
     },
-    flag(s: number, x: number, y: number, z: number, dir: number, size: number, panel: number) {
-      const [tx, tz] = tangentAt(track, s)
-      flags.grid(panel, 14, 4, (u, v) => {
-        const d = dir * u * 1.68 * size
-        const a = size * (0.35 * u + 0.09 * u * Math.sin(u * 11 + s + v * 0.45))
-        return [
-          x + tx * a - tz * d,
-          y - size * (v + 0.24 * u + 0.047 * u * Math.sin(10 * u + s)),
-          z + tz * a + tx * d,
-          s + v * 1.1 + 0.26 * Math.sin(s + v * 3),
-          tx,
-          tz,
-        ]
-      })
+    flag(staff: Staff, s: number, dir: number, size: number, panel: number) {
+      flags.grid(panel, 14, 4, flyingCloth(staff, s, dir, size))
+    },
+    pennant(staff: Staff, s: number, dir: number, size: number, ink: string, band: string) {
+      flags.grid(7, 9, 2, flyingCloth(staff, s, dir, size, true), [new THREE.Color(ink), new THREE.Color(band)])
     },
     stencil(station: number, panel: number) {
       // Interpolate on the same road triangles as the tyre contact patch.

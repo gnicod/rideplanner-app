@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { banks, type Stage } from './tour-banks'
-import { cheerGLSL } from './spectator'
+import { cheerGLSL, supporterPose } from './spectator'
 import type { stageAudience } from './stage-audience'
 
 // A high, outward hand can carry a placard without covering the owner's
@@ -136,26 +136,40 @@ function model(board: boolean, stage: Stage, base: THREE.MeshLambertMaterial, sh
   const material = base.clone()
   material.vertexColors = true
   material.map = board ? paint(stage) : null
-  const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
-  function attach(sh: THREE.WebGLProgramParametersWithUniforms) {
+  // The shadow pass normally sets these on first use. Supply the same
+  // PCF variant at load time, including the placard atlas and hand pose.
+  const depth = new THREE.MeshDepthMaterial({
+    colorWrite: false,
+    map: material.map,
+    side: material.shadowSide ?? (material.side === THREE.DoubleSide
+      ? THREE.DoubleSide
+      : material.side === THREE.FrontSide ? THREE.BackSide : THREE.FrontSide),
+  })
+  depth.userData.warmShadow = true
+  function attach(sh: THREE.WebGLProgramParametersWithUniforms, lit: boolean) {
     Object.assign(sh.uniforms, shirts.userData.cheerClock)
     sh.vertexShader =
       cheerGLSL +
       '\nattribute vec3 grip;\n' +
-      sh.vertexShader.replace(
-        '#include <begin_vertex>',
+      supporterPose(
+        sh.vertexShader,
         `
       float phase = dot(instanceMatrix[3].xz, vec2(.691,.123));
       float beats = villageTime * (4.8 + 2.7 * fract(phase * .462)) + phase;
-      vec3 fist = cheer(vec3(grip.x*.468,1.894,-.192),grip.x,phase,beats);
-      vec3 transformed = position;
-      transformed.xy = turnPart(position.xy,vec2(0.),${board ? '.08*sin(phase)+.055*villageMotion*sin(beats)' : '.63*villageMotion*sin(1.8*beats)'});
-      transformed.xz = turnPart(transformed.xz,vec2(0.),-.53*grip.y);
+      vec3 unused = vec3(0.);
+      vec3 fist = cheer(vec3(grip.x*.468,1.894,-.192),grip.x,phase,beats,unused);
+      mat2 shake = partRotation(${board ? '.08*sin(phase)+.055*villageMotion*sin(beats)' : '.63*villageMotion*sin(1.8*beats)'});
+      mat2 turn = partRotation(-.53*grip.y);
+      transformed.xy = shake*transformed.xy;
+      transformed.xz = turn*transformed.xz;
+      objectNormal.xy = shake*objectNormal.xy;
+      objectNormal.xz = turn*objectNormal.xz;
       transformed += fist;
       #ifdef USE_MAP
         vMapUv.y += .25*(3.-grip.z);
       #endif
     `,
+        lit,
       )
   }
   const id = board ? 'card' : 'bell'
@@ -163,9 +177,9 @@ function model(board: boolean, stage: Stage, base: THREE.MeshLambertMaterial, sh
   depth.customProgramCacheKey = () => id + '-sun'
   material.onBeforeCompile = (sh, r) => {
     base.onBeforeCompile.call(material, sh, r)
-    attach(sh)
+    attach(sh, true)
   }
-  depth.onBeforeCompile = attach
+  depth.onBeforeCompile = (sh) => attach(sh, false)
   const views: THREE.BufferGeometry[] = []
   return {
     add(owner: THREE.InstancedMesh, holders: Holder[]) {

@@ -1,3 +1,4 @@
+import { crestFraction, passProfiles } from '../../race-profiles'
 import type { tourSites } from './tour-sites'
 
 export type Stage = keyof typeof tourSites
@@ -21,7 +22,7 @@ export const banks: Record<Stage, Day> = {
   'gt-reggio': ['EMILIA', 'pink', 'road', 0.12, 0.7],
   'gt-bobbio': ['BOBBIO', 'pink', 'pass', 0.164, 0.535, 0.795, 0.868, 0.934],
   'gt-milano': ['MILANO', 'pink', 'city', 0.294, 0.632],
-  'gt-aprica': ['GAVIA', 'pink', 'pass', 0.151, 0.445, 0.534, 0.854, 0.938],
+  'gt-aprica': ['APRICA', 'pink', 'pass', 0.151, 0.445, 0.534, 0.854, 0.938],
   'gt-veneto': ['DAI VO’!', 'pink', 'hill', 0.555, 0.752],
   'gt-campiglio': ['BRENTA', 'pink', 'pass', 0.183, 0.607, 0.756, 0.847, 0.924],
   'gt-sacile': ['FRIULI', 'pink', 'hill', 0.076, 0.656],
@@ -46,7 +47,7 @@ export const banks: Record<Stage, Day> = {
   'gt-capitole': ['TOLOSA', 'yellow', 'city', 0.256, 0.626],
   'gt-pau': ['BÉARN', 'yellow', 'road', 0.36, 0.694],
   'gt-portet': ['PORTET', 'yellow', 'pass', 0.232, 0.55, 0.678, 0.747, 0.849, 0.928],
-  'gt-laruns': ['AUPA!', 'yellow', 'pass', 0.245, 0.453, 0.52, 0.579, 0.649],
+  'gt-laruns': ['AUPA!', 'yellow', 'pass', 0.245, 0.453, 0.52, 0.579, 0.649, 0.789],
   'gt-libourne': ['GIRONDE', 'yellow', 'road', 0.264, 0.639],
   'gt-sacre-coeur': ['PARIS', 'yellow', 'city', 0.179, 0.549, 0.583, 0.846],
 }
@@ -54,6 +55,18 @@ export const banks: Record<Stage, Day> = {
 export function crowdBanks(key: Stage, total: number) {
   const [, , type, ...centres] = banks[key]
   const half = type === 'pass' ? 209 : type === 'hill' ? 103 : 72
+  // Keep the existing gatherings and fill gaps on the run-up to a
+  // pass. Share the space at the midpoint on shorter timed courses.
+  const profile = passProfiles[key]
+  const peaks = profile ? Object.values(profile.peaks).map(i => i / profile.grades.length)
+    : key === 'gt-portet' ? [crestFraction(key, 'Col du Soulor')!, crestFraction(key, 'Hourquette d’Ancizan')!]
+    : key === 'gt-mende' ? [crestFraction(key, 'Mont Aigoual')!] : []
+  for (const peak of peaks) {
+    const at = peak - 43 / total
+    if (at * total <= 100 || (1 - at) * total <= 160) continue
+    if (centres.every(f => Math.abs(f - at) * total > half * 0.52)) centres.push(at)
+  }
+  centres.sort((a, b) => a - b)
   return centres.map((f, i) => {
     const centre = f * total
     // Split neighbouring bends at their midpoint on the shortest rides.

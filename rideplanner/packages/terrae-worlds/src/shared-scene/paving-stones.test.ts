@@ -1,0 +1,105 @@
+import * as THREE from 'three'
+import { expect, it } from 'vitest'
+import { groundContacts } from './ground-contacts'
+import { pavingModel, pavingStones } from './paving-stones'
+import { supporter, supporterStance } from './spectator'
+import { pavementSection, pavingIndex } from './tour-roadside'
+
+const slab = { x: -12, y: 1, z: 12, length: 6.1, height: .28, width: 5.75, yaw: .71, pitch: .12 }
+
+it.each([true, false])('fits both shoes to a pitched panel across block boundaries, clap %s', (clap) => {
+  const index = pavingIndex()
+  index.add(slab)
+  index.add({ ...slab, y: 5 })
+  const mesh = new THREE.InstancedMesh(supporter(clap), new THREE.MeshBasicMaterial(), 1)
+  const pose = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, .6, -.08))
+    .scale(new THREE.Vector3(.94, .93, .93)).setPosition(-12, 1, 12)
+  mesh.setMatrixAt(0, pose)
+  index.settle(mesh)
+  const top = pavementSection(slab)
+  mesh.getMatrixAt(0, pose)
+  const foot = supporterStance(clap)
+  for (const s of [-1, 1]) {
+    const p = new THREE.Vector3(s * foot.x, 0, s * foot.z - foot.toe).applyMatrix4(pose)
+    expect(p.y).toBeCloseTo(top(p.x, p.z)!, 5)
+  }
+  expect(pose.elements[12]).toBe(-12)
+  expect(pose.elements[14]).toBe(12)
+})
+
+it('steps back from the kerb only with two supported feet and the same raised hand', () => {
+  const index = pavingIndex()
+  index.add({ ...slab, yaw: 0, pitch: 0 })
+  const mesh = new THREE.InstancedMesh(supporter(true), new THREE.MeshBasicMaterial(), 3)
+  const pose = new THREE.Matrix4().setPosition(-12, 1, 14.86)
+  mesh.setMatrixAt(0, pose)
+  mesh.setMatrixAt(1, pose.clone().setPosition(-11, 1, 14.86))
+  mesh.setMatrixAt(2, pose.clone().setPosition(-12, 4.1, 14.86))
+  index.settle(mesh, (x, z) => x === -12 || z > 14.8 ? 1 : -1)
+  mesh.getMatrixAt(0, pose)
+  expect(pose.elements[14]).toBeLessThan(14.8)
+  expect(pose.elements[13]).toBeCloseTo(1.14, 6)
+  mesh.getMatrixAt(1, pose)
+  expect(pose.elements[14]).toBeCloseTo(14.86, 5)
+  mesh.getMatrixAt(2, pose)
+  expect(pose.elements[13]).toBeCloseTo(4.1, 5)
+  expect(pose.elements[14]).toBeCloseTo(14.86, 5)
+})
+
+it('keeps the kerb at local +Z, reuses ground shade and releases the shared tile', () => {
+  const model = pavingModel()
+  expect(model.groups).toHaveLength(0)
+  const { uv, normal, position } = model.attributes
+  for (let i = 0; i < uv.count; i++) {
+    if (normal.getY(i) > 0) expect(uv.getY(i)).toBeCloseTo(.5 - position.getZ(i))
+    if (normal.getY(i) === 0) expect(uv.getY(i)).toBeLessThan(.053)
+  }
+  const contacts = groundContacts(new THREE.MeshLambertMaterial(), { roadLighting: false })
+  const m = pavingStones(new THREE.MeshLambertMaterial(), contacts.footprint)
+  const sh = { uniforms: {} as Record<string, { value: THREE.Texture }>,
+    vertexShader: '#include <begin_vertex>', fragmentShader: '#include <color_fragment>' }
+  m.onBeforeCompile(sh as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer)
+  expect(sh.uniforms.walkShade.value).toBe(contacts.footprint.texture)
+  expect(sh.vertexShader).toContain('instanceMatrix * slab')
+  const tile = sh.uniforms.stoneTile.value
+  expect(tile.generateMipmaps).toBe(true)
+  expect(tile.format).toBe(THREE.RedFormat)
+  let released = 0
+  tile.addEventListener('dispose', () => released++)
+  m.dispose()
+  expect(released).toBe(1)
+  contacts.dispose()
+})
+
+it('preserves identical contact shade when skipping window light during daylight', () => {
+  const day = groundContacts(new THREE.MeshLambertMaterial(), { roadLighting: false })
+  const night = groundContacts(new THREE.MeshLambertMaterial())
+  const home = new THREE.InstancedMesh(new THREE.BoxGeometry(7, 6, 9), new THREE.MeshBasicMaterial(), 1)
+  home.name = 'house'
+  for (const field of [day, night]) {
+    field.register(home, false)
+    field.update(0, 0)
+  }
+  expect(day.footprint.texture.image.data).toEqual(night.footprint.texture.image.data)
+  expect(day.roadLight.texture.version).toBe(0)
+  expect(night.roadLight.texture.version).toBeGreaterThan(0)
+  day.update(0, 0, -6)
+  expect(day.roadLight.texture.version).toBeGreaterThan(0)
+  expect(day.roadLight.texture.image.data).toEqual(night.roadLight.texture.image.data)
+  day.dispose()
+  night.dispose()
+})
+
+it('lifts the front row from a low verge without sinking a higher path into a lower one', () => {
+  const index = pavingIndex()
+  index.add({ ...slab, yaw: 0, pitch: 0 })
+  const mesh = new THREE.InstancedMesh(supporter(), new THREE.MeshBasicMaterial(), 2)
+  const pose = new THREE.Matrix4().setPosition(-12, .55, 12)
+  mesh.setMatrixAt(0, pose)
+  mesh.setMatrixAt(1, pose.clone().setPosition(-12, 1.75, 12))
+  index.settle(mesh)
+  mesh.getMatrixAt(0, pose)
+  expect(pose.elements[13]).toBeCloseTo(1.14, 5)
+  mesh.getMatrixAt(1, pose)
+  expect(pose.elements[13]).toBe(1.75)
+})
