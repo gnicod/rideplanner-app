@@ -6,7 +6,12 @@
 export const LAYERS = ['wind', 'tyres', 'freewheel', 'birds', 'insects', 'water', 'village', 'cowbells', 'rain', 'crowd', 'engines', 'peloton', 'radio'] as const
 export type LayerId = (typeof LAYERS)[number]
 
+export const DIRECTOR_LEVELS = ['off', 'essential', 'regular', 'frequent'] as const
+export type DirectorLevel = (typeof DIRECTOR_LEVELS)[number]
+
 export interface SoundSettings {
+  /** Spoken instructions in races. Does not change the team's tactics or the start signal. */
+  director: DirectorLevel
   /** 0..1 */
   master: number
   muted: boolean
@@ -18,6 +23,7 @@ export const SOUND_KEY = 'rideplanner:sound'
 export const RADIO_VOICE_KEY = 'rideplanner:race-radio-voice'
 
 export const DEFAULT_SOUND: SoundSettings = {
+  director: 'regular',
   master: 0.7,
   muted: false,
   layers: { wind: 1, tyres: 1, freewheel: 1, birds: 1, insects: 1, water: 1, village: 1, cowbells: 1, rain: 1, crowd: 1, engines: 1, peloton: 1, radio: 1 },
@@ -31,7 +37,8 @@ export function parseSound(raw: unknown): SoundSettings {
   const l = (o.layers && typeof o.layers === 'object' ? o.layers : {}) as Record<string, unknown>
   const layers = { ...DEFAULT_SOUND.layers }
   for (const id of LAYERS) layers[id] = clamp01(l[id], DEFAULT_SOUND.layers[id])
-  return { master: clamp01(o.master, DEFAULT_SOUND.master), muted: o.muted === true, layers }
+  const director = DIRECTOR_LEVELS.find(level => level === o.director) ?? DEFAULT_SOUND.director
+  return { director, master: clamp01(o.master, DEFAULT_SOUND.master), muted: o.muted === true, layers }
 }
 
 export function readSound(storage: Pick<Storage, 'getItem'> | null): SoundSettings {

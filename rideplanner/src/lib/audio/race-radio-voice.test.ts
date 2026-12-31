@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { RADIO_VARIANTS, type RadioKey } from '../race/race-view'
 import { FakeAudioContext } from './fake-audio-context'
 import { raceRadio, transmission } from './race-radio-voice'
-import { getRadioVoice, resetSoundStore, setRadioVoice } from './sound-settings'
+import { getRadioVoice, resetSoundStore, setRadioVoice, setSound } from './sound-settings'
 
 afterEach(() => {
   resetSoundStore()
@@ -73,5 +73,18 @@ it('can recover from an offline miss and reuses decoded clips without repeating 
   await radio.play(call, true)
   expect(ctx.sources).toHaveLength(2)
   expect(fetchClip).toHaveBeenCalledTimes(2)
+  radio.dispose()
+})
+
+it('cancels a pending transmission when the director is switched off mid-race', async () => {
+  const { ctx, radio } = setup()
+  const pending = radio.play(call, true)
+  setSound({ director: 'off' })
+  await pending
+  expect(ctx.sources).toHaveLength(0)
+  expect(getRadioVoice()).toBe(true)
+  setSound({ director: 'regular' })
+  await radio.play(call, false)
+  expect(ctx.sources).toHaveLength(1)
   radio.dispose()
 })

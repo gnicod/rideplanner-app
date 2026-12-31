@@ -186,6 +186,15 @@ const EN = {
   soundEngines: 'Moto and cars',
   soundPeloton: 'Peloton',
   soundRadio: 'Race radio',
+  directorCalls: 'Race director · Call frequency',
+  directorLevel: { off: 'Off', essential: 'Key moments', regular: 'Regular', frequent: 'Frequent' },
+  directorSilent: 'No radio calls. Team tactics and the start signal stay active.',
+  directorMuted: 'Turn on spoken race radio and raise both master and radio volume to hear calls.',
+  directorHint: {
+    essential: 'Team orders, personal alerts and the finish.',
+    regular: 'Adds nearby attacks, points and tactical advice.',
+    frequent: 'More race updates and reminders on climbs and the run-in.',
+  },
   soundRadioVoice: 'Spoken race radio (DS voice)',
 }
 
@@ -366,6 +375,15 @@ const FR: Strings = {
   soundEngines: 'Moto et voitures',
   soundPeloton: 'Peloton',
   soundRadio: 'Radio course',
+  directorCalls: 'Directeur sportif · Fréquence des appels',
+  directorLevel: { off: 'Aucun appel', essential: 'Moments clés', regular: 'Régulière', frequent: 'Fréquente' },
+  directorSilent: 'La tactique d’équipe et le signal de départ restent actifs.',
+  directorMuted: 'Active la voix du DS et le son, puis monte le volume général et celui de la radio.',
+  directorHint: {
+    essential: 'Consignes, alertes personnelles et arrivée.',
+    regular: 'Ajoute les attaques proches, les points et les conseils tactiques.',
+    frequent: 'Plus de nouvelles de la course et de rappels dans les cols et le final.',
+  },
   soundRadioVoice: 'Radio course parlée (voix DS)',
 }
 
@@ -544,6 +562,15 @@ const ES: Strings = {
   soundEngines: 'Moto y coches',
   soundPeloton: 'Pelotón',
   soundRadio: 'Radio de carrera',
+  directorCalls: 'Director deportivo · Frecuencia de avisos',
+  directorLevel: { off: 'Sin avisos', essential: 'Momentos clave', regular: 'Normal', frequent: 'Frecuente' },
+  directorSilent: 'La táctica del equipo y la señal de salida siguen activas.',
+  directorMuted: 'Activa la voz del director y el sonido. Sube el volumen general y el de la radio.',
+  directorHint: {
+    essential: 'Órdenes, alertas personales y llegada.',
+    regular: 'Añade ataques cercanos, puntos y consejos tácticos.',
+    frequent: 'Más avisos de carrera y recordatorios en los puertos y en la recta final.',
+  },
   soundRadioVoice: 'Radio hablada (voz director)',
 }
 

@@ -2,7 +2,7 @@ import { SwitchIndicator } from '../ui/SwitchIndicator'
 import { Fragment } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { LAYERS, setRadioVoice, setSound } from '../../lib/audio/sound-settings'
+import { DIRECTOR_LEVELS, LAYERS, setRadioVoice, setSound } from '../../lib/audio/sound-settings'
 import { layerKey, useRadioVoice, useSoundSettings } from './use-sound-settings'
 
 /**
@@ -51,6 +51,26 @@ export function SoundSettings({ variant }: { variant: 'sheet' | 'garage' }) {
         <span className="text-left text-[14px]">{t('world3d.soundRadioVoice')}</span>
         <SwitchIndicator checked={voice} />
       </button>
+      <label className={`mt-2 flex flex-col gap-1 text-[14px] ${text}`}>
+        <span>{t('world3d.directorCalls')}</span>
+        <select
+          data-testid="director-frequency"
+          aria-label={t('world3d.directorCalls')}
+          className={`min-h-11 w-full rounded-lg border px-3 focus-visible:outline-2 ${dark ? 'border-white/25 bg-[#19212e] focus-visible:outline-white' : 'border-border bg-bg-sunken focus-visible:outline-accent'}`}
+          value={s.director}
+          onChange={event => {
+            const director = DIRECTOR_LEVELS.find(level => level === event.target.value)
+            if (director) setSound({ director })
+          }}
+        >
+          {DIRECTOR_LEVELS.map(level => <option key={level} value={level}>{t(`world3d.directorLevel.${level}`)}</option>)}
+        </select>
+        <span className={`text-[13px] ${muted}`}>
+          {t(s.director === 'off' ? 'world3d.directorSilent'
+            : !voice || s.muted || !s.master || !s.layers.radio ? 'world3d.directorMuted'
+              : `world3d.directorHint.${s.director}`)}
+        </span>
+      </label>
     </div>
   )
   return (

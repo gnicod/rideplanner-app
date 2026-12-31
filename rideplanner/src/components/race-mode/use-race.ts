@@ -4,9 +4,9 @@ import { nationalChampionships } from '../../lib/race/nationals'
 import { requestOrder } from '../../lib/race/team-director'
 import type { Command } from '../../lib/race/team-commands'
 import { readHierarchy, saveHierarchy } from '../../lib/race/team-season'
-import { Director, readMove } from '../../lib/race/director'
+import { RadioPlan, type Instruction } from '../../lib/race/radio-plan'
+import { getSound } from '../../lib/audio/sound-settings'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
-import { finaleCall } from '../../lib/race/finale-call'
 import { readPlayerTeam } from '../../lib/race/player-team'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,7 +20,7 @@ import { createRace, estimatedRaceFtp, fastForwardToUserStart, hopWheel, runToEn
 import type { RaceWeather } from '../../lib/race/wind'
 import type { RaceFormat } from '../../lib/race/itt'
 import { raceProps, ttProp, type RaceProps } from '../../lib/race/props'
-import { pelotonAudioAt, raceGroupInCameraRange, raceHud, racerPositions, radioFor, resultLines, type RaceHud, type ResultLine } from '../../lib/race/race-view'
+import { pelotonAudioAt, raceGroupInCameraRange, raceHud, racerPositions, resultLines, type RaceHud, type ResultLine } from '../../lib/race/race-view'
 import type { RadioCueKind } from '../../lib/audio/ambient-synth'
 import { DEFAULT_DIFFICULTY, difficultyOf, type RaceDifficulty } from '../../lib/race/difficulty'
 import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp } from '../../lib/race/adaptive-ftp'
@@ -41,8 +41,6 @@ export const FIELD_SIZES = [10, 20, 40] as const
 export const MIXES: PersonalityMix[] = ['balanced', 'climbers', 'sprinters', 'chaos']
 export const TEAMMATES = [0, 2, 4] as const
 
-/** Race-radio lines not about the user: at most one this often (ms) */
-const RADIO_EVERY_MS = 4000
 /** HUD refresh, ms of wall time */
 const HUD_EVERY_MS = 250
 /** The world's rider and the trainer get a new draft factor when it moves this much */
@@ -220,9 +218,7 @@ export function useRace(
   const racingSentRef = useRef(false)
   const vmaxRef = useRef(0)
   const hudAt = useRef(0)
-  const launchUntil = useRef(0)
-  const tactics = useRef(new Director())
-  const radioAt = useRef(0)
+  const radio = useRef<RadioPlan | null>(null)
   // The headless finish changes every rider's distance. Keep the last visible
   // bunch for the roll through the arch, independent of the final standings.
   const roll = useRef<{ at: number; field: RacerPosition[]; winner: number; team: number; line: number } | null>(null)
@@ -239,39 +235,10 @@ export function useRace(
   const setupRef = useRef(setup)
   useEffect(() => { setupRef.current = setup })
 
-  const heard = useRef(0)
-  const directorRadio = useCallback((r: Race) => {
-    const ds = r.data.director
-    if (!ds || ds.serial === heard.current) return
-    heard.current = ds.serial
-    radioAt.current = Date.now()
-    onRadioRef.current?.('urgent', { key: `team${ds.call}`, variant: 0, language: i18n.language })
-  }, [i18n])
-
-  const say = useCallback((r: Race, events: ReturnType<typeof step>['events']) => {
-    const now = Date.now()
-    let selected: ReturnType<typeof radioFor> = null
-    for (const event of events) {
-      // The race event is for the leader. Our director follows the player's wheel.
-      if (event.type === 'flammeRouge' || event.type === 'finish') continue
-      if (event.type === 'attack') {
-        const { field, userId, riders } = r.data
-        if (event.group !== riders[userId].group || field.riders[event.rider].team === field.riders[userId].team) continue
-        const plan = readMove(r)
-        if (plan === 'cover' || plan === 'shelter' || plan === 'helper') continue
-      }
-      const line = radioFor(r, event)
-      if (!line || (!line.you && now - radioAt.current < RADIO_EVERY_MS)) continue
-      if (!selected || line.you) selected = line
-    }
-    if (!selected) return
-    const { key, you, variant } = selected
-    const warning = key === 'blownYou' || key === 'droppedYou' || key === 'ttCaught'
-    radioAt.current = now
-    onRadioRef.current?.(warning ? 'warn' : you ? 'urgent' : 'info', {
-      key, variant,
-      language: i18n.language,
-    })
+  const transmit = useCallback((call?: Instruction) => {
+    if (!call) return
+    const { kind, key, variant } = call
+    onRadioRef.current?.(kind, { key, variant, language: i18n.language })
   }, [i18n])
 
   const finish = useCallback((r: Race) => {
@@ -286,7 +253,7 @@ export function useRace(
     roll.current = { at: performance.now(), field, winner, team, line: offsetRef.current + r.course.length }
     const teamWin = team >= 0 && team === r.data.field.riders[r.data.userId].team
     // A provisional first across the line can change in a time trial or photo finish.
-    if (me?.finished) onRadioRef.current?.('urgent', {
+    if (me?.finished && getSound().director !== 'off') onRadioRef.current?.('urgent', {
       key: me.position === 1 ? 'victory' : teamWin ? 'teamWin' : 'finish', variant: 0, language: i18n.language,
     })
     const calc = r.data.adaptive ? estimatedRaceFtp(r) : null
@@ -333,22 +300,7 @@ export function useRace(
         const before = r.course.length - rider.d
         const f = step(r, simDt, powerRef.current, usS - offsetRef.current)
         if (tv.current && f.events.length) director.current?.push(f.events)
-        const remaining = r.course.length - rider.d
-        const cue = finaleCall(before, remaining, rider.d, r.data.riders, !!r.data.tt)
-        if (cue) {
-          radioAt.current = Date.now()
-          if (cue === 'launch') launchUntil.current = radioAt.current + 2800
-          onRadioRef.current?.('urgent', { key: cue, variant: 0, language: i18n.language })
-        } else if (!rider.finished && Date.now() >= launchUntil.current) {
-          if (r.data.director) directorRadio(r)
-          else if (f.events.length) say(r, f.events)
-          const now = Date.now()
-          const advice = !r.data.director && remaining > 250 && tactics.current.update(r, now - radioAt.current >= 6000)
-          if (advice) {
-            radioAt.current = now
-            onRadioRef.current?.('info', { key: advice, variant: 0, language: i18n.language })
-          }
-        }
+        transmit(radio.current?.update(r, f.events, before, getSound().director))
         // The user's air (draft × wind) and speed cap (a wet descent), for the world's physics
         const phys = userPhysics(r)
         const draft = phys.cdaK
@@ -397,7 +349,7 @@ export function useRace(
       }
       return stream
     }
-  }, [race, results, say, finish, t, i18n, directorRadio])
+  }, [race, results, finish, t, transmit])
 
   const start = useCallback((profile: ElevationSample[], offsetM: number, world?: RaceWorld) => {
     setArmed(false)
@@ -472,10 +424,8 @@ export function useRace(
     countdownRef.current = 'grid'
     setCountdown('grid')
     offsetRef.current = offsetM
-    tactics.current = new Director()
-    radioAt.current = launchUntil.current = 0
-    heard.current = 0
-    directorRadio(r)
+    radio.current = new RadioPlan()
+    transmit(radio.current?.order(r, getSound().director))
     raceRef.current = r
     doneRef.current = null
     focusGroupRef.current = null
@@ -489,7 +439,7 @@ export function useRace(
     }
     setHud(initial)
     setRace(r)
-  }, [t, history, directorRadio, ucrRanks])
+  }, [t, history, transmit, ucrRanks])
 
   // The ramp countdown: one a second, then the go shown for a moment
   useEffect(() => {
@@ -562,7 +512,7 @@ export function useRace(
       const r = raceRef.current
       if (!r || countdownRef.current || !r.data.director) return
       requestOrder(r, cmd)
-      directorRadio(r)
+      transmit(radio.current?.order(r, getSound().director))
       setHud(raceHud(r))
     },
     hopWheel: (dir) => {
