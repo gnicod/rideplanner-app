@@ -1,6 +1,8 @@
 # What we learned optimizing the Tour and Giro rides
 
-**Keep the game uncapped by default.** On the Intel HD Graphics 620 laptop, a 30 fps limiter lowered the average frame rate and left the slow frames on the climbs largely unchanged. We kept the full crowd, live audio, rider group, shadows and effects. The strongest lead is GPU time. At Monte Zoncolan we measured 27.46 ms of GPU work per frame against a 16.7 ms target.
+**Target 30 FPS while riding.** For the Tour, Giro and other rides rendered by the shared scene or Atelier, this is the default. In **Light → Frame rate while riding** choose **30 FPS** or **Uncapped**. The choice takes effect during a ride and is remembered locally. The separate World v2 renderer keeps its own clock.
+
+The first refresh-skipping limiter in the table below struggled on crowded climbs. The current scheduler uses a deadline for each draw. See [the timing comparison](#target-30-fps-and-measure-delivery) for the distinction between starting a draw and presenting a frame.
 
 ## Why the average was misleading
 
@@ -702,3 +704,43 @@ For each location on the Intel HD 620, alternate the old and new builds in both 
 | Mean | 37.83 | 38.39 | 34.51 | 33.45 |
 
 Across the 16 measured runs no frame exceeded 100 ms. Two samples per build at each location give a spot check. Most of the average benefit came from Paris. On the three climbs, the mean moved from 36.92 to 36.98 FPS. Laruns had a slightly worse p95 even as its mean FPS improved. The more detailed runners added about 32,000 submitted triangles per frame on Zoncolan and Mende. The full ride absorbed most of the colour saving on climbs, with no change in population or resolution. A 60 FPS target still requires the whole frame to fit in 16.67 ms.
+
+## Target 30 FPS and measure delivery
+
+The 30 FPS choice is a cadence target. A slow GPU or a busy compositor can still miss a frame. Keep the uncapped option for riders who prefer it and for throughput profiling.
+
+Start the first deadline near the browser clock on a 60 Hz display, then carry forward the fractional part of 1000 / 30 ms. Schedule the next draw before starting the current one. After a significant miss, start a fresh period to avoid a fast catch-up frame. Submit timed WebGL draws with a non-blocking flush. Return to animation callbacks for the loading screen, preview, pause and finished state. A visibility change resets the clock and a disposed scene cancels its pending wake-up.
+
+The simulation uses the real elapsed time with the original 50 ms safety limit. Keep the measured intervals in the HUD. For automatic graphics, an on-time frame includes deliberate idle time. Use measured work when available, a neutral estimate when GPU queries are unavailable and the elapsed interval on missed deadlines. The cap itself changes no detail tier, shadow size, crowd placement, rider count or audio mix.
+
+### Reproduce the comparison
+
+With the Vite review page served locally, run each setting separately. Omit FRAME_RATE for the previous uncapped throughput test. Enable GPU profiling only in a separate run. For manual checks the query settings are `w3dfps=30` and `w3dfps=uncapped`.
+
+```sh
+for rate in uncapped 30; do
+  FRAME_RATE="$rate" DETAIL=ultra POST=full RIDE_AUDIO=1 FIELD_SIZE=40 VIEWPORT=1408x792 MINUTES=20 WARM_MS=2500 SAMPLE_MS=8200 \
+    node tools/grand-tour-review/benchmark.mjs "/tmp/ride-$rate" http://localhost:5173 19 34 39 41
+done
+```
+
+Use the same rider, power (445 W) and camera station. Alternate which mode starts first across locations. Verify the scene and output dimensions, 4096 shadows, 40 racers, the inventories of roadside people and held items, and active sound. Each row here is one short sample per mode on the HD 620 with hardware rendering in headless Chrome.
+
+Measure three clocks. Draw starts track the game update. Submissions track when the game finishes issuing render commands. The browser observer counts at most one new draw per animation callback. It can miss intermediate draws. None of these directly measures physical monitor scanout.
+
+| Stage | Draw starts FPS | Submitted FPS | Browser FPS | Browser p95 ms | Browser gaps 30–37 ms | Longest browser gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Monte Zoncolan, uncapped | 34.0 | 34.0 | 34.0 | 41.4 | 22.9% | 64.9 |
+| Monte Zoncolan, 30 FPS | 30.0 | 30.0 | 29.2 | 45.0 | 66.7% | 69.9 |
+| Mende, uncapped | 37.2 | 37.2 | 37.2 | 38.3 | 14.1% | 59.1 |
+| Mende, 30 FPS | 30.0 | 29.9 | 29.8 | 41.4 | 73.1% | 48.6 |
+| Ossau · Laruns, uncapped | 35.5 | 35.4 | 35.4 | 41.2 | 17.2% | 52.8 |
+| Ossau · Laruns, 30 FPS | 30.0 | 29.9 | 28.8 | 46.2 | 61.9% | 120.9 |
+| Paris, uncapped | 39.0 | 39.1 | 39.1 | 35.1 | 16.5% | 48.4 |
+| Paris, 30 FPS | 30.0 | 30.0 | 29.7 | 40.3 | 76.2% | 65.4 |
+
+Across the four timed routes with the target on, 99.9% of draw starts fell in the 30–37 ms band. The browser counted 29.36 FPS with 69.5% of gaps in that band, compared with 36.41 FPS and 17.6% uncapped. The browser p95 went from 39.6 to 43.4 ms and the standard deviation rose from 6.14 to 6.92 ms. More frames arrived close to 33.3 ms, but the long gaps got worse. The two additional Auto tests on Zoncolan and Mende retained full effects and 1408 × 792.
+
+Laruns had a 120.9 ms browser gap while no draw submission interval exceeded 54.2 ms. A separate 8.5 s Chrome compositor trace on the same section recorded 30 draws per second and 28.5 displayed frames per second with a longest display interval of 83.1 ms. The uncapped trace recorded 33.5 displayed frames per second and a longest interval of 59.1 ms. Trace overhead and run-to-run variation matter. Use the browser and compositor measurements alongside the game clock before claiming a stable lock.
+
+A 30-second repeat on Laruns covered 342 m with all 40 riders, 10,081 summit fans on the route and full effects. It yielded 900 draw intervals but only 844 browser intervals. Draw starts averaged 29.99 FPS with a 34.3 ms p95. Browser observations averaged 28.12 FPS with a 57.2 ms p95 and an 80.6 ms maximum. Use that longer test to check improvements in presentation. A stable simulation by itself did not guarantee even delivery.

@@ -121,6 +121,11 @@ window.snap = async (index, options = {}) => {
   const detail = gpu ? detailFor(options.benchmark.detail ?? 'auto', gpu) : options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium
   const post = options.benchmark?.post ?? 'auto'
   const effects = []
+  // The display observer below can see only the latest draw in a refresh.
+  // Keep the game clock too, so missed refreshes remain visible in both series.
+  const rate = options.benchmark?.frameRate
+  const starts = [], submits = []
+  let measuring = false
   let audioProbe
   const setupStart = performance.now()
   const world = createWorld(document.body, route, points, {
@@ -136,6 +141,13 @@ window.snap = async (index, options = {}) => {
     gpuRenderer: gpu?.renderer,
     detail,
     quality: post,
+    frameRate: rate ? () => rate : undefined,
+    onRideDraw: rate ? started => {
+      if (measuring) {
+        starts.push(started)
+        submits.push(performance.now())
+      }
+    } : undefined,
     onStats: gpu ? ({ quality }) => {
       if (effects.at(-1) !== quality) effects.push(quality)
     } : undefined,
@@ -254,6 +266,7 @@ window.snap = async (index, options = {}) => {
       const finish = profiler?.profileRide(renderer, root)
       let profile, endM
       try {
+        measuring = true
         while (last - start < durationMs) {
           const now = await frame()
           if (lost) checkGraphics()
@@ -266,6 +279,7 @@ window.snap = async (index, options = {}) => {
           sizes.add(dev.sceneSize())
           outputSizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
         }
+        measuring = false
         endM = dev.at()
       } finally {
         if (finish) profile = await finish()
@@ -282,7 +296,9 @@ window.snap = async (index, options = {}) => {
         crowdBuffers.slots += m.instanceMatrix.count
         crowdBuffers.bytes += m.instanceMatrix.array.byteLength + m.instanceColor.array.byteLength
       })
-      return { photo, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
+      const gaps = times => times.slice(1).map((t, i) => t - times[i])
+      const pacing = rate ? { rate, starts: gaps(starts), submits: gaps(submits) } : undefined
+      return { photo, pacing, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
         field: { size: fieldSize, opponentsAtStart, opponentsAtEnd: opponents() },
         startup: { setupMs, firstDrawMs, warmup },
         graphics: {

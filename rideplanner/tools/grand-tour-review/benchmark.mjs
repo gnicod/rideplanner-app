@@ -8,6 +8,8 @@ const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
 // GPU_PROFILE=1 node tools/grand-tour-review/benchmark.mjs /tmp/profile http://localhost:5173 19 39 34
 // Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
 const gpuProfile = process.env.GPU_PROFILE === '1'
+const frameRate = process.env.FRAME_RATE
+if (frameRate !== undefined && !['30', 'uncapped'].includes(frameRate)) throw Error('Use FRAME_RATE=30 or uncapped')
 const audio = process.env.RIDE_AUDIO === '1'
 const detail = process.env.DETAIL ?? 'auto'
 const post = process.env.POST ?? 'auto'
@@ -70,7 +72,7 @@ try {
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
-        benchmark: { fieldSize, detail, post, viewport, warmMs, durationMs, gpuProfile, audio, audit: process.env.ROADSIDE_AUDIT === '1', settleFrames: mixed ? 6 : 2 },
+        benchmark: { fieldSize, frameRate, detail, post, viewport, warmMs, durationMs, gpuProfile, audio, audit: process.env.ROADSIDE_AUDIT === '1', settleFrames: mixed ? 6 : 2 },
         ride: true,
         bunch: race,
         raceLines: race,
@@ -85,6 +87,9 @@ try {
     if (info.field.size > 1 && (info.field.size !== fieldSize || !info.field.opponentsAtStart))
       throw Error('Unexpected race field on ' + info.name)
     console.log(info.name, 'field', info.field)
+    if (info.pacing && !gpuProfile) {
+      console.log(index, info.pacing.rate, 'draw starts', summarize(info.pacing.starts), 'submissions', summarize(info.pacing.submits))
+    }
     const result = { index, position, minutes, ...info, ...(gpuProfile ? {} : summarize(intervals)) }
     const file = join(out, String(index).padStart(2, '0'))
     await writeFile(file + '.png', Buffer.from(photo.split(',')[1], 'base64'))

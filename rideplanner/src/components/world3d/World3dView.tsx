@@ -1,3 +1,4 @@
+import { readRideFrameRate, writeRideFrameRate, type RideFrameRate } from '../../lib/world3d/frame-pacer'
 import { RIDE_THEME } from './ride-theme'
 import { nationalChampionships } from '../../lib/race/nationals'
 import type { SendRadio } from '../../companion/radio'
@@ -630,6 +631,13 @@ export default function World3dView({ initialRace, points, around, onCross, init
   // TV cameras while riding (tv-camera.ts): frequency remembered per device
   const [tvPick, setTvPick] = useState<TvPick>(() => readTvPick(typeof window !== 'undefined' ? safeStorage() : null))
   const tvRef = useRef(tvPick)
+  const [frameRate, setFrameRate] = useState(() => readRideFrameRate(safeStorage(), query?.get('w3dfps')))
+  const frameRateRef = useRef(frameRate)
+  const pickFrameRate = (rate: RideFrameRate) => {
+    frameRateRef.current = rate
+    setFrameRate(rate)
+    writeRideFrameRate(safeStorage(), rate)
+  }
   const raceFocusRef = useRef<number | null>(null)
   raceFocusRef.current = race.focusedGroup
   const pickTv = (p: TvPick) => {
@@ -929,6 +937,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
             : (resumeM ?? lastDistRef.current ?? (Number.isFinite(startKm) ? startKm * 1000 : 0))
           const worldOpts: WorldOptions = {
             raceRoad: () => raceRoad.current,
+            frameRate: () => frameRateRef.current,
             riderKit,
             endpoints: ENDPOINTS,
             gpuRenderer: gpu.renderer,
@@ -1010,6 +1019,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
         // The world streams in around the start; the view shows it once that ground is built
         const worldOpts: WorldOptions = {
           raceRoad: () => raceRoad.current,
+          frameRate: () => frameRateRef.current,
           riderKit,
           endpoints: ENDPOINTS,
           gpuRenderer: gpu.renderer,
@@ -1955,6 +1965,8 @@ export default function World3dView({ initialRace, points, around, onCross, init
           liveSky={liveSky}
           detailPick={detailPick}
           onDetail={pickDetail}
+          frameRate={useV2 ? undefined : frameRate}
+          onFrameRate={pickFrameRate}
           autoDetail={autoDetail}
           vegetation={useV2 ? {
             checked: vegetation,
