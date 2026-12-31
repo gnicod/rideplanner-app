@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene'
 import { RIDE_THEME } from './ride-theme'
-import { creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
+import { groupGradeSamples, creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
@@ -105,6 +105,20 @@ describe('Ride display', () => {
     expect(shader).toContain('!all(lessThanEqual(c, vec3(1e30)))')
     expect(shader).toContain('fallback, bvec3(invalid)')
     expect(shader).not.toContain('return badf(c.r)')
+    expect(shader.match(/<= 0x42800000u/g)).toHaveLength(2)
+    expect(shader).toContain('centre = sane(centre, hazeColor, 64.0)')
+    expect(shader).toContain('sane(wide, vec3(0.0), 64.0)')
+    expect(groupGradeSamples(shader)).toBe(shader)
+    const light = shader.replace('const float useWide = 1.0;', 'uniform float useWide;')
+    expect(groupGradeSamples(light)).toBe(light)
+    // Every non-finite bit pattern must miss, including signed NaNs.
+    const raw = new Uint32Array([0, 1, 0x3f800000, 0x42800000, 0x42800001, 0x80000000,
+      0x80800000, 0x7f7fffff, 0x7f800000, 0xff800000, 0x7fc00000, 0xffc00001])
+    const values = new Float32Array(raw.buffer)
+    for (let i = 0; i < raw.length; i++) {
+      const value = values[i]
+      expect(raw[i] <= 0x42800000).toBe(Number.isFinite(value) && value >= 0 && value <= 64 && !Object.is(value, -0))
+    }
     post.dispose()
     start.dispose()
   })

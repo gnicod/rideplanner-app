@@ -156,6 +156,54 @@ vec3 sane(vec3 c, vec3 fallback, float cap){
   return mix(min(max(c, vec3(0.0)), vec3(cap)), fallback, bvec3(invalid));
 }`
 
+// On a full ride the grade reads two bloom levels and five clarity
+// samples. For non-negative floats the unsigned bit pattern increases
+// with the value. A single maximum below or equal to 64 (0x42800000)
+// therefore proves that every channel is finite and already in range.
+// A sign bit, NaN, infinity or hot highlight takes the original path.
+// Keep every texture read outside the new branches for valid derivatives.
+const bloomSamples = `  vec3 bl = sane(texture2D(tBloom, vUv).rgb, vec3(0.0), 64.0);
+  if (useWide > 0.5) bl = bl * 0.6 + sane(texture2D(tBloomWide, vUv).rgb, vec3(0.0), 64.0) * 0.6;`
+const claritySamples = `        vec3 clAvg = (sane(texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb, hazeColor, 64.0)
+                    + sane(texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb, hazeColor, 64.0)
+                    + sane(texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb, hazeColor, 64.0)
+                    + sane(texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb, hazeColor, 64.0)) * 0.25;
+        float clAvgL = dot(clAvg, LUMA);
+        float clCenL = dot(sane(col4.rgb, hazeColor, 64.0), LUMA);`
+
+export function groupGradeSamples(source: string) {
+  if (!source.includes(bloomSamples) || !source.includes(claritySamples) ||
+      !source.includes('const float useWide = 1.0;')) return source
+  return source
+    .replace(bloomSamples, `  vec3 narrow = texture2D(tBloom, vUv).rgb;
+  vec3 wide = texture2D(tBloomWide, vUv).rgb;
+  uvec3 bright = max(floatBitsToUint(narrow), floatBitsToUint(wide));
+  vec3 bl;
+  if (max(max(bright.x, bright.y), bright.z) <= 0x42800000u) {
+    bl = narrow * 0.6 + wide * 0.6;
+  } else {
+    bl = sane(narrow, vec3(0.0), 64.0) * 0.6 + sane(wide, vec3(0.0), 64.0) * 0.6;
+  }`)
+    .replace(claritySamples, `        vec3 leftTap = texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb;
+        vec3 rightTap = texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb;
+        vec3 downTap = texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb;
+        vec3 upTap = texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb;
+        uvec3 hi = max(floatBitsToUint(col4.rgb),
+            max(max(floatBitsToUint(leftTap), floatBitsToUint(rightTap)),
+                max(floatBitsToUint(downTap), floatBitsToUint(upTap))));
+        vec3 centre = col4.rgb;
+        vec3 clAvg;
+        if (max(max(hi.x, hi.y), hi.z) <= 0x42800000u) {
+          clAvg = (leftTap + rightTap + downTap + upTap) * 0.25;
+        } else {
+          centre = sane(centre, hazeColor, 64.0);
+          clAvg = (sane(leftTap, hazeColor, 64.0) + sane(rightTap, hazeColor, 64.0)
+                 + sane(downTap, hazeColor, 64.0) + sane(upTap, hazeColor, 64.0)) * 0.25;
+        }
+        float clAvgL = dot(clAvg, LUMA);
+        float clCenL = dot(centre, LUMA);`)
+}
+
 // The common combine shader contains eight art styles. The selected style
 // is stable for a ride. A literal lets the driver discard unreachable
 // branches (including their texture reads) on both desktop and mobile.
@@ -192,7 +240,10 @@ export function specializeGrade(material: THREE.ShaderMaterial, water?: StageWat
     if (dry) next = next.replace('uniform float ssr;', withoutReflections)
     if (mode === 6) {
       const ride = separateDistantAir(next)
-      if (ride !== next) next = ride.replace(scalarChecks, parallelChecks)
+      if (ride !== next) {
+        next = ride.replace(scalarChecks, parallelChecks)
+        if (all) next = groupGradeSamples(next)
+      }
     }
     if (material.fragmentShader !== next) {
       material.fragmentShader = next

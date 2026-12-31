@@ -303,6 +303,7 @@ export function scenicLandscape(
   leaves.userData.fullCoverage = solidLeaves
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
   const hero = heroMaterial(toon, false, terrainPaint || undefined)
+  const vergeStone = site && boulders ? heroMaterial(toon, false, terrainPaint || undefined, true) : undefined
   const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
   const monument = typeof setting === 'object' ? setting.landmark : undefined
   const stand = monument && stageFlora[monument]
@@ -1124,7 +1125,7 @@ export function scenicLandscape(
   function flush(parent: THREE.Group, mid?: number) {
     for (const [shape, props] of batch) {
       const tree = ['oak-far', 'jura-spruce-far', 'arolla', 'jura-spruce', 'wind-larch', 'parasol-far', 'parasol', 'cypress', 'spruce', 'beech', 'broadleaf', 'gum', 'ghost-gum-far', 'palm', 'olive', 'holm-oak', 'fir', 'poplar'].includes(shape)
-      const material = HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
+      const material = vergeStone && shape === 'boulder' ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
         : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
@@ -2831,6 +2832,8 @@ export function scenicLandscape(
       birds.dispose()
       paving?.dispose()
       contacts.dispose()
+      hero.dispose()
+      vergeStone?.dispose()
       terrainPaint?.dispose()
       branchPaint?.dispose()
       world.remove(root)

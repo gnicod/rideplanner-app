@@ -670,3 +670,35 @@ Use the Intel HD 620 at 1408 × 792 on Ultra with 4096 shadows, full effects, li
 Mende reversed its initial loss in both repeat pairs. The processor's thermal limit counter rose during its fastest run. Laruns and Paris split their pairs. Zoncolan lost 1.4 FPS in both repeat pairs. No sampled frame in either comparison took over 100 ms. Averaging the two comparisons gives 37.66 FPS before and 37.51 after, with the extra site exclusions only present in the second candidate. This is a visual improvement with no demonstrated overall speedup.
 
 To investigate Zoncolan, run a separate four-pass profile at the same camera. Average the two per-run medians for each version. The flag draw took 0.095 ms before and 0.093 ms after. The rock draw took 0.274 and 0.211 ms. Neither explains the slower rides. With the GPU timers enabled, overall GPU time varied from 19.15 to 21.82 ms across the four runs, and median CPU submission went from 8.3 to 8.7 ms on average. These times overlap. The profile did not reproduce a GPU slowdown or establish the cause. Colour grading at 3.03 ms and shadows at 2.72 ms remain substantial costs against a 16.67 ms target.
+
+## Budget for moving fans on a climb
+
+On the HD 620 a sampled 180-frame profile on Zoncolan spent around 11 ms per frame in the world callback and 16 ms idle. The CPU profile includes sampling overhead. Idle time between callbacks is not a GPU timer. Forcing a WebGL flush after shadows and again after the scene cost CPU time. Flushing once after the scene gave mixed results. Leave submission to the driver and measure individual GPU passes directly.
+
+### Group the checks in the colour pass
+
+Full Ultra combines two bloom textures and computes clarity from the centre pixel and four neighbours. The usual input is finite, non-negative and no brighter than 64. In each group, take the unsigned maximum of the original floating point bit patterns. A maximum at or below `0x42800000u` proves every component in that group is already safe. Signed zero, negative numbers, NaNs, infinity or a hotter value all take the existing fallback. Keep the samples outside the new branch for texture derivatives. Keep the original addition order, weights, fallbacks and centre colour. Only apply the substitution if both expected shader expressions and wide bloom are present.
+
+Compare both shaders against the same frozen inputs before FXAA. On 42 stages at 20 minutes, compare the approach and 55 m to go at 1408 × 792. All 93,671,424 output pixels matched in RGBA8. These are rider views, not full rides. As a separate check, rotate 15 test patterns across the seven taps and the three colour channels. The eight stress views also matched, including at the neighbours of 64.
+
+Alternate the two shaders for 19 GPU timer queries each per camera and discard disjoint measurements. Across 12 cameras the median of the per-camera medians went from 3.258 to 2.835 ms. The median paired saving was 0.386 ms. Eleven cameras improved. At the Paris finish the median rose from 3.260 to 3.393 ms.
+
+### Spend the saving on the people beside the rider
+
+The new runner uses 41 rounded parts in one instanced draw shared by all runners per pass. Use the integral of forward speed as the step clock. At cruising speed the ankle moves back at the same speed as the hip moves forward for 32% of a 2.22 m cycle. Sample the local grade, solve the knee position and tilt the shoe against the slope. When a fan is waiting or has stopped, skip matrix writes only if both the occupant of the slot and the pose time match. A seek or a fan leaving the frame can move somebody else into that slot. Test this by changing the visible set on a 12% grade.
+
+Roadside stones also changed. The same two filtered rock samples now use a smaller scale and shading relative to the foot of the stone. The huge distant cliffs retain their existing scale. The full image is intentionally different from the previous build.
+
+### Time the whole ride separately
+
+For each location on the Intel HD 620, alternate the old and new builds in both orders. Use the 20-minute route, 445 W, 40 racers, 1408 × 792, Ultra, full effects, 4096 shadows and live audio. Warm up for 2.5 seconds, then sample 7.5 seconds per run. Match the starting distance, graphics, field, roadside and held-item counts. This table averages two runs per build per location, including the per-run p95 frame interval.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Carnia · Monte Zoncolan | 36.75 | 36.60 | 34.80 | 34.40 |
+| Mende · Croix Neuve | 38.40 | 38.55 | 34.65 | 32.95 |
+| Ossau · Laruns | 35.60 | 35.80 | 36.25 | 36.80 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 40.55 | 42.60 | 32.35 | 29.65 |
+| Mean | 37.83 | 38.39 | 34.51 | 33.45 |
+
+Across the 16 measured runs no frame exceeded 100 ms. Two samples per build at each location give a spot check. Most of the average benefit came from Paris. On the three climbs, the mean moved from 36.92 to 36.98 FPS. Laruns had a slightly worse p95 even as its mean FPS improved. The more detailed runners added about 32,000 submitted triangles per frame on Zoncolan and Mende. The full ride absorbed most of the colour saving on climbs, with no change in population or resolution. A 60 FPS target still requires the whole frame to fit in 16.67 ms.

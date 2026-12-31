@@ -7,6 +7,7 @@ export function heroMaterial(
   toon: ReturnType<typeof makeToon>,
   facade = false,
   marks?: THREE.Texture,
+  verge = false,
 ): THREE.MeshLambertMaterial {
   const hero = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
   // Share the terrain's filtered paint. Landscapes with no regional
@@ -30,6 +31,8 @@ export function heroMaterial(
     sh.uniforms.faceMarks = { value: (atlas ??= hillsideMarks()) }
     // Continuous tilted strata across adjacent rock faces. Both projections
     // are linear in world position, so interpolate them from vertices.
+    // A cliff fills kilometres. A shoulder stone needs centimetre marks,
+    // a darker foot and a local crown. Both reuse the same filtered atlas.
     const varyings = 'varying vec4 vStone; varying float vScarp;\n'
     sh.vertexShader =
       varyings +
@@ -45,9 +48,16 @@ export function heroMaterial(
           rockN = axes * (rockN / max(vec3(1.e-10), vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]))));
         #endif
         vec3 p = (modelMatrix * rockSite).xyz;
+        ${verge ? `
+        vScarp = .68 * smoothstep(.08, .74, position.y)
+               + .32 * smoothstep(-.4, .9, normalize(mat3(modelMatrix)*rockN).y);
+        vStone = vec4(dot(p,vec3(.11,.009,.071)),dot(p,vec3(-.052,.122,.079)),
+                      dot(p,vec3(-.19,.08,.23)),dot(p,vec3(.064,.31,-.043)));
+        ` : `
         vScarp = smoothstep(.27,.76,1.-abs(normalize(mat3(modelMatrix)*rockN).y));
         vStone = vec4(dot(p,vec3(.008,.00047,.005)),dot(p,vec3(-.0008,.003,.0014)),
                       dot(p,vec3(-.006,.001,.01)), dot(p,vec3(.0011,.010,-.0009)));
+        `}
       }`,
       )
     sh.fragmentShader =
@@ -66,11 +76,18 @@ export function heroMaterial(
         float split = smoothstep(.32,.68,.57*vein.g+.28*fault.g+.15*vein.b);
         vec3 strata = mix(vec3(.67,.75,.88),vec3(1.12,1.055,.95),split);
         strata *= .87+.21*fault.r+.13*(vein.b-.5)-.20*shelf;
+        ${verge ? `
+        float patina = smoothstep(.49,.73,.45*fault.g+.35*vein.a+.20*fault.b);
+        vec3 foot = mix(vec3(.39,.46,.54), vec3(.65,.68,.39), patina);
+        vec3 face = mix(foot, vec3(1.02,.99,.96), smoothstep(.14,.79,vScarp+.19*(vein.r-.5)));
+        diffuseColor.rgb *= face * strata * (.79+.32*vein.b);
+        ` : `
         vec3 turf = vec3(.8+.26*fault.g+.11*vein.r);
         diffuseColor.rgb *= mix(turf, strata, vScarp);
+        `}
       }`,
       )
   }
-  hero.customProgramCacheKey = () => heroKey + (facade ? '|facade' : '|hero')
+  hero.customProgramCacheKey = () => heroKey + (facade ? '|facade' : verge ? '|verge-stone' : '|hero')
   return hero
 }
