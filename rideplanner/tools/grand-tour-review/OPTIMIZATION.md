@@ -606,3 +606,31 @@ Use a 1408 × 792 rider camera on the Intel HD 620 with 40 racers, the same spec
 | Mean | 37.16 | 37.84 | 34.14 | 34.10 |
 
 Mende and Laruns improved in both orders. Zoncolan split the two pairs and its p95 rose by 0.65 ms. Paris lost the first pair and won the second. Its mean frame rate fell by 0.30 FPS and its p95 rose by 1.60 ms. No interval exceeded 100 ms. The camera depth saving in Paris is real in isolation. It is too small to establish an improvement in the moving Paris ride. These short tests put the four-stage mean well below 60 FPS.
+
+## Get more variation in the crowd without another draw
+
+The frame budget at 60 FPS is 16.67 ms. In a separate moving profile on the HD 620, the median GPU time for the whole frame reached 21.93 ms on Monte Zoncolan and 21.84 ms at Laruns. The main scene alone took 12.66 and 12.58 ms. The corresponding CPU times for submitting all the render passes were 7.90 and 8.90 ms. These measurements overlap and exclude some simulation and browser work. Adding them would overstate the bottleneck.
+
+Paint the seams, cap shadows and lens gradient once into the existing colour rings of each spectator mesh. Use the same position seed and dye that already survive changes in row detail to vary trousers, shoes, socks and sunglasses. No extra texture, geometry, material or draw is needed. The vertex shader does do some extra arithmetic. The high clouds now follow the stage's fair weather coverage through the existing veil uniform.
+
+### Why the four-direction loop keeps a uniform
+
+The contact shading pass samples opposing directions at half resolution. In Ultra, use a fixed four-iteration loop. Keep the original uniform inside the angle and normalization math. A first attempt to replace it with a literal also changed the rounding of one lookup on Zoncolan. Epic uses the original eight-iteration loop in the same shader. If the engine shader changes shape, leave it alone.
+
+On each of the 42 stages, replay both loops with exactly the same depth input from the approach and again 55 m before the line. Read back the 704 × 396 floating-point render target at both quality settings. All 46,835,712 contact shading pixels matched. The comparison covers this pass only. The new crowd colours and skies intentionally change the final image.
+
+Time the four-direction pass with alternating WebGL GPU timer queries on Mende, Laruns, Zoncolan and Paris. Average the eight camera medians. Time fell from 0.516 to 0.404 ms (21.7% less). That saves about 0.11 ms on a full frame, so normal variation can easily hide it in an FPS comparison.
+
+### Full rides with the new clothing, sky and shading
+
+Use a 1408 × 792 rider camera on the Intel HD 620 with 40 racers, the same spectator populations, live audio, full effects and 4096 shadows. Alternate builds in both orders. Each sample has 2.5 seconds of warmup and 7.5 seconds of measured riding. Average the two results for each build and stage. The last two columns give the mean of the per-ride 95th percentile frame times.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.20 | 35.85 | 36.40 | 35.95 |
+| Ossau · Laruns | 36.35 | 36.40 | 34.60 | 35.45 |
+| Carnia · Monte Zoncolan | 35.30 | 36.85 | 37.45 | 34.80 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 41.15 | 42.10 | 31.00 | 29.80 |
+| Mean | 37.25 | 37.80 | 34.86 | 34.00 |
+
+Zoncolan improved in both orders. Mende was 0.35 FPS slower on average, with a 0.45 ms improvement in p95. Laruns was essentially level but its p95 rose by 0.85 ms. Paris split the two pairs. No frame interval exceeded 100 ms. The processor's thermal throttle counter advanced once during the second updated Zoncolan run. Treat the small overall change as an observation from short runs. A stable 60 FPS still requires a much larger saving in the main scene.

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene'
 import { RIDE_THEME } from './ride-theme'
-import { deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
+import { creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
@@ -51,6 +51,40 @@ describe('Ride display', () => {
     } as unknown as THREE.WebGLRenderer
     return { start, renderer, render, flush, compile }
   }
+
+  it('specializes the four AO directions and keeps the original eight-tap shader for Epic', () => {
+    const { renderer, render } = mockRenderer(false)
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    const sun = new THREE.Vector3(0, 1, 0)
+    const fragments: string[] = [], taps: number[] = []
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.aoTaps) {
+        fragments.push(m.fragmentShader)
+        taps.push(m.uniforms.aoTaps.value)
+      }
+    })
+    post.render(scene, camera, sun, 0, 0)
+    prepareRidePost(renderer, post, scene, camera, sun)
+    for (const epic of [false, true, false]) {
+      post.setEpic(epic)
+      post.render(scene, camera, sun, 0, 0)
+    }
+    const [original, split] = fragments
+    expect(taps).toEqual([4, 4, 8, 4])
+    expect(fragments.slice(1)).toEqual([split, split, split])
+    const loop = original.slice(original.indexOf('for (int i ='), original.indexOf('\n  }') + 4)
+    expect(loop).toContain('if (i >= aoTaps) break;')
+    expect(split).toContain('if (aoTaps == 4)')
+    expect(split).toContain(loop.replace('i < 8', 'i < 4').replace('if (i >= aoTaps) break;', ''))
+    expect(split).toContain('else {\n' + loop)
+    expect(creaseLoop(split)).toBe(split)
+    const unknown = original.replace('i >= aoTaps', 'i > aoTaps')
+    expect(creaseLoop(unknown)).toBe(unknown)
+    post.dispose()
+  })
 
   it('keeps the ride grade checks for both signs of infinity and the finite ceiling', () => {
     const { start, renderer, render } = mockRenderer(false)
@@ -290,6 +324,9 @@ describe('Ride display', () => {
     expect(keys.length).toBe(42)
     for (const key of keys) {
       const air = tourAtmosphere(key)
+      // The base layer remains translucent, even at full cloud cover.
+      expect(.065 * air.veil).toBeGreaterThan(.03)
+      expect(.065 * air.veil).toBeLessThan(.2)
       const noon = air.light(lightForSpec('midday'), 'midday')
       const theme = tuneThemeLight(noon, RIDE_THEME)
       const distance = theme.mid.clone().sub(noon.mid).toArray().map(Math.abs)

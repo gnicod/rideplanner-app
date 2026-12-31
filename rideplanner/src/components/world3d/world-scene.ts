@@ -839,7 +839,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   if (polar) polarWater(waterMat, sky.material as THREE.ShaderMaterial)
   let adaptation = 0
   const shafts = opts.openWorld ? livingLight(scene,sunDir) : undefined
-  if (opts.scenic) air.setVeil(0.15)
   own(sky.geometry)
   own(sky.material as THREE.Material)
   scene.add(sky)
@@ -869,7 +868,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   // real weather sets it from its cloud cover, none under a sky with no sun to cast it
   const applyWeatherShade = () => {
     // The fair-weather cumulus only under a fair sky (no extra cloud on an overcast or rainy day)
-    clouds.setFair(!weather || weather.sky === 'clear' || weather.sky === 'partly')
+    const fair = !weather || weather.sky === 'clear' || weather.sky === 'partly'
+    clouds.setFair(fair)
+    if (opts.scenic) air.setVeil(stageSky && fair ? stageSky.veil : .15)
     CLOUD_SHADOW.csCover.value = !weather ? 0.6 * cover : weather.sky === 'clear' || weather.sky === 'partly' ? Math.min(0.9, weather.cloud) : 0
   }
   applyWeatherShade()

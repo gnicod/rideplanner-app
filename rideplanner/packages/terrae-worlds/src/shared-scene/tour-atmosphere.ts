@@ -67,6 +67,9 @@ export function tourAtmosphere(stage: Stage) {
   const [top, mid, bot, sun, bounce, far] = skies[region]
   return {
     cover,
+    // Fair-weather filament opacity in the existing drifting sky layer.
+    // Follow the route’s cloud cover, leaving gaps of blue over the ridges.
+    veil: .56 + 2.45 * cover,
     far,
     flags: tourSites[stage].flags,
     // Sunlit Painterly normally pulls every fair-weather sky towards the

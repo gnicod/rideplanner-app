@@ -66,7 +66,23 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           .addScaledVector(v, s / rz)
           .normalize()
         const p = new THREE.Vector3(x, y, z).addScaledVector(u, rx * c).addScaledVector(v, rz * s)
-        return { p, normal, a, wall: -1, cap: -1 }
+        // Paint once on the rings. Reuse the vertex colour for ambient
+        // folds and the soft shadow cast by the cap over the brow.
+        let light = a
+        if (id === 1 && y > .8) {
+          const side = Math.abs(c)
+          light *= 1 - .34 * side ** 6
+          if (y > 1.36) light *= .82
+        } else if (id === 2 && count === head && y > 1.46) {
+          if (y < 1.5) light *= .58
+          if (y > 1.61 && !clap) light *= 1 - .43 * Math.max(0, s)
+        } else if (id === 5 && !upright) {
+          // A narrow kick of reflected light on the outside of each thigh.
+          light *= .76 + .65 * Math.max(0, Math.sign(x) * normal.x) ** 4
+        } else if (id === 7) {
+          light *= .38 + .93 * (y - first[1]) / (last[1] - first[1])
+        }
+        return { p, normal, a: light, wall: -1, cap: -1 }
       }),
     )
     // A flared shoulder, the curve of a cheek and the taper from
@@ -641,11 +657,33 @@ const palette = `
     vec3 dye = vec3(1.0);
   #endif
   vColor.rgb = color;
+  // The number attached to a vertex is shared by all three row
+  // meshes. Pick the clothes from world position, never the draw slot.
+  float kit = fract(phase*.83);
   if (band==1.) vColor.rgb *= dye*1.08;
+  if (band==0. && position.y < .3) {
+    // Team-coloured soles, canvas uppers and contrasting sock cuffs.
+    vec3 graphite = vec3(.034,.051,.081);
+    vec3 upper = kit < .34 ? graphite : kit < .69 ? dye*.85+.045 : vec3(.95);
+    vec3 sock = shade < .21 ? graphite : shade < .41 ? dye*.6+.09 : vec3(1.);
+    vColor.rgb *= position.y > .14 ? sock : position.y < .024 ? vec3(.68) : upper;
+  }
   if (band==2.) vColor.rgb *= mix(vec3(.29,.19,.19),vec3(1.5,1.77,1.99),smoothstep(-.05,1.14,shade));
   if (band==3.) vColor.rgb *= style<.32 ? vec3(.02,.04,.08) : style<.65 ? dye : vec3(1.,.96,.89);
   if (band==4.) vColor.rgb *= mix(vec3(.23,.25,.32),vec3(5.,4.7,3.8),smoothstep(.2,1.,style));
-  if (band==5.) vColor.rgb *= mix(vec3(.57),vec3(2.2,2.4,2.4),fract(phase*.83));
+  if (band==5.) {
+    // Independent trouser fabric, from dark twill to faded denim,
+    // sandstone chinos or a coordinated racing kit.
+    vec3 shorts = kit < .34 ? vec3(.73,.78,.85) :
+                  kit < .65 ? vec3(3.2,4.7,4.5) :
+                  kit < .81 ? vec3(37.,13.,3.45) :
+                  vec3(1.) + dye * vec3(24.,12.,6.);
+    vColor.rgb *= shorts;
+  }
+  if (band==7. && style >= .42) {
+    vec3 mirror = kit < .4 ? vec3(2.3,4.,4.6) : kit < .7 ? vec3(9.,2.,.57) : vec3(.5);
+    vColor.rgb *= mirror;
+  }
   // Bare eyes and brows use the same vertices as shades and glints.
   if (band==10.) {
     // Animate the existing lip and teeth rings around the upper gum.

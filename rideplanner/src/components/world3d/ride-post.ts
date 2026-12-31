@@ -53,6 +53,24 @@ export function deferDiagonals(source: string) {
     .replace(sample, 'return textureLod( tex2D, uv, 0.0 );')
 }
 
+// The half-resolution crease pass visits four opposite pairs on Ultra.
+// Give the driver a loop with a known trip count, but keep the live tap
+// uniform in the angle and normalization math. A literal there can change
+// the rounding of a depth lookup. Epic retains its two radii in the same
+// program, even after a quality switch.
+export function creaseLoop(source: string) {
+  const start = 'for (int i = 0; i < 8; i++) {'
+  const stop = 'if (i >= aoTaps) break;'
+  const from = source.indexOf(start)
+  const to = source.indexOf('\n  }', from)
+  if (from < 0 || to < 0 || source.includes('if (aoTaps == 4)')) return source
+  const loop = source.slice(from, to + 4)
+  const body = loop.slice(start.length).trimStart()
+  if (!body.startsWith(stop) || !body.includes('occ += smoothstep(') || body.includes('{')) return source
+  const four = loop.replace('i < 8', 'i < 4').replace(stop, '')
+  return source.replace(loop, 'if (aoTaps == 4) {\n' + four + '\n} else {\n' + loop + '\n}')
+}
+
 // The two ride grades start their distant tint at 90 m and 140 m.
 // Distance haze starts at 900 m. At street level in clear air both
 // blends are identities. Keep the full path through cloud and valley
@@ -223,6 +241,7 @@ export function prepareRidePost(
           buffer.texture.format = THREE.RedFormat
         if (material.uniforms.uThemeMode) buffer.depthBuffer = false
       }
+      if (material.uniforms.aoTaps) material.fragmentShader = creaseLoop(material.fragmentShader)
       if (material.uniforms.tDiffuse && material.uniforms.resolution)
         material.fragmentShader = deferDiagonals(material.fragmentShader)
       refresh ??= specializeGrade(material, water)
