@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Flag } from 'lucide-react'
 import { clockText, type TTHud } from '../../lib/race/race-view'
-import { ttClassification, type TTClassification } from '../../lib/race/tt-classification'
+import { ttClassification, ttProgress, type TTClassification } from '../../lib/race/tt-classification'
+
+import './tt-board.css'
 
 type Panel = TTClassification | 'spotlight'
 
@@ -23,6 +25,8 @@ export function TTBoard({ tt, tv = false, companion = false, field }: {
   }, [tv])
 
   const live = tt.live ?? []
+  const { projection, estimated, remaining, best } = ttProgress(live, field)
+  const me = live.find(r => r.user)
   const rivals = live.filter(r => !r.user && !r.finished)
   const panels: Panel[] = []
   if (companion || live.some(r => r.stage)) panels.push('stage')
@@ -42,7 +46,7 @@ export function TTBoard({ tt, tv = false, companion = false, field }: {
   const panel = manual ?? (justCrossed ? check - 1 : tv ? rotation[turn % rotation.length] : panels[0])
   const title = (p: Panel) => typeof p === 'number' ? t('raceMode.checkCol', { n: p + 1 })
     : t(p === 'gc' ? 'raceMode.ttVirtual' : p === 'stage' ? 'raceMode.ttProjected'
-      : p === 'finish' ? 'raceMode.ttFinished' : p === 'power' ? 'raceMode.ttPower' : 'raceMode.ttSpotlight')
+      : p === 'finish' ? 'raceMode.ttRecorded' : p === 'power' ? 'raceMode.ttPower' : 'raceMode.ttSpotlight')
   const tab = (p: Panel) => typeof p === 'number' ? 'C' + (p + 1)
     : p === 'stage' ? t('raceMode.ttStage') : p === 'gc' ? t('raceMode.gc')
       : p === 'finish' ? <Flag size={15} aria-hidden className="mx-auto" /> : 'W'
@@ -57,22 +61,36 @@ export function TTBoard({ tt, tv = false, companion = false, field }: {
         {rider.finished && panel === 'stage' && <span aria-label={t('raceMode.ttFinished')}>✓ </span>}
         {rider.user ? t('raceMode.you') : rider.name}
       </span>
-      <span className="self-center text-sm">{panel === 'power' ? rider.watts + ' W' : panel === 'gc' ? t('raceMode.ttStage') + ' ' + rider.stage!.place : clockText(timeS!)}</span>
+      <span className="self-center text-sm">{panel === 'power' ? rider.watts + ' W' : panel === 'gc' ? t('raceMode.ttStage') + ' ' + rider.stage!.place : <>{panel === 'stage' && !rider.finished && '≈ '}{clockText(timeS!)}</>}</span>
       <b className={`min-w-[4.75rem] self-center pr-2 text-right text-sm ${place === 1 && !rider.user ? 'text-[#FFD200]' : ''}`}>
-        {panel === 'power' ? rider.wKg!.toFixed(1) + ' W/kg' : place === 1 ? t('raceMode.ttLeader') : gap(gapS!)}
+        {panel === 'power' ? rider.wKg!.toFixed(1) + ' W/kg' : place === 1 ? panel === 'stage' || panel === 'gc' ? '—' : t('raceMode.ttLeader') : gap(gapS!)}
       </b>
     </li>
   )
   return (
     <section data-testid="tt-board" data-panel={panel} aria-label={t('raceMode.standingsTab')}
-      className={`flex flex-col overflow-hidden rounded-[3px] border-t-2 border-[#FFD200] font-display tabular-nums text-white shadow-[0_6px_18px_rgba(0,0,0,0.38)] ${companion ? 'min-h-0 flex-1' : 'w-[min(20rem,100%)] shrink-0 mb-2'}`}>
+      className={`flex flex-col overflow-hidden rounded-[3px] border-t-2 border-[#FFD200] font-display tabular-nums text-white shadow-[0_6px_18px_rgba(0,0,0,0.38)] ${companion ? 'min-h-0 flex-1' : 'tt-ride w-[min(20rem,100%)] shrink-0 mb-2'}`}>
+      {!companion && (
+        <div className="tt-progress hidden bg-[#10141b] px-3 py-2 font-semibold" data-testid="tt-progress">
+          <div className="flex items-center justify-between gap-2 text-xl">
+            {projection ? <>
+              <span>{t('raceMode.ttEstimate')} <b className="text-[#FFD200]">#{projection.place} / {estimated}</b></span>
+              <span>≈ {clockText(projection.timeS)}</span>
+            </> : <span>{t('raceMode.ttCalculating')}</span>}
+          </div>
+          <div className="flex justify-between gap-2 text-base text-white/90">
+            <span>{t('raceMode.ttPending', { n: remaining })}</span>
+            {best !== null && <span>{t('raceMode.ttTarget')} <b>{clockText(best)}</b></span>}
+          </div>
+        </div>
+      )}
       <div className="flex min-h-8 items-center justify-between gap-2 bg-[#111318]/95 pr-2 font-bold uppercase">
         <h3 className="self-stretch flex items-center bg-[#FFD200] pl-2 pr-5 text-sm tracking-wide text-[#111318] [clip-path:polygon(0_0,100%_0,calc(100%-12px)_100%,0_100%)]">{title(panel)}</h3>
         <span className="text-xs tracking-wider text-white/85">{rows.length} / {field}</span>
       </div>
       {!companion && (
         <div className="flex items-center justify-between bg-[#181c26]/95 px-2 py-0.5 text-[13px] font-semibold">
-          <span data-testid="tt-next">{tt.nextCheck ? t('raceMode.ttNext', { n: tt.nextCheck.n, km: tt.nextCheck.km.toFixed(1) }) : t('raceMode.ttFinished')}</span>
+          <span data-testid="tt-next">{tt.nextCheck ? t('raceMode.ttNext', { n: tt.nextCheck.n, km: tt.nextCheck.km.toFixed(1) }) : me && !me.finished ? t('raceMode.ttFinishIn', { km: me.kmToGo.toFixed(1) }) : t('raceMode.ttFinished')}</span>
           <span data-testid="tt-elapsed">{clockText(Math.floor(tt.elapsedS))}</span>
         </div>
       )}

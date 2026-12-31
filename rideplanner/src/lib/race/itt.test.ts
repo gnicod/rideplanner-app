@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createRace, fastForwardToUserStart, ttUserStart } from './race'
-import { ttHud } from './race-view'
+import { resultLines, ttHud } from './race-view'
 import { syntheticProfile } from './profiles'
 import { createStageRace, standings } from './stage'
 import { nextStageRef } from './stage-race'
@@ -103,4 +103,34 @@ it('uses full precision prior GC gaps and configured bonuses for virtual GC', ()
   race.data.config.ttBonuses = true
   const after = ttHud(race)!.live
   expect(after[a.id]).toMatchObject({ stage: { place: 2 }, gc: { place: 2, gapS: 1.75 } })
+})
+
+it('explains a later starter winning by a fraction of a second', () => {
+  const race = createRace({ ...config, format: 'itt' }, profile, 42)
+  const { lines, riders, tt, userId } = race.data
+  const rival = riders.find(r => r.id !== userId)!
+  tt!.startT[userId] = 0
+  tt!.startT[rival.id] = 60
+  for (const [id, t] of [[userId, 900], [rival.id, 959.75]]) {
+    riders[id].finished = true
+    riders[id].finishT = t
+    lines.find(l => l.kind === 'finish')!.crossed.push({ id, t })
+  }
+  expect(resultLines(race).find(r => r.isUser)).toMatchObject({ position: 2, fasterLater: 1, gap: '+0.25 s' })
+})
+
+it('starts a standalone TT in reverse UCR, even with a prebuilt field and adaptive pacing', () => {
+  const state = createStageRace({ ...config, seasonYear: 2026 }, 1, 42)
+  const stage = { routeId: 'flat', name: 'Flat', format: 'itt' as const, distanceM: 10000 }
+  const next = nextStageRef({ state, stages: [stage] })!
+  const [a, b] = next.config.field!.riders.filter(r => !r.isUser)
+  a.rosterId = 'ucr-2026-7'
+  b.rosterId = 'ucr-2026-8'
+  const ucrRanks = { user: 1, 'ucr-7': 3, 'ucr-8': 14 }
+  const race = createRace({ ...next.config, ucrRanks }, profile, 42)
+  const { tt, userId } = race.data
+  expect(tt!.order.slice(-3)).toEqual([b.id, a.id, userId])
+  expect(tt!.startT[userId]).toBe(Math.max(...Object.values(tt!.startT)))
+  const second = createRace({ ...next.config, ucrRanks: { ...ucrRanks, user: 7 } }, profile, 42)
+  expect(second.data.tt!.order.slice(-3)).toEqual([b.id, userId, a.id])
 })

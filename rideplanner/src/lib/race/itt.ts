@@ -2,11 +2,12 @@
 // intermediate checkpoints"). Pure rules the race engine (race.ts) uses in an ITT: the start
 // order and the start times, each AI rider's pacing, and the splits at the time checks.
 //   start order: a stage race goes off in reverse GC (the leader last); a one-day race in reverse
-//   strength (the strongest last); one minute apart, two minutes for the last TT_LAST_N
+//   UCR order (unranked riders first); one minute apart, two minutes for the last TT_LAST_N
 //   pacing: threshold plus most of the battery spread over the expected time, harder uphill,
 //   easier downhill, even or negative split by personality, the battery emptied in the last km
 //   no drafting: every rider rides alone (the draft factor is 1)
 
+import { normalizeRosterId, USER_ROSTER_ID } from './season-roster'
 import type { Personality, RiderProfile } from './riders'
 
 export type RaceFormat = 'road' | 'itt'
@@ -69,6 +70,8 @@ export function reverseGcOrder(gc: readonly number[]): number[] {
  * are available, use the gaps and give yellow the last slot even on a tie. */
 export function ttStartOrder(riders: readonly RiderProfile[], config: {
   startOrder?: number[]
+  tour?: { total: number }
+  ucrRanks?: Record<string, number>
   standing?: { yellow: number; gcGapS: Record<number, number> }
   adaptive?: boolean
 }, hilly = false): number[] {
@@ -76,10 +79,19 @@ export function ttStartOrder(riders: readonly RiderProfile[], config: {
   const known = new Set(ids)
   const given = [...new Set(config.startOrder?.filter(id => known.has(id)))]
   const st = config.standing
-  if (given.length === ids.length && (!st || given.at(-1) === st.yellow)) return given
+  if (st && given.length === ids.length && given.at(-1) === st.yellow) return given
   if (st) return ids.sort((a, b) => Number(a === st.yellow) - Number(b === st.yellow)
     || st.gcGapS[b] - st.gcGapS[a] || b - a)
-  return config.adaptive ? adaptiveStartOrder(riders, hilly) : strengthOrder(riders, hilly)
+  const base = given.length === ids.length ? given
+    : config.adaptive ? adaptiveStartOrder(riders, hilly) : strengthOrder(riders, hilly)
+  const ranks = config.ucrRanks
+  if (!ranks || (config.tour?.total ?? 1) > 1) return base
+  // Keep the existing seed order within ties and among unranked starters.
+  const byId = new Map(riders.map(r => {
+    const key = r.isUser ? USER_ROSTER_ID : normalizeRosterId(r.rosterId ?? '')
+    return [r.id, ranks[key] ?? Number.MAX_SAFE_INTEGER]
+  }))
+  return base.sort((a, b) => byId.get(b)! - byId.get(a)!)
 }
 
 export type TTPacing = 'even' | 'negative'

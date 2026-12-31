@@ -1,0 +1,16 @@
+@media (min-width: 1024px) and (min-height: 640px) {
+  .tt-ride {
+    width: clamp(25rem, 32vw, 30rem);
+    --tt-row: clamp(2.125rem, 4.2vh, 2.625rem);
+  }
+  .tt-ride .tt-progress { display: block; }
+  .tt-ride h3, .tt-ride li { font-size: clamp(18px, 1.25vw, 22px); }
+  .tt-ride h3, .tt-ride button { min-height: var(--tt-row); }
+  .tt-ride button, .tt-ride [data-testid="tt-next"], .tt-ride [data-testid="tt-elapsed"],
+  .tt-ride h3 + span { font-size: 16px; }
+  .tt-ride li { height: var(--tt-row); }
+  .tt-ride li .text-sm { font-size: 1em; }
+  .tt-ride li b:last-child { min-width: 5.75rem; }
+  .tt-ride ol.overflow-y-auto { max-height: calc(3 * var(--tt-row)); }
+  .tt-ride ol.overflow-hidden { max-height: calc(4 * var(--tt-row)); }
+}

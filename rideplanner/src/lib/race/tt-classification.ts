@@ -29,3 +29,16 @@ export function ttClassification(live: TTLiveRider[], panel: TTClassification) {
     return { rider, place, timeS, gapS }
   })
 }
+
+/** Estimates only include riders with enough data. A later starter can still win. */
+export function ttProgress(live: TTLiveRider[], field: number) {
+  const me = live.find(r => r.user)
+  const timed = live.filter(r => r.stage)
+  const finished = live.filter(r => r.finished)
+  return {
+    projection: me?.stage && !me.finished ? me.stage : null,
+    estimated: timed.length,
+    remaining: field - finished.length,
+    best: finished.length ? Math.min(...finished.map(r => r.elapsedS)) : null,
+  }
+}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ttClassification } from './tt-classification'
+import { ttClassification, ttProgress } from './tt-classification'
 import type { TTLiveRider } from './tt-live'
 
 function rider(id: number, elapsedS: number, split: number | null, finished: boolean): TTLiveRider {
@@ -24,4 +24,10 @@ it('separates projected stage, actual finish order and active riders', () => {
 it('counts only crossings, shares tied ranks and measures gaps to the fastest split', () => {
   expect(ttClassification(field, 0).map(r => [r.place, r.timeS, r.gapS])).toEqual([[1, 48, 0], [1, 48, 0], [3, 51, 3]])
   expect(ttClassification(field, 1)).toEqual([])
+})
+
+it('separates projected first from the time to beat and counts later starters', () => {
+  expect(ttProgress(field, 6)).toMatchObject({ projection: { place: 1 }, estimated: 4, remaining: 3, best: 102 })
+  expect(ttProgress([], 6)).toEqual({ projection: null, estimated: 0, remaining: 6, best: null })
+  expect(ttProgress([rider(1, 101, 48, true)], 6).projection).toBeNull()
 })
