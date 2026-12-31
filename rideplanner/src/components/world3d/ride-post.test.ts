@@ -239,6 +239,29 @@ describe('Ride display', () => {
     start.dispose()
   })
 
+  it('flushes only paced integrated draws on small canvases', () => {
+    const { renderer, flush } = mockRenderer()
+    const display = rideDisplay('Intel HD Graphics 620', renderer)
+    display.submit(false)
+    rideDisplay('Intel Arc A750', renderer).submit(true)
+    rideDisplay('Adreno', renderer).submit(true)
+    expect(flush).not.toHaveBeenCalled()
+    display.submit(true)
+    expect(flush).toHaveBeenCalledOnce()
+    renderer.domElement.width = 1920
+    renderer.domElement.height = 1080
+    display.submit(true)
+    expect(flush).toHaveBeenCalledOnce()
+    renderer.domElement.width = 900
+    renderer.domElement.height = 1600
+    display.submit(true)
+    expect(flush).toHaveBeenCalledOnce()
+    renderer.domElement.width = 800
+    renderer.domElement.height = 1400
+    display.submit(true)
+    expect(flush).toHaveBeenCalledTimes(2)
+  })
+
   it('holds the presentation canvas through automatic scene changes, including recovery', () => {
     const { renderer } = mockRenderer()
     const post = { setSize: vi.fn(), sceneTarget: () => ({}) } as unknown as PostPipeline

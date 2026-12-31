@@ -819,3 +819,31 @@ Both builds used the 30 FPS refresh scheduler, Ultra, full effects, 4096 shadows
 | Laruns · 1080p repeat | 22.58 | 23.04 | 59.4 | 61.7 | 24.1% | 18.9% |
 
 The laptop’s thermal throttling counter advanced during the runs. Reversing the order flipped the FPS difference for both Laruns and Mende. The results show no repeatable whole-frame improvement. At 1408 × 792 the updated version averaged 28.99 displayed FPS with 4.47% of gaps over 50 ms, up from 3.21%. Mende recorded a 91.8 ms gap between draw starts and a 101.3 ms peak between displayed frames. Investigate both scheduling and drawing stalls before attributing the misses to presentation. At 1920 × 1080 about one in five gaps exceeded 50 ms in both versions. Neither resolution sustained a 30 FPS lock.
+
+## Frame delivery on Intel integrated graphics
+
+A gap between submissions includes the time before the next draw starts and the time it takes to submit that draw. The benchmark now computes both using the existing timestamps after the timed ride. With FRAME_RATE set, the JSON field `pacing.work` holds milliseconds spent inside each draw, including any driver stalls. Entry `pacing.wait[i]` runs from submission i to the next start. Add it to `pacing.work[i + 1]` to reconstruct `pacing.submits[i]`. The `pacing.slow` list records gaps over 50 ms, the zero-based draw index and its start time relative to the first timed draw. Waiting includes deliberate pacing, browser scheduling and any other work between draws. Keep collecting display traces because the GPU can still be busy after submission.
+
+On the HD 620, a 14-second diagnostic on Laruns measured 2.5 ms median for the updates before drawing and 9.9 ms median for drawing and submission. One frame spent 52 ms in the latter portion alone. We tested explicitly flushing WebGL commands at the end of a paced draw. This queues pending work without waiting for completion. It does not change the simulation, pixels, crowd count or refresh target.
+
+Both runs used the 30 FPS refresh scheduler, Ultra with full effects and 4096 shadows, 40 racers, the same power, camera and route markers, and live audio. Each measurement used 2.5 seconds of warmup and 8.2 seconds of Chrome display tracing. The 1408 × 792 rows pool two trials in opposite orders per route. The 900p and 1080p rows used a single pair per route with the order alternating between routes. Comparisons are against the regular submission path at that same size.
+
+| Section | Normal FPS | Flush FPS | Normal p95 ms | Flush p95 ms | Normal >50 ms | Flush >50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Laruns · 1408 × 792 | 27.97 | 29.03 | 52.5 | 47.0 | 7.42% | 2.95% |
+| Mende · 1408 × 792 | 29.31 | 29.41 | 47.8 | 45.1 | 4.18% | 2.91% |
+| Monte Zoncolan · 1408 × 792 | 29.02 | 28.81 | 48.9 | 49.0 | 4.20% | 4.46% |
+| Paris · 1408 × 792 | 29.23 | 29.41 | 48.1 | 47.4 | 3.14% | 3.73% |
+| All four · 1408 × 792 | 28.88 | 29.16 | 49.7 | 47.4 | 4.71% | 3.51% |
+| Laruns · 1600 × 900 | 28.02 | 28.52 | 47.1 | 49.7 | 2.18% | 3.86% |
+| Mende · 1600 × 900 | 28.74 | 28.16 | 49.0 | 49.4 | 4.26% | 4.35% |
+| Both climbs · 1600 × 900 | 28.38 | 28.34 | 47.8 | 49.4 | 3.23% | 4.10% |
+| Laruns · 1920 × 1080 | 20.86 | 22.78 | 64.1 | 59.2 | 40.35% | 18.28% |
+| Mende · 1920 × 1080 | 25.15 | 23.17 | 53.5 | 62.4 | 12.14% | 24.87% |
+| Monte Zoncolan · 1920 × 1080 | 22.79 | 22.47 | 61.4 | 59.8 | 25.67% | 25.54% |
+| Paris · 1920 × 1080 | 25.65 | 26.40 | 52.1 | 51.5 | 9.52% | 6.94% |
+| All four · 1920 × 1080 | 23.61 | 23.70 | 60.7 | 59.0 | 20.93% | 18.45% |
+
+At 1408 × 792 the share of gaps over 50 ms fell in both trials on Laruns and Mende. It increased slightly on Zoncolan and Paris when pooling the two trials. The four-route p95 went from 49.68 to 47.40 ms. A separate experiment admitting more early callbacks had a 104 ms gap on Zoncolan. We kept the original callback rule.
+
+At 1600 × 900 the flush increased long gaps on both climbs. At 1080p the direction differed between Laruns and Mende. We therefore limited the change to 30 FPS riding on integrated Intel graphics with at most 1.12 million output pixels. This check only chooses how to submit work. It never resizes the canvas. The 900p and 1080p flush columns show experiments excluded from that change. Heat, scheduling and route timing affect the results. None of these tests establish a steady 30 FPS lock.

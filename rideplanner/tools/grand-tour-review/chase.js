@@ -1,3 +1,4 @@
+import { drawGaps } from '../ride-performance/metrics.mjs'
 import { parisCircuit } from '../../packages/terrae-worlds/src/shared-scene/paris-circuit'
 import { RIDE_THEME } from '../../src/components/world3d/ride-theme'
 import { jerseyPalette } from '../../packages/terrae-cycling/src/engine/jerseys'
@@ -299,7 +300,10 @@ window.snap = async (index, options = {}) => {
         crowdBuffers.bytes += m.instanceMatrix.array.byteLength + m.instanceColor.array.byteLength
       })
       const gaps = times => times.slice(1).map((t, i) => t - times[i])
-      const pacing = rate ? { rate, starts: gaps(starts), submits: gaps(submits) } : undefined
+      const pacing = rate ? {
+        rate, starts: gaps(starts), submits: gaps(submits),
+        ...drawGaps(starts, submits),
+      } : undefined
       return { photo, pacing, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
         field: { size: fieldSize, opponentsAtStart, opponentsAtEnd: opponents() },
         startup: { setupMs, firstDrawMs, warmup },

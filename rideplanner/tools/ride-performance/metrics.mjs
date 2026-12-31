@@ -87,3 +87,24 @@ export function displayedIntervals(events) {
     throw Error('Missing or ambiguous display events in the ride sample')
   return times.slice(1).map((t, i) => (t - times[i]) / 1000)
 }
+
+// Each gap between submissions is the wait after the last submission plus
+// the work in this draw. Use the original timestamps. Subtracting separate
+// percentiles would combine unrelated frames. GPU execution can continue
+// after submission, so measure actual presentation independently.
+export function drawGaps(starts, submits) {
+  if (starts.length !== submits.length) throw Error('Unpaired draw samples')
+  const work = [], wait = [], slow = []
+  for (let i = 0; i < starts.length; i++) {
+    const ms = submits[i] - starts[i]
+    if (!Number.isFinite(ms) || ms < 0) throw Error('Invalid draw duration')
+    work.push(ms)
+    if (!i) continue
+    const idle = starts[i] - submits[i - 1]
+    if (!Number.isFinite(idle) || idle < 0) throw Error('Overlapping draws')
+    wait.push(idle)
+    const gap = submits[i] - submits[i - 1]
+    if (gap > 50) slow.push({ index: i, at: starts[i] - starts[0], gap, wait: idle, work: ms })
+  }
+  return { work, wait, slow }
+}

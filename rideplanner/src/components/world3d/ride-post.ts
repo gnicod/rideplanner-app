@@ -14,6 +14,14 @@ export function rideDisplay(gpu: string, renderer: THREE.WebGLRenderer) {
   return {
     resolution,
     get sceneHeight() { return sceneHeight },
+    // Send commands before a deliberately skipped refresh. The HD 620
+    // showed fewer long gaps at 1.12 MP, but more at 1.44 MP. Leave
+    // larger canvases on the normal submission path. No GPU wait.
+    submit(limited: boolean) {
+      if (!limited || !resolution.integrated) return
+      const canvas = renderer.domElement
+      if (canvas.width * canvas.height <= 1_120_000) renderer.getContext().flush()
+    },
     resize(w: number, h: number, cap: number, auto: boolean, themed: boolean, post: PostPipeline) {
       const ratio = resolution.ratio(w, h, cap, auto)
       const output = auto && themed && post.sceneTarget() ? presentation.ratio(w, h, cap, true) : ratio

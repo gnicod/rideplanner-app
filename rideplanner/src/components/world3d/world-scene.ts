@@ -2077,6 +2077,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const budget = Math.max(BUDGET_FLOOR_MS, Math.min(STREAM_BUDGET_MS, FRAME_TARGET_MS - bodyMeter.ms))
     const ms = landscape || waiting ? 0 : stream.tick(boost ? LOAD_BUDGET_MS : budget)
     frameStats.maxStreamMs = Math.max(frameStats.maxStreamMs, ms)
+    display.submit(pacer.limited)
     opts.onRideDraw?.(now)
     const sample = frames.draw(now)
     if (sample) {
