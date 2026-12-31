@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { expect, it } from 'vitest'
-import { FX, makeToon } from '@terrae/engine/scene'
+import { FX, makeToon, patchFogChunks } from '@terrae/engine/scene'
 import { branchTile } from '../../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { canopyMaterial } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
 import { standMaterial } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
@@ -117,4 +117,22 @@ it('wraps the street foliage around rounded crowns and keeps the single lookup o
   }
   for (const surface of [slope, avenue, fade]) surface.dispose()
   tile.dispose()
+})
+
+it('skips only zero-weight haze, preserving facet fill and the live fog boundary', () => {
+  patchFogChunks()
+  const original = THREE.ShaderChunk.fog_fragment
+  const light = new StageLighting(true)
+  const base = makeToon()({})
+  light.prepare(base)
+  const { fragmentShader: fragment } = compile(base)
+  const guard = 'if (vFD > min(fogNear, 400.0)) {\n'
+  expect(fragment).toContain(guard)
+  expect(fragment).toContain('max(vFD - 400.0, 0.0)')
+  expect(fragment.indexOf(guard)).toBeGreaterThan(fragment.indexOf('float ffShade'))
+  expect(fragment.replace(guard, '').replace('fogFactor);\n}\n#endif', 'fogFactor);\n#endif')).toContain(original)
+  expect(THREE.ShaderChunk.fog_fragment).toBe(original)
+  light.setActive(false)
+  expect(compile(base).fragmentShader).toContain('#include <fog_fragment>')
+  base.dispose()
 })

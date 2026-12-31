@@ -1,3 +1,5 @@
+import { StageBox } from '../../../packages/terrae-worlds/stage-box'
+import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { ShadowBounds } from './shadow-bounds'
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
@@ -391,6 +393,45 @@ it('primes only dense opaque facade sectors with the current clipped camera buff
   block.dispose()
   material.dispose()
   geometry.dispose()
+})
+
+it('shares all eight rigid corners across facade and sun depth without touching paint seams', () => {
+  const { queue, camera } = stands(true)
+  const box = new StageBox()
+  const shadow = new THREE.Frustum()
+  const material = new THREE.MeshLambertMaterial()
+  const walls = new THREE.InstancedMesh(box, material, 1800)
+  walls.name = 'box'
+  walls.userData.caster = true
+  walls.setColorAt(0, new THREE.Color('white'))
+  clipBatch(walls, shadow)
+  const [view, sun] = walls.children as THREE.InstancedMesh[]
+  queue.track(view)
+  queue.begin(new THREE.PerspectiveCamera())
+  const cover = view.children[0] as THREE.InstancedMesh
+  expect(view.geometry).toBe(box)
+  expect(box.attributes.position.count).toBe(24)
+  expect(box.attributes.normal.count).toBe(24)
+  expect(box.attributes.uv.count).toBe(24)
+  expect(cover.geometry).toBe(box.depth)
+  expect(sun.geometry).toBe(box.depth)
+  expect(view.intersectsFrustum(camera)).toBe(true)
+  expect(cover.intersectsFrustum(camera)).toBe(true)
+  expect(cover.instanceMatrix).toBe(view.instanceMatrix)
+  expect(box.depth.attributes.position.count).toBe(8)
+  const vertices = (g: THREE.BufferGeometry) => Array.from(g.index!.array, i =>
+    new THREE.Vector3().fromBufferAttribute(g.attributes.position, i).toArray(),
+  )
+  expect(vertices(box.depth)).toEqual(vertices(box))
+  const dispose = vi.spyOn(box.depth, 'dispose')
+  queue.dispose()
+  view.dispose()
+  sun.dispose()
+  walls.dispose()
+  material.dispose()
+  expect(dispose).not.toHaveBeenCalled()
+  box.dispose()
+  expect(dispose).toHaveBeenCalledOnce()
 })
 
 it('compiles one detached canopy depth sample before the first dense group is visible', () => {

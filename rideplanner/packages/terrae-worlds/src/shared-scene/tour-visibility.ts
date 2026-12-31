@@ -1,3 +1,4 @@
+import { StageBox } from '../../stage-box'
 import { dirtyInstances } from '../../instance-updates'
 import * as THREE from 'three'
 
@@ -111,7 +112,8 @@ export function clipBatch(
   function pass(depth: boolean) {
     // A standard, opaque depth pass only reads XYZ, so seams at the
     // borders of different pigments need not invoke the shader twice.
-    const geometry = depth ? (depthModels.get(source.geometry.attributes.position) ?? source.geometry) : source.geometry
+    const model = source.geometry
+    const geometry = !depth ? model : model instanceof StageBox ? model.depth : depthModels.get(model.attributes.position) ?? model
     const draw = new THREE.InstancedMesh(geometry, source.material, 0)
     draw.name = source.name + (depth ? '/depth' : '/view')
     draw.userData.caster = depth

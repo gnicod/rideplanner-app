@@ -582,3 +582,27 @@ Repeat the four-stage test with the same Ultra settings and duration as the foli
 | Mean | 37.60 | 37.08 | 34.49 | 34.55 |
 
 The new crowd motion cost 0.52 FPS on average. Mende was faster in both pairs, while Paris and Zoncolan were slower. The CPU thermal throttle counter advanced during the faster Zoncolan control run. No sample had an interval above 100 ms. These short runs support a small CPU saving in the sorting step and show a small overall slowdown with the richer motion. The 60 FPS target remains open.
+
+## Skip clear foreground fog and share the corners of city blocks
+
+The two haze weights both vanish in front of the nearer of the live fog boundary and the 400 m height-haze threshold. Branch around only that calculation. The surface lighting in the same shader chunk still runs. Leave the weather uniforms live so that a change in visibility takes effect on the next frame. In an early experiment, reusing additional position values in that same shader affected six HDR pixels on Monte Zoncolan. We dropped that part of the change.
+
+A box has 24 paint vertices because each corner has three face normals and UVs. The camera depth pass and the sun shadow only need eight positions on an opaque, rigid block. Keep all 12 triangles, their exact winding and the original instance transforms. The box owns its depth geometry. Retiring a sector cannot free it while another street still uses it.
+
+In Paris, the first two large building sectors on the approach covered 10,916 instances. In 28 alternating GPU measurements, their median camera depth time went from 0.733 to 0.473 ms. At 55 m to go it went from 0.211 to 0.091 ms. This times only the contiguous facade depth draws.
+
+For each Tour and Giro stage, freeze the same simulation instant at the benchmark position and again 55 m before the line. Rebuild the shadows for both renders. Compare against the original fog calculation and the 24-vertex boxes before tone mapping. The 84 Ultra views included 108,333 foreground depth instances and 76,933 sun depth instances across 82 views with at least one of these draws. All 93,671,424 HDR pixels matched. The stage inventories matched the previous build.
+
+### Moving rides
+
+Use a 1408 × 792 rider camera on the Intel HD 620 with 40 racers, the same spectator populations, live audio, full effects and 4096 shadows. Alternate builds in both orders. Each sample has 2.5 seconds of warmup and 7.5 seconds of measured riding. Average the two results for each build and stage. The last two columns give the mean of the per-ride 95th percentile frame times.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 37.20 | 38.75 | 34.25 | 33.25 |
+| Ossau · Laruns | 34.30 | 35.65 | 37.40 | 36.00 |
+| Carnia · Monte Zoncolan | 36.40 | 36.50 | 34.20 | 34.85 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 40.75 | 40.45 | 30.70 | 32.30 |
+| Mean | 37.16 | 37.84 | 34.14 | 34.10 |
+
+Mende and Laruns improved in both orders. Zoncolan split the two pairs and its p95 rose by 0.65 ms. Paris lost the first pair and won the second. Its mean frame rate fell by 0.30 FPS and its p95 rose by 1.60 ms. No interval exceeded 100 ms. The camera depth saving in Paris is real in isolation. It is too small to establish an improvement in the moving Paris ride. These short tests put the four-stage mean well below 60 FPS.

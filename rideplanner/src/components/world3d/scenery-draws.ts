@@ -1,3 +1,4 @@
+import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
 import { useFacingInstances } from './facing-instances'
@@ -50,7 +51,7 @@ function sceneryDepth(
   const crowd = !!surface.userData.crowdDepth
   const canopy = shared && !house && !crowd
   const depth = shared ?? depthMaterial(surface)
-  const geo = draw.geometry
+  const geo = draw.geometry instanceof StageBox ? draw.geometry.depth : draw.geometry
   const cover = new THREE.InstancedMesh(geo, depth, 0)
   // Shader preparation runs before the first sector has been clipped.
   // Advertise the RGB instance layout even before the draw has a buffer.
@@ -306,8 +307,8 @@ export class SceneryDraws extends THREE.Group {
       mesh.geometry.userData.frontRow?.userData.crowd
     )
       this.sharedDepth(leaves, mesh.geometry.userData.frontRow)
-    // The camera-only wall batch uses BoxGeometry's six face groups and
-    // stays outside the merged pages. Its sibling handles sun shadows.
+    // Large wall sectors can exceed the camera page capacity. Prime
+    // them on their own clipped view. The sibling handles sun shadows.
     if (
       this.prefill &&
       mesh.name === 'box/view' &&

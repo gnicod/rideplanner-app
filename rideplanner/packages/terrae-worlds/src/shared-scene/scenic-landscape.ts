@@ -11,6 +11,7 @@ import { markWindows } from './village-glass'
 import { detailedBuilding, hasJoinery } from './architecture'
 import { groveModel } from './grove-model'
 import { canopyMaterial, paintCrown, tintStand, weatherSpruce } from './canopy-light'
+import { StageBox } from '../../stage-box'
 import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
 import { champsElysees } from './champs-elysees'
 import { parisCircuit } from './paris-circuit'
@@ -337,7 +338,7 @@ export function scenicLandscape(
     'jura-spruce-far': farTree('jura-spruce'),
     alloy: new THREE.CylinderGeometry(.5,.5,1,10).rotateZ(Math.PI/2),
     drum: new THREE.CylinderGeometry(.5,.5,1,16),
-    box: new THREE.BoxGeometry(),
+    box: site ? new StageBox() : new THREE.BoxGeometry(),
     rock: new THREE.DodecahedronGeometry(1),
     palm: groveModel('palm'),
     margallo: rideModel('margallo'),
@@ -408,7 +409,6 @@ export function scenicLandscape(
   if (site) {
     // All faces use a single material. Drop the primitive's default
     // material groups so adjacent sectors can share an instance page.
-    shapes.box.clearGroups()
     shapes.drum.clearGroups()
     shapes.alloy.clearGroups()
   }

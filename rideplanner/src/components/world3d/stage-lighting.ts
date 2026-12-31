@@ -23,6 +23,28 @@ function sunlitShadows(fragment: string) {
   )
 }
 
+// Height haze starts at 400 m and distance fog at the live near
+// plane. Until the first of those thresholds both weights are zero.
+// Keep facet lighting outside the branch and leave Three's global
+// chunks untouched for other worlds, materials and fog models.
+function stageFog(fragment: string) {
+  const fog = THREE.ShaderChunk.fog_fragment
+  const start = '#ifdef USE_FOG\nfloat fogFactor = smoothstep(fogNear, fogFar *'
+  const finish = 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);\n#endif'
+  if (
+    !fog.includes(start) ||
+    !fog.includes(')), vFD);') ||
+    !fog.includes('1.0 - exp(-max(vFD - 400.0, 0.0) / 2500.0)') ||
+    !fog.endsWith(finish)
+  ) return fragment
+
+  return fragment.replace(
+    '#include <fog_fragment>',
+    fog.replace(start, '#ifdef USE_FOG\nif (vFD > min(fogNear, 400.0)) {\nfloat fogFactor = smoothstep(fogNear, fogFar *')
+      .replace(finish, 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);\n}\n#endif'),
+  )
+}
+
 // The race uses one surface style for long stretches. Let the driver
 // discard the other styles, including their texture lookups. Stay on
 // live uniforms for other themes and for materials with private controls.
@@ -59,7 +81,7 @@ export class StageLighting {
       compile.call(this, shader, renderer)
       const mode = lighting.constants
       if (!mode || shader.uniforms.uStyleMode !== FX.styleMode) return
-      shader.fragmentShader = sunlitShadows(shader.fragmentShader).replace(
+      shader.fragmentShader = stageFog(sunlitShadows(shader.fragmentShader)).replace(
         'uniform float uStyleMode;',
         'const float uStyleMode = ' + mode.style + ';',
       )
