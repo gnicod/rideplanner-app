@@ -1,6 +1,8 @@
 # What we learned optimizing the Tour and Giro rides
 
-**Keep the game uncapped by default.** On the Intel HD Graphics 620 laptop, a 30 fps limiter lowered the average frame rate and left the slow frames on the climbs largely unchanged. We kept the full crowd, live audio, rider group, shadows and effects. The strongest lead is GPU time. At Monte Zoncolan we measured 27.46 ms of GPU work per frame against a 16.7 ms target.
+**Target 30 FPS while riding.** For the Tour, Giro and other rides rendered by the shared scene or Atelier, this is the default. In **Light → Frame rate while riding** choose **30 FPS** or **Uncapped**. The choice takes effect during a ride and is remembered locally. The separate World v2 renderer keeps its own clock.
+
+The first refresh-skipping limiter in the table below struggled on crowded climbs. The default checks a fractional deadline at each browser refresh. The [timing comparison](#target-30-fps-and-measure-delivery) explains the clocks. The [compositor measurements](#measure-displayed-frames-in-chrome) show how many frames Chrome displayed.
 
 ## Why the average was misleading
 
@@ -494,3 +496,326 @@ A separate instrumented ride used a 2.4-second warmup and a 4.5-second sample. A
 | Paris · 2 × Montmartre → 2 × Champs-Élysées | 6.60 | 17.97 | 9.10 | 2.73 | 2.89 |
 
 At 60 FPS the frame budget is 16.67 ms. The GPU alone exceeded it in every profiled ride. On the three climbs the main scene used 12.79–14.85 ms. In a separate diagnostic on the baseline, drawing the spectator geometry plus its depth pass took approximately 1.63–2.21 ms. The crowd is only one part of the cost. The next measurement should separate hidden scenery from visible scenery in the main pass, while keeping the same people, props, shadows and render size. Any change to draw order needs a pixel comparison at railings, trees, flags and transparent surfaces.
+
+## Compacting the rider buffers
+
+An index can reuse transformed corners while the underlying arrays still contain a record for every triangle corner. The renderer uploaded those unused records for positions, normals and paint. We now assign consecutive indices on first use and gather just those records. The order of the indexed triangles, draw ranges, groups and original 32-bit values stay the same. Indexing skips per-instance and dynamic attributes. Materials that can be repainted per face still require separate corners.
+
+A useful test for this change is to expand each indexed geometry and compare every attribute as 32-bit words. Across 93 indexed parts, 125,322 triangles and 3,383,694 attribute values, every word matched. A second check compared 24 fixed views covering three road and time-trial helmet choices, two levels of model detail, and both close and full views. All four PNG sheets were byte-identical. The outdoor cameras have live animation, so different launch times make those captures unsuitable for a pixel identity test.
+
+The figures below include the attribute and index buffers of each visible geometry once per model, excluding animation matrices and textures. The bunch shares geometries across riders. Multiplying its savings by the number of riders would overstate the benefit.
+
+| Geometry | Triangles | Before, bytes | After, bytes | Saving |
+| --- | ---: | ---: | ---: | ---: |
+| Player on the road | 19,620 | 2,228,072 | 800,564 | 64.1% |
+| Player in a time trial | 25,174 | 2,794,964 | 1,710,392 | 38.8% |
+| Shared detailed road rider | 9,114 | 1,041,356 | 366,032 | 64.9% |
+| Shared detailed time-trial rider | 5,542 | 631,700 | 189,548 | 70.0% |
+
+A smaller upload is primarily a memory and setup improvement. The index sequence already let the GPU reuse transformed corners. Measure the moving game separately before making a claim about sustained frame rate.
+
+For this comparison we built both versions from the v1.440.0 release source. The three climbs used the same laptop, 1408 × 792 Ultra settings, full effects, 4096 shadows, 40 racers, route positions and audio. Each stage had two runs per version, with 2.5 seconds of warmup and 7.5 seconds of measurement. Order reversed between runs. The p95 columns average each run's 95th percentile frame interval.
+
+| Stage | Before FPS | Packed FPS | Before p95 ms | Packed p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.60 | 37.40 | 35.50 | 34.70 |
+| Ossau · Laruns | 35.95 | 34.55 | 34.35 | 37.65 |
+| Carnia · Monte Zoncolan | 36.20 | 37.40 | 35.65 | 33.30 |
+| Mean | 36.25 | 36.45 | 35.17 | 35.22 |
+
+Laruns ran slower in both short comparisons. With the starting order reversed, four seconds of warmup and 16 seconds of measurement per ride, the two runs averaged 35.55 FPS before and 35.45 after. The average p95 interval increased from 35.35 to 36.15 ms. The two longer pairs disagreed on which build was faster. The benefit demonstrated here is lower buffer memory. Frame pacing on busy climbs still needs work.
+
+## Roadside trees on the Tour and Giro
+
+The original depth pass needed 16 nearby trees in a batch of at least 24. At Laruns the spruce batch contained 163 trees, 15 within 65 m and several almost touching the road. It missed the cutoff. The coverage of the closest trees matters more than the size of the forest.
+
+Keep the longer prepass for dense groups. When three trees are within 24 m of the camera in a sparser group, write depth through the last tree within 46 m. The order can change around a hairpin, so retain any intervening instances. Both paths use the same matrices, geometry and wind as the colour pass. Every visible tree still gets the full colour pass. Dithered groups stay out of the depth pass. A separate experiment extending the depth pass to the entire terrain ribbon cost extra time at Mende and Laruns.
+
+Foliage now has a repeating pattern of smaller sprays, independent of the hillside paint. Generate it once from a fixed seed, then let each scene dispose of its own 256 × 256 single-channel tile. The base level costs 64 KiB. Filtering the smaller mip levels keeps the pattern stable in the distance. Mountain trees use a single texture sample. In Paris, Toulouse, Milan and Rome the rider can pass directly under the rounded tree crowns. Strokes stretched across those surfaces with a single projection. Blend the three local projections using the squared components of each vertex normal. Changing the gust or the camera leaves the strokes attached to the branches.
+
+### Check the depth pass separately
+
+Freeze the new foliage, camera, sunlight and rider positions. Draw once with the old depth threshold, repeat as a control and draw with the extra foreground pass. Compare all four floating-point channels before colour grading. The two comparisons each matched across 93,671,424 pixels in 84 rider views, covering the benchmark position and 55 m before the line on every 20-minute stage. Seeking to the line checks the scenery there without simulating the other racers riding the entire course. This comparison checks the depth shortcut in isolation. The new paint and branch shapes intentionally change the image.
+
+In the 14 views where the extra depth pass ran, alternate 18 draws per version and time all tree draws together, including depth. On Intel HD Graphics 620 the mean of the per-view medians went from 1.469 to 1.363 ms. Thirteen views improved. The remaining view changed by 0.002 ms. At Laruns the canopy took 1.806 ms before and 1.416 ms after. At Mende the gain was about 0.05 ms. These are tree timings in stationary views, so measure a separate moving ride.
+
+### Check for failed graphics before trusting FPS
+
+During the review Chromium failed to allocate a command buffer in a temporary directory that had hit a user quota. The simulation kept moving and the renderer still advanced its frame counter against a blank canvas. Moving the test browser profile to a different temporary filesystem restored the same hardware renderer. The review now listens for a lost WebGL context, checks it at the boundaries of the sample and rejects affected runs even after recovery. Intentional losses during startup and mid-ride each failed the test as expected. Keep GL queries and image readbacks outside the regular timed loop.
+
+### Moving rides with the new foliage
+
+Both builds used the compact rider buffers. Each stage ran twice per build in alternating order at 1408 × 792 on Intel HD Graphics 620 with fixed Ultra, 4096 shadows, all effects, live audio, 40 racers and 445 W. Use the same race positions with 2.5 seconds of warmup and 7.5 seconds of measurement. The Paris pairs were repeated after the final change to the avenue trees. The table uses those final pairs. Counts for spectators, riders, placards, bells and campers matched. None of the 16 samples had an interval over 100 ms.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 35.80 | 34.85 | 35.65 | 36.70 |
+| Ossau · Laruns | 34.30 | 35.70 | 39.40 | 36.65 |
+| Carnia · Monte Zoncolan | 36.50 | 36.40 | 34.75 | 34.85 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 41.05 | 40.65 | 32.35 | 30.75 |
+| Mean | 36.91 | 36.90 | 35.54 | 34.74 |
+
+One Paris control sample coincided with an increase in the CPU thermal throttle counter. The average p95 interval across the four stages improved slightly. The small overall FPS difference and the variation between repeats leave the effect on sustained frame rate uncertain.
+
+Mende looked slower in the short test. With the starting order reversed and two 18-second rides per version after four seconds of warmup, the control averaged 37.00 FPS and the update averaged 36.65. The new build lost one pair and won the other. The average p95 interval moved from 34.25 to 33.60 ms. These measurements justify the improvement in visible detail and the saving in tree shading time in close views. They do not establish an overall frame rate gain.
+
+## Let spectators follow the rider
+
+The track position of the rider drives the turn of the head, the lift of the hands and the pitch of a free arm. Share it as one uniform with the stand, the sun shader and the handhelds. Using the camera position would make spectators follow a television camera and cast a shadow in a different pose. A typical spectator picks up the rider between 17 and 27 metres away. The time and amplitude of the reaction vary with the person's stable track position. The CPU never has to animate individual faces.
+
+Measure the inner edge of each hand on both sides. A triangular hand, a square hand and a detailed palm have different contact widths. On odd-sided cross sections the two hands also need mirrored ring orientations. At full compression all three models now meet at the centreline. Use one displacement per arm, weighted from shoulder to wrist. The four corners of its range bound the possible triangle orientations. Test both extremes of mouth opening and allow for the complete 30-degree turn in either direction at the neck. Keep faces that span the collar and neck.
+
+The first version protected turning heads at every distance. In 16 short rides its mean fell from 37.89 to 36.98 FPS. Beyond the longest reaction distance a face is rigid again. Reuse the fixed indices for those distant views. When the rider passes fans seen by a remote camera, protect the moving heads independently of the camera distance.
+
+For each of 42 stages, replay the reference approach and a position 55 metres short of the finish. With the new animation held at the same instant, repeat the HDR render with every spectator triangle restored at the same level of detail. All 93,671,424 pixels matched across those 84 views. The directional indices skipped 4,926,182 triangles in total, including the depth draws. This comparison checks the geometry optimization. It does not compare the old stationary faces to the new animation.
+
+The two distance thresholds used for camera detail depend on each spectator's placement. Store them with the inverse instance transform and invalidate them when the instance matrix changes. Replay the same camera movement over recorded stands of 437 to 1,563 people. Across 16 alternating batches of 240 updates per version, the median cost of sorting and clipping the Zoncolan stands fell from 160 to 148 microseconds. The gain is small compared with the full frame.
+
+### Moving rides with the final distance check
+
+Repeat the four-stage test with the same Ultra settings and duration as the foliage test. Reverse the starting order of the builds. The two samples per build use the same positions, field, graphics settings, ambient audio, props and population. No video capture runs during the timing window.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.55 | 37.45 | 37.45 | 34.90 |
+| Ossau · Laruns | 35.85 | 35.50 | 35.55 | 35.65 |
+| Carnia · Monte Zoncolan | 36.90 | 35.30 | 33.80 | 35.55 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 41.10 | 40.05 | 31.15 | 32.10 |
+| Mean | 37.60 | 37.08 | 34.49 | 34.55 |
+
+The new crowd motion cost 0.52 FPS on average. Mende was faster in both pairs, while Paris and Zoncolan were slower. The CPU thermal throttle counter advanced during the faster Zoncolan control run. No sample had an interval above 100 ms. These short runs support a small CPU saving in the sorting step and show a small overall slowdown with the richer motion. The 60 FPS target remains open.
+
+## Skip clear foreground fog and share the corners of city blocks
+
+The two haze weights both vanish in front of the nearer of the live fog boundary and the 400 m height-haze threshold. Branch around only that calculation. The surface lighting in the same shader chunk still runs. Leave the weather uniforms live so that a change in visibility takes effect on the next frame. In an early experiment, reusing additional position values in that same shader affected six HDR pixels on Monte Zoncolan. We dropped that part of the change.
+
+A box has 24 paint vertices because each corner has three face normals and UVs. The camera depth pass and the sun shadow only need eight positions on an opaque, rigid block. Keep all 12 triangles, their exact winding and the original instance transforms. The box owns its depth geometry. Retiring a sector cannot free it while another street still uses it.
+
+In Paris, the first two large building sectors on the approach covered 10,916 instances. In 28 alternating GPU measurements, their median camera depth time went from 0.733 to 0.473 ms. At 55 m to go it went from 0.211 to 0.091 ms. This times only the contiguous facade depth draws.
+
+For each Tour and Giro stage, freeze the same simulation instant at the benchmark position and again 55 m before the line. Rebuild the shadows for both renders. Compare against the original fog calculation and the 24-vertex boxes before tone mapping. The 84 Ultra views included 108,333 foreground depth instances and 76,933 sun depth instances across 82 views with at least one of these draws. All 93,671,424 HDR pixels matched. The stage inventories matched the previous build.
+
+### Moving rides
+
+Use a 1408 × 792 rider camera on the Intel HD 620 with 40 racers, the same spectator populations, live audio, full effects and 4096 shadows. Alternate builds in both orders. Each sample has 2.5 seconds of warmup and 7.5 seconds of measured riding. Average the two results for each build and stage. The last two columns give the mean of the per-ride 95th percentile frame times.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 37.20 | 38.75 | 34.25 | 33.25 |
+| Ossau · Laruns | 34.30 | 35.65 | 37.40 | 36.00 |
+| Carnia · Monte Zoncolan | 36.40 | 36.50 | 34.20 | 34.85 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 40.75 | 40.45 | 30.70 | 32.30 |
+| Mean | 37.16 | 37.84 | 34.14 | 34.10 |
+
+Mende and Laruns improved in both orders. Zoncolan split the two pairs and its p95 rose by 0.65 ms. Paris lost the first pair and won the second. Its mean frame rate fell by 0.30 FPS and its p95 rose by 1.60 ms. No interval exceeded 100 ms. The camera depth saving in Paris is real in isolation. It is too small to establish an improvement in the moving Paris ride. These short tests put the four-stage mean well below 60 FPS.
+
+## Get more variation in the crowd without another draw
+
+The frame budget at 60 FPS is 16.67 ms. In a separate moving profile on the HD 620, the median GPU time for the whole frame reached 21.93 ms on Monte Zoncolan and 21.84 ms at Laruns. The main scene alone took 12.66 and 12.58 ms. The corresponding CPU times for submitting all the render passes were 7.90 and 8.90 ms. These measurements overlap and exclude some simulation and browser work. Adding them would overstate the bottleneck.
+
+Paint the seams, cap shadows and lens gradient once into the existing colour rings of each spectator mesh. Use the same position seed and dye that already survive changes in row detail to vary trousers, shoes, socks and sunglasses. No extra texture, geometry, material or draw is needed. The vertex shader does do some extra arithmetic. The high clouds now follow the stage's fair weather coverage through the existing veil uniform.
+
+### Why the four-direction loop keeps a uniform
+
+The contact shading pass samples opposing directions at half resolution. In Ultra, use a fixed four-iteration loop. Keep the original uniform inside the angle and normalization math. A first attempt to replace it with a literal also changed the rounding of one lookup on Zoncolan. Epic uses the original eight-iteration loop in the same shader. If the engine shader changes shape, leave it alone.
+
+On each of the 42 stages, replay both loops with exactly the same depth input from the approach and again 55 m before the line. Read back the 704 × 396 floating-point render target at both quality settings. All 46,835,712 contact shading pixels matched. The comparison covers this pass only. The new crowd colours and skies intentionally change the final image.
+
+Time the four-direction pass with alternating WebGL GPU timer queries on Mende, Laruns, Zoncolan and Paris. Average the eight camera medians. Time fell from 0.516 to 0.404 ms (21.7% less). That saves about 0.11 ms on a full frame, so normal variation can easily hide it in an FPS comparison.
+
+### Full rides with the new clothing, sky and shading
+
+Use a 1408 × 792 rider camera on the Intel HD 620 with 40 racers, the same spectator populations, live audio, full effects and 4096 shadows. Alternate builds in both orders. Each sample has 2.5 seconds of warmup and 7.5 seconds of measured riding. Average the two results for each build and stage. The last two columns give the mean of the per-ride 95th percentile frame times.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.20 | 35.85 | 36.40 | 35.95 |
+| Ossau · Laruns | 36.35 | 36.40 | 34.60 | 35.45 |
+| Carnia · Monte Zoncolan | 35.30 | 36.85 | 37.45 | 34.80 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 41.15 | 42.10 | 31.00 | 29.80 |
+| Mean | 37.25 | 37.80 | 34.86 | 34.00 |
+
+Zoncolan improved in both orders. Mende was 0.35 FPS slower on average, with a 0.45 ms improvement in p95. Laruns was essentially level but its p95 rose by 0.85 ms. Paris split the two pairs. No frame interval exceeded 100 ms. The processor's thermal throttle counter advanced once during the second updated Zoncolan run. Treat the small overall change as an observation from short runs. A stable 60 FPS still requires a much larger saving in the main scene.
+
+## Keep the spectator rows clear without reshuffling the crowd
+
+At 2.73 km on the 20-minute Laruns course, a boulder covered several people just past the polka-dot flag on the right. Counting spectator instances or drawing a box around a rock won't catch that reliably. The same two counts can describe very different views, and the empty corners of a box trigger false alarms.
+
+Keep the original site decision and random draws, including the colour variation. Move the accepted rock before the sector is packed. Allow for the size of the model, measure clearance against all nearby segments of the road and check the new position against the same street, camper and landmark exclusions. If every uphill site is protected, search along the same bank up to 20 metres either way. Interpolate the actual terrain triangle so the foot of the rock stays buried on a slope. This runs at stage construction.
+
+Run the optional audit from the lab with `ROADSIDE_AUDIT=1`. The `roadside.buriedSummitFans` field counts summit spectators whose vertical centre line from 5 cm to 1.70 m above the feet intersects the span of a boulder's triangles. It checks hidden sectors as well. A hand, flag or placard can still extend beyond this test. Audit before warmup and leave it off for performance comparisons.
+
+Across the 42 summer Ultra stages at 20 minutes, 613 people on 11 courses failed the original check. All 132,919 summit spectator transforms matched byte for byte after the placement change. The new placement retained all 10,131 boulders and cleared every tested centre line. An independent projection of the rock triangles onto the ground agreed with the ray test. For the 11 stages that use this rock scatter, both tests also found zero hits among 84,715 summit spectators at 30 minutes and 86,248 at 45 minutes.
+
+On a flag, the exposed lower corner now trails the top hem. Ease the cloth towards the pole when the wind drops and vary the highlight along each crest. Share the deformation with the shadow pass. The hoist remains fixed. No per-flag CPU animation, new mesh, texture or draw is needed.
+
+### Draw the near slope first
+
+Only the dense grids above 48 columns change from 6 × 24 cells per tile to 14 × 8. Smaller tiles in both dimensions improved depth rejection but more than doubled CPU clipping time in a trial. In each band of 16 tiles, skip a plane when it contains the whole band. Use the individual box checks for transformed objects and custom views. Never remove triangles inside a visible tile.
+
+Compare the two index orders on the same scene, with wind, crowd and scenery held fixed. All 93,671,424 HDR pixels matched across the approach and a point 55 m before the line on every stage. This comparison isolates terrain visibility. The cloth and rock placements intentionally change the image.
+
+Alternate GPU timer queries on the terrain draw for 21 samples per version and camera. Separately time CPU visibility over 72 slightly shifted camera frustums. Across 12 cameras on six stages the mean of the GPU medians fell from 0.979 to 0.965 ms. CPU clipping rose from 10.76 to 11.28 microseconds. On Zoncolan the finish cost 0.033 ms more. The Mende approach saved the most GPU time, from 1.122 to 0.977 ms. At the Mende finish the CPU cost rose from 16.7 to 32.6 microseconds. Do not extrapolate the best camera to a complete ride.
+
+### Check the full frame
+
+Use the Intel HD 620 at 1408 × 792 on Ultra with 4096 shadows, full effects, live audio and 40 riders. Alternate both builds in both orders, with 2.5 seconds of warmup and 7.5 seconds of measured riding per sample. The first comparison averaged 37.64 FPS before and 37.10 after. Recheck in reverse stage order after extending the protected site checks. Each cell below averages the two runs of the second comparison, including the per-run 95th percentile frame times.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.65 | 38.00 | 36.30 | 32.80 |
+| Ossau · Laruns | 36.05 | 36.90 | 35.15 | 34.30 |
+| Carnia · Monte Zoncolan | 37.05 | 35.65 | 33.95 | 37.80 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 40.95 | 41.15 | 31.55 | 30.95 |
+| Mean | 37.67 | 37.92 | 34.24 | 33.96 |
+
+Mende reversed its initial loss in both repeat pairs. The processor's thermal limit counter rose during its fastest run. Laruns and Paris split their pairs. Zoncolan lost 1.4 FPS in both repeat pairs. No sampled frame in either comparison took over 100 ms. Averaging the two comparisons gives 37.66 FPS before and 37.51 after, with the extra site exclusions only present in the second candidate. This is a visual improvement with no demonstrated overall speedup.
+
+To investigate Zoncolan, run a separate four-pass profile at the same camera. Average the two per-run medians for each version. The flag draw took 0.095 ms before and 0.093 ms after. The rock draw took 0.274 and 0.211 ms. Neither explains the slower rides. With the GPU timers enabled, overall GPU time varied from 19.15 to 21.82 ms across the four runs, and median CPU submission went from 8.3 to 8.7 ms on average. These times overlap. The profile did not reproduce a GPU slowdown or establish the cause. Colour grading at 3.03 ms and shadows at 2.72 ms remain substantial costs against a 16.67 ms target.
+
+## Budget for moving fans on a climb
+
+On the HD 620 a sampled 180-frame profile on Zoncolan spent around 11 ms per frame in the world callback and 16 ms idle. The CPU profile includes sampling overhead. Idle time between callbacks is not a GPU timer. Forcing a WebGL flush after shadows and again after the scene cost CPU time. Flushing once after the scene gave mixed results. Leave submission to the driver and measure individual GPU passes directly.
+
+### Group the checks in the colour pass
+
+Full Ultra combines two bloom textures and computes clarity from the centre pixel and four neighbours. The usual input is finite, non-negative and no brighter than 64. In each group, take the unsigned maximum of the original floating point bit patterns. A maximum at or below `0x42800000u` proves every component in that group is already safe. Signed zero, negative numbers, NaNs, infinity or a hotter value all take the existing fallback. Keep the samples outside the new branch for texture derivatives. Keep the original addition order, weights, fallbacks and centre colour. Only apply the substitution if both expected shader expressions and wide bloom are present.
+
+Compare both shaders against the same frozen inputs before FXAA. On 42 stages at 20 minutes, compare the approach and 55 m to go at 1408 × 792. All 93,671,424 output pixels matched in RGBA8. These are rider views, not full rides. As a separate check, rotate 15 test patterns across the seven taps and the three colour channels. The eight stress views also matched, including at the neighbours of 64.
+
+Alternate the two shaders for 19 GPU timer queries each per camera and discard disjoint measurements. Across 12 cameras the median of the per-camera medians went from 3.258 to 2.835 ms. The median paired saving was 0.386 ms. Eleven cameras improved. At the Paris finish the median rose from 3.260 to 3.393 ms.
+
+### Spend the saving on the people beside the rider
+
+The new runner uses 41 rounded parts in one instanced draw shared by all runners per pass. Use the integral of forward speed as the step clock. At cruising speed the ankle moves back at the same speed as the hip moves forward for 32% of a 2.22 m cycle. Sample the local grade, solve the knee position and tilt the shoe against the slope. When a fan is waiting or has stopped, skip matrix writes only if both the occupant of the slot and the pose time match. A seek or a fan leaving the frame can move somebody else into that slot. Test this by changing the visible set on a 12% grade.
+
+Roadside stones also changed. The same two filtered rock samples now use a smaller scale and shading relative to the foot of the stone. The huge distant cliffs retain their existing scale. The full image is intentionally different from the previous build.
+
+### Time the whole ride separately
+
+For each location on the Intel HD 620, alternate the old and new builds in both orders. Use the 20-minute route, 445 W, 40 racers, 1408 × 792, Ultra, full effects, 4096 shadows and live audio. Warm up for 2.5 seconds, then sample 7.5 seconds per run. Match the starting distance, graphics, field, roadside and held-item counts. This table averages two runs per build per location, including the per-run p95 frame interval.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Carnia · Monte Zoncolan | 36.75 | 36.60 | 34.80 | 34.40 |
+| Mende · Croix Neuve | 38.40 | 38.55 | 34.65 | 32.95 |
+| Ossau · Laruns | 35.60 | 35.80 | 36.25 | 36.80 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 40.55 | 42.60 | 32.35 | 29.65 |
+| Mean | 37.83 | 38.39 | 34.51 | 33.45 |
+
+Across the 16 measured runs no frame exceeded 100 ms. Two samples per build at each location give a spot check. Most of the average benefit came from Paris. On the three climbs, the mean moved from 36.92 to 36.98 FPS. Laruns had a slightly worse p95 even as its mean FPS improved. The more detailed runners added about 32,000 submitted triangles per frame on Zoncolan and Mende. The full ride absorbed most of the colour saving on climbs, with no change in population or resolution. A 60 FPS target still requires the whole frame to fit in 16.67 ms.
+
+## Target 30 FPS and measure delivery
+
+The 30 FPS choice is a cadence target. A slow GPU or a busy compositor can still miss a frame. Keep the uncapped option for riders who prefer it and for throughput profiling.
+
+### Deadline timer
+
+Start the first deadline near the browser clock on a 60 Hz display, then carry forward the fractional part of 1000 / 30 ms. Schedule the next draw before starting the current one. After a significant miss, start a fresh period to avoid a fast catch-up frame. Submit timed WebGL draws with a non-blocking flush. Return to animation callbacks for the loading screen, preview, pause and finished state. A visibility change resets the clock and a disposed scene cancels its pending wake-up.
+
+The simulation uses the real elapsed time with the original 50 ms safety limit. Keep the measured intervals in the HUD. For automatic graphics, an on-time frame includes deliberate idle time. Use measured work when available, a neutral estimate when GPU queries are unavailable and the elapsed interval on missed deadlines. The cap itself changes no detail tier, shadow size, crowd placement, rider count or audio mix.
+
+### Reproduce the comparison
+
+With the Vite review page served locally, run each setting separately. Omit FRAME_RATE for the previous uncapped throughput test. Enable GPU profiling only in a separate run. For manual checks the query settings are `w3dfps=30` and `w3dfps=uncapped`.
+
+```sh
+for rate in uncapped 30; do
+  FRAME_RATE="$rate" DETAIL=ultra POST=full RIDE_AUDIO=1 FIELD_SIZE=40 VIEWPORT=1408x792 MINUTES=20 WARM_MS=2500 SAMPLE_MS=8200 \
+    node tools/grand-tour-review/benchmark.mjs "/tmp/ride-$rate" http://localhost:5173 19 34 39 41
+done
+```
+
+Use the same rider, power (445 W) and camera station. Alternate which mode starts first across locations. Verify the scene and output dimensions, 4096 shadows, 40 racers, the inventories of roadside people and held items, and active sound. Each row here is one short sample per mode on the HD 620 with hardware rendering in headless Chrome.
+
+Measure three clocks. Draw starts track the game update. Submissions track when the game finishes issuing render commands. The browser observer counts at most one new draw per animation callback. It can miss intermediate draws. None of these directly measures physical monitor scanout.
+
+| Stage | Draw starts FPS | Submitted FPS | Browser FPS | Browser p95 ms | Browser gaps 30–37 ms | Longest browser gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Monte Zoncolan, uncapped | 34.0 | 34.0 | 34.0 | 41.4 | 22.9% | 64.9 |
+| Monte Zoncolan, 30 FPS | 30.0 | 30.0 | 29.2 | 45.0 | 66.7% | 69.9 |
+| Mende, uncapped | 37.2 | 37.2 | 37.2 | 38.3 | 14.1% | 59.1 |
+| Mende, 30 FPS | 30.0 | 29.9 | 29.8 | 41.4 | 73.1% | 48.6 |
+| Ossau · Laruns, uncapped | 35.5 | 35.4 | 35.4 | 41.2 | 17.2% | 52.8 |
+| Ossau · Laruns, 30 FPS | 30.0 | 29.9 | 28.8 | 46.2 | 61.9% | 120.9 |
+| Paris, uncapped | 39.0 | 39.1 | 39.1 | 35.1 | 16.5% | 48.4 |
+| Paris, 30 FPS | 30.0 | 30.0 | 29.7 | 40.3 | 76.2% | 65.4 |
+
+Across the four timed routes with the target on, 99.9% of draw starts fell in the 30–37 ms band. The browser counted 29.36 FPS with 69.5% of gaps in that band, compared with 36.41 FPS and 17.6% uncapped. The browser p95 went from 39.6 to 43.4 ms and the standard deviation rose from 6.14 to 6.92 ms. More frames arrived close to 33.3 ms, but the long gaps got worse. The two additional Auto tests on Zoncolan and Mende retained full effects and 1408 × 792.
+
+Laruns had a 120.9 ms browser gap while no draw submission interval exceeded 54.2 ms. A separate 8.5 s Chrome compositor trace on the same section recorded 30 draws per second and 28.5 displayed frames per second with a longest display interval of 83.1 ms. The uncapped trace recorded 33.5 displayed frames per second and a longest interval of 59.1 ms. Trace overhead and run-to-run variation matter. Use the browser and compositor measurements alongside the game clock before claiming a stable lock.
+
+A 30-second repeat on Laruns covered 342 m with all 40 riders, 10,081 summit fans on the route and full effects. It yielded 900 draw intervals but only 844 browser intervals. Draw starts averaged 29.99 FPS with a 34.3 ms p95. Browser observations averaged 28.12 FPS with a 57.2 ms p95 and an 80.6 ms maximum. Use that longer test to check improvements in presentation. A stable simulation by itself did not guarantee even delivery.
+
+## Measure displayed frames in Chrome
+
+Compare the game clock with Chrome's compositor. A new draw can replace a pending frame before the compositor presents it. The game can then report 30 FPS while the rider sees uneven motion.
+
+The deadline timer and the refresh scheduler both target one draw every 33.33 ms. The timer schedules the next draw independently of the browser. The refresh scheduler checks a fractional deadline at each animation callback. It accepts a callback up to 4 ms early, keeps at least 22 ms between draws, carries at most 10 ms of lateness and starts a fresh period after a stall. Skipping a callback does not advance the simulation clock. The next draw uses elapsed time with the existing 50 ms limit.
+
+### Laptop comparison
+
+Hardware-accelerated headless Chrome, Intel HD Graphics 620, 1408 × 792 at DPR 1, Ultra, 4096 shadows, 40 racers and live audio. Both versions used the same route marker, 20-minute variant, 445 W, crowd inventory, rider camera and full effects. The two Auto checks also retained full effects. The first four rows pool two 8.8-second samples per scheduler with 2.8 seconds of warmup, reversing the starting order for the repeat. Each extra row is one pair. The 1080p rows used a 1920 × 1080 viewport at DPR 1, reversing the starting order for the repeat. The longer Laruns test used 4.2 seconds of warmup.
+
+| Course | Timer FPS | Refresh FPS | Timer p95 ms | Refresh p95 ms | Timer >50 ms | Refresh >50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Zoncolan | 29.46 | 28.83 | 46.8 | 48.3 | 3.5% | 4.1% |
+| Mende | 29.94 | 29.84 | 44.4 | 44.6 | 1.7% | 1.5% |
+| Laruns | 28.85 | 29.54 | 48.6 | 46.2 | 4.7% | 1.7% |
+| Paris | 29.91 | 29.63 | 44.8 | 46.0 | 2.1% | 1.5% |
+| Mende · Auto | 28.68 | 29.75 | 53.7 | 43.3 | 6.0% | 1.1% |
+| Zoncolan · Auto | 29.37 | 29.30 | 47.0 | 46.7 | 3.5% | 3.1% |
+| Laruns · 30 s | 28.80 | 29.07 | 49.0 | 46.4 | 4.4% | 3.2% |
+| Mende · 1080p | 8.62 | 24.36 | 211.0 | 59.9 | 97.3% | 18.7% |
+| Laruns · 1080p | 8.05 | 22.99 | 185.7 | 60.2 | 100.0% | 20.8% |
+| Mende · 1080p repeat | 13.58 | 24.23 | 158.4 | 56.7 | 68.9% | 17.4% |
+| Laruns · 1080p repeat | 3.97 | 23.01 | 370.9 | 60.1 | 100.0% | 21.3% |
+
+Across the eight short full-effects samples per scheduler, the share of gaps over 50 ms changed from 2.99% to 2.22%. Displayed FPS went from 29.54 to 29.46. The longest gaps were 81.4 and 83.0 ms. The largest improvement came at 1080p. Across the four samples per version on Mende and Laruns, the timer averaged 8.55 displayed FPS and the refresh scheduler averaged 23.65. The refresh scheduler is the new default for the 30 FPS setting. It still falls short of a steady 30 at full resolution. At 1408 × 792, Laruns had fewer gaps over 50 ms, while Zoncolan had more.
+
+### Reproduce a display trace
+
+With the review page served locally and the e2e packages installed, run the following command from the app directory. Compare one browser page at a time. Repeat on the same laptop, with the same power state and warmup. Change SAMPLE_MS to 30000 and WARM_MS to 4200 for the longer sample. Use POST=auto for the Auto checks.
+
+```sh
+DISPLAY_TRACE=1 FRAME_RATE=30 DETAIL=ultra POST=full VIEWPORT=1408x792 \
+  FIELD_SIZE=40 RIDE_AUDIO=1 WARM_MS=2800 SAMPLE_MS=8800 REST_MS=1800 \
+  node tools/grand-tour-review/benchmark.mjs /tmp/ride-display http://localhost:5173 39 34 19 41
+```
+
+The optional trace adds `display` to each JSON result. Its `intervals` are milliseconds between consecutive, distinct `Display::FrameDisplayed` timestamps inside the ride sample. The top-level intervals still describe the animation callback that observed a draw. Keep `GPU_PROFILE` off for this test. Tracing itself has a cost. Chrome's compositor events are a proxy for delivery and cannot measure physical screen scanout. Compare multiple runs before drawing conclusions about stutter.
+
+## Village materials and the cost of clearing a buffer
+
+In the rider view, a horizontal ground texture turned into long vertical streaks on buildings. The new village shader maps its fine detail along the eaves and up the roof pitch. A single 256 × 256 RGBA tile stores masonry, timber, clay and limewash. Slate uses smaller masonry courses. The building mesh stores the finish in an unused byte of the existing window coordinates on opaque faces. Window groups, glazing and lamps keep their original coordinates. The shader substitutes this lookup for a fine ground sample. It keeps the broad painted wash.
+
+The visual check used two 1920 × 1080 summer views on each of the 42 routes, at the benchmark marker and 55 m before the line. The tracked spectator, camper, tree and rider counts matched in the two builds. A route count includes people beyond the camera.
+
+### Which clears can be skipped
+
+Only skip a clear on a private colour buffer that an opaque full-screen quad will completely overwrite. Check all destinations during preparation because the blur shader alternates targets. At draw time, keep the clear if a scissor is enabled or the viewport covers only a portion of the target. Preserve all scene and canvas clears. Leave the existing sun depth clear in place.
+
+On the HD 620 at 1080p, alternating clears on and off in the profiler reduced median ambient occlusion time from 0.793 to 0.710 ms at Laruns and from 0.782 to 0.716 ms at Mende. The four blur draws together saved about 0.02 ms. Differences elsewhere were mixed. The main scene alone took about 22–23 ms on those routes in an earlier GPU profile. These savings are small relative to a 33.3 ms frame budget.
+
+To check coverage in the running game, fill the destination with opaque green, draw the pass and read back its floating-point pixels. Repeat with transparent magenta and identical inputs. The two results agreed at every pixel across 48 draws on the four routes, with two camera positions per route and six eligible draws per position. This test isolated the clear behaviour from the intentional material changes.
+
+### Display timing with both changes
+
+Both builds used the 30 FPS refresh scheduler, Ultra, full effects, 4096 shadows, 40 racers, the same power and camera, and audio on. Each build had a fresh page per route, three seconds to warm up and 8.3 seconds of Chrome display tracing. The starting build alternated between stages. The second resolution reversed the route order. The combined rows pool the first four pairs per resolution. The final two rows repeat the climbs at 1080p with the starting order reversed. A smaller p95 means shorter gaps near the slow end of the sample.
+
+| Section | Before FPS | After FPS | Before p95 ms | After p95 ms | Before >50 ms | After >50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Laruns · 1080p | 22.32 | 20.97 | 60.5 | 66.6 | 25.4% | 40.5% |
+| Mende · 1080p | 23.13 | 24.06 | 61.6 | 59.6 | 24.5% | 17.6% |
+| Monte Zoncolan · 1080p | 22.71 | 22.62 | 61.8 | 62.7 | 22.3% | 25.1% |
+| Paris · 1080p | 25.52 | 26.91 | 53.6 | 49.9 | 9.5% | 4.9% |
+| All four · 1080p | 23.42 | 23.65 | 60.1 | 60.8 | 20.1% | 20.8% |
+| Laruns · 792p | 29.33 | 28.80 | 45.3 | 47.8 | 2.5% | 4.6% |
+| Mende · 792p | 28.72 | 29.01 | 51.1 | 48.5 | 5.5% | 4.2% |
+| Monte Zoncolan · 792p | 28.63 | 28.69 | 48.1 | 51.4 | 3.4% | 5.5% |
+| Paris · 792p | 29.79 | 29.48 | 44.5 | 47.5 | 1.6% | 3.7% |
+| All four · 792p | 29.12 | 28.99 | 47.3 | 48.5 | 3.2% | 4.5% |
+| Mende · 1080p repeat | 23.87 | 23.04 | 57.9 | 60.6 | 18.8% | 18.9% |
+| Laruns · 1080p repeat | 22.58 | 23.04 | 59.4 | 61.7 | 24.1% | 18.9% |
+
+The laptop’s thermal throttling counter advanced during the runs. Reversing the order flipped the FPS difference for both Laruns and Mende. The results show no repeatable whole-frame improvement. At 1408 × 792 the updated version averaged 28.99 displayed FPS with 4.47% of gaps over 50 ms, up from 3.21%. Mende recorded a 91.8 ms gap between draw starts and a 101.3 ms peak between displayed frames. Investigate both scheduling and drawing stalls before attributing the misses to presentation. At 1920 × 1080 about one in five gaps exceeded 50 ms in both versions. Neither resolution sustained a 30 FPS lock.

@@ -2,7 +2,9 @@ import { expect, it } from 'vitest'
 import {
   BoxGeometry,
   BufferGeometry,
+  DynamicDrawUsage,
   Float32BufferAttribute,
+  InstancedBufferAttribute,
   Mesh,
   MeshBasicMaterial,
   OrthographicCamera,
@@ -20,7 +22,10 @@ it('reconstructs every rigid corner exactly, including face normals and one-bit 
   const original = part.clone()
   indexRigidPart(part)
   expect(part.index?.count).toBe(original.attributes.position.count)
-  expect(new Set(part.index!.array).size).toBeLessThan(part.index!.count)
+  const unique = new Set(part.index!.array)
+  expect(unique.size).toBeLessThan(part.index!.count)
+  for (const attr of Object.values(part.attributes)) expect(attr.count).toBe(unique.size)
+  expect(Math.max(...unique)).toBe(unique.size - 1)
   const restored = part.toNonIndexed()
   for (const [k, v] of Object.entries(original.attributes)) expect(restored.attributes[k].array).toEqual(v.array)
   const index = part.index
@@ -57,4 +62,39 @@ it('selects separate triangle windows for the race camera, shadow map, and rever
   expect(range(-100)).toEqual({ start: 0, count: 5 * stride })
   expect(range(300).count).toBe(0)
   expect(range(900)).toEqual({ start: 5 * stride, count: 7 * stride })
+})
+
+it('compacts large static parts without merging signed zero or changing the draw range', () => {
+  const part = new BufferGeometry()
+  const corners = 65538
+  const p = new Float32BufferAttribute(new Float32Array(corners * 3), 3)
+  p.setX(corners - 1, -0)
+  p.name = 'helmet'
+  part.setAttribute('position', p)
+  part.setDrawRange(3, corners - 3)
+  indexRigidPart(part)
+  expect(part.index?.array).toBeInstanceOf(Uint16Array)
+  expect(part.index?.count).toBe(corners)
+  const position = part.getAttribute('position')
+  expect(position.count).toBe(2)
+  expect(position.name).toBe('helmet')
+  expect(position.getX(part.index!.getX(0))).toBe(0)
+  expect(position.getX(part.index!.getX(corners - 1))).toBe(-0)
+  expect(part.drawRange).toEqual({ start: 3, count: corners - 3 })
+})
+
+it('leaves per-instance and dynamic attributes with their original vertex references', () => {
+  for (const attr of [
+    new InstancedBufferAttribute(new Float32Array(180), 3),
+    new Float32BufferAttribute(new Float32Array(180), 3).setUsage(DynamicDrawUsage),
+  ]) {
+    const part = new BufferGeometry()
+    const position = new Float32BufferAttribute(new Float32Array(180), 3)
+    part.setAttribute('position', position)
+    part.setAttribute('color', attr)
+    indexRigidPart(part)
+    expect(part.index).toBeNull()
+    expect(part.getAttribute('position')).toBe(position)
+    expect(part.getAttribute('color')).toBe(attr)
+  }
 })

@@ -64,6 +64,49 @@ describe('Grand Tour rendering', () => {
     draw(910)
   })
 
+  it('matches individual frustum tests on valley grids, partial tiles and repeated camera cuts', () => {
+    for (const columns of [29, 55, 98]) {
+      const g = new THREE.PlaneGeometry(columns - 1, 237, columns - 1, 237)
+      const mesh = new THREE.Mesh(g), reference = new THREE.Mesh(g.clone())
+      const original = g.index!.array.slice()
+      clipRibbon(mesh, columns)
+      clipRibbon(reference, columns)
+      const visible = (geometry: THREE.BufferGeometry) => {
+        const { start, count } = geometry.drawRange
+        return geometry.index!.array.slice(start, start + count)
+      }
+      const camera = new THREE.PerspectiveCamera(54, 16 / 9, 1, 155)
+      for (const x of [-35, 18, 240, -1, 37, -35]) {
+        camera.position.set(x, x / 2, 30)
+        camera.lookAt(x * .5, x + 12, 0)
+        camera.updateMatrixWorld()
+        const view = new THREE.Frustum().setFromProjectionMatrix(camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
+        // A custom view takes the individual box path, without plane masks.
+        const boxes = { intersectsBox: (box: THREE.Box3) => view.intersectsBox(box) } as THREE.Frustum
+        expect(mesh.intersectsFrustum(view)).toBe(reference.intersectsFrustum(boxes))
+        const packed = visible(g), simple = visible(reference.geometry)
+        expect(packed.length).toBe(simple.length)
+        expect(packed.every((v, i) => v === simple[i])).toBe(true)
+      }
+      // A wide view contains even the last incomplete tile. Retain the
+      // full triangle set including each face's original winding.
+      mesh.intersectsFrustum(new THREE.Frustum().setFromProjectionMatrix(new THREE.OrthographicCamera(-150, 150, 150, -150, -1, 1).projectionMatrix))
+      const drawn = visible(g)
+      expect(drawn.length).toBe(original.length)
+      const triples = (a: typeof original) => {
+        const ids = new Set<number>()
+        const n = g.attributes.position.count
+        for (let i = 0; i < a.length; i += 3) ids.add((a[i] * n + a[i + 1]) * n + a[i + 2])
+        return ids
+      }
+      const faces = triples(original)
+      for (const id of triples(drawn)) faces.delete(id)
+      expect(faces.size).toBe(0)
+      reference.geometry.dispose()
+      g.dispose()
+    }
+  })
+
   it('culls individual crowns even in a short row, keeping shadow casters on the far side', () => {
     const geometry = new THREE.BoxGeometry(2, 8, 2)
     geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(geometry.attributes.position.count), 1))

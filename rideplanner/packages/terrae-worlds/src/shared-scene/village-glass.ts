@@ -28,19 +28,41 @@ export function markWindows(g: THREE.BufferGeometry) {
 
 // One existing opaque pass. Reflected light shifts with the eye. The
 // window frame stays fixed and the room lamp only shines through glass.
-export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms) {
+export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms, finishes: THREE.DataTexture) {
+  shader.uniforms.villageFinish = { value: finishes }
   const varying = 'varying vec3 vPane;\n'
   shader.vertexShader = varying + 'attribute vec2 aPane;\n' + shader.vertexShader.replace(
     '#include <project_vertex>',
     `
       float room = fract(dot(instanceMatrix[3].xz, vec2(.037,.117)) + aPart*.619);
       vPane = vec3(aPane, aPart > .5 && aPart < 90. ? room : -1.);
+      if (aPart == 0. && aPane.x > 0.) {
+        // The long axis follows the eaves. Use the actual pitch for the
+        // other axis so tiles have the same size on either side of a roof.
+        vec3 along = normalize(vec3(normal.z, 0., -normal.x));
+        vec3 slope = cross(normal, along);
+        vec2 face = vec2(dot(position, along), dot(position, slope));
+        float surface = floor(255. * aPane.x + .5);
+        // Slate is laid in smaller, flatter courses than masonry.
+        if (surface == 5.) {
+          surface = 1.;
+          face *= vec2(2.15, 1.65);
+        }
+        vPane = vec3(face * .205 + fract(instanceMatrix[3].xz * vec2(.37,.23)), -1. - surface);
+      }
       #include <project_vertex>`,
   )
-  shader.fragmentShader = varying + 'uniform float villageHour;\n' + shader.fragmentShader.replace(
+  shader.fragmentShader = varying + 'uniform float villageHour; uniform sampler2D villageFinish;\n' + shader.fragmentShader.replace(
     '#include <emissivemap_fragment>',
     `
       #include <emissivemap_fragment>
+      vec4 finishes = texture2D(villageFinish, vPane.xy);
+      float patina = .5;
+      if (vPane.z < -1.5) {
+        patina = vPane.z > -2.5 ? finishes.r : vPane.z > -3.5 ? finishes.g :
+          vPane.z > -4.5 ? finishes.b : finishes.a;
+        diffuseColor.rgb *= 1. + (patina - .5) * vec3(1.09,1.22,1.29);
+      }
       vec3 roomLight = vLamp;
       vec2 spread = max(fwidth(vPane.xy), vec2(.002));
       if (vPane.z >= 0.) {
@@ -63,5 +85,11 @@ export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms) {
         roomLight = (roomLight + reflection*sky*(1.-villageHour*.89))*(1.-rail);
       }
       totalEmissiveRadiance += roomLight;`,
+  )
+  // Keep the broad wash. Reuse the relief sample instead of looking up
+  // a second horizontal terrain pattern that streaks down vertical walls.
+  shader.fragmentShader = shader.fragmentShader.replaceAll(
+    'vec4 txT1 = texture2D(uTexTerrain, vFxW.xz * 0.19 + vec2(0.37, 0.71));',
+    'vec4 txT1 = vec4(patina);',
   )
 }

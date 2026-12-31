@@ -121,6 +121,11 @@ window.snap = async (index, options = {}) => {
   const detail = gpu ? detailFor(options.benchmark.detail ?? 'auto', gpu) : options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium
   const post = options.benchmark?.post ?? 'auto'
   const effects = []
+  // The display observer below can see only the latest draw in a refresh.
+  // Keep the game clock too, so missed refreshes remain visible in both series.
+  const rate = options.benchmark?.frameRate
+  const starts = [], submits = []
+  let measuring = false
   let audioProbe
   const setupStart = performance.now()
   const world = createWorld(document.body, route, points, {
@@ -136,6 +141,13 @@ window.snap = async (index, options = {}) => {
     gpuRenderer: gpu?.renderer,
     detail,
     quality: post,
+    frameRate: rate ? () => rate : undefined,
+    onRideDraw: rate ? started => {
+      if (measuring) {
+        starts.push(started)
+        submits.push(performance.now())
+      }
+    } : undefined,
     onStats: gpu ? ({ quality }) => {
       if (effects.at(-1) !== quality) effects.push(quality)
     } : undefined,
@@ -175,6 +187,17 @@ window.snap = async (index, options = {}) => {
   }
   const setupMs = performance.now() - setupStart
   const dev = world.dev()
+  // The simulation and Three's frame counter can both advance after the
+  // driver loses its context. Reject the entire ride even if it recovers.
+  // Leave the timed loop free of GL queries and pixel readbacks.
+  const canvas = dev.renderer.domElement
+  let lost = false
+  const onLoss = () => { lost = true }
+  const checkGraphics = () => {
+    if (lost || dev.renderer.getContext().isContextLost())
+      throw new Error('WebGL context lost on ' + stage.name)
+  }
+  canvas.addEventListener('webglcontextlost', onLoss)
   const frames = []
   try {
     if (options.benchmark) {
@@ -184,7 +207,8 @@ window.snap = async (index, options = {}) => {
       const { warmMs, durationMs, gpuProfile, audio } = options.benchmark
       const firstDraw = new Promise(resolve => {
         const check = () => {
-          if (renderer.info.render.frame > 0) resolve(performance.now() - setupStart)
+          if (lost) resolve(null)
+          else if (renderer.info.render.frame > 0) resolve(performance.now() - setupStart)
           else if (performance.now() - setupStart > 45000) resolve(null)
           else requestAnimationFrame(check)
         }
@@ -198,8 +222,10 @@ window.snap = async (index, options = {}) => {
       const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
       dev.seek(sights[0])
       const firstDrawMs = await firstDraw
+      checkGraphics()
       if (firstDrawMs === null) throw new Error('No opening frame on ' + stage.name)
       for (let i = 1; i < (options.benchmark.settleFrames ?? 2); i++) await frame()
+      checkGraphics()
       const photo = options.benchmark.skipPhoto ? null : renderer.domElement.toDataURL('image/png')
       const inventory = {}
       // Keep held objects separate so spectator totals remain comparable across builds.
@@ -240,8 +266,11 @@ window.snap = async (index, options = {}) => {
       const finish = profiler?.profileRide(renderer, root)
       let profile, endM
       try {
+        measuring = true
+        if (options.benchmark.displayTrace) performance.mark('ride-sample-start')
         while (last - start < durationMs) {
           const now = await frame()
+          if (lost) checkGraphics()
           if (renderer.info.render.frame === frameId) continue
           frameId = renderer.info.render.frame
           intervals.push(now - last)
@@ -251,10 +280,13 @@ window.snap = async (index, options = {}) => {
           sizes.add(dev.sceneSize())
           outputSizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
         }
+        if (options.benchmark.displayTrace) performance.mark('ride-sample-end')
+        measuring = false
         endM = dev.at()
       } finally {
         if (finish) profile = await finish()
       }
+      checkGraphics()
       // Count the backing arrays after timing. Direction buckets only
       // grow during a ride, so this includes previous camera positions.
       // Exclude the source stands, shadow geometry and held props.
@@ -266,7 +298,9 @@ window.snap = async (index, options = {}) => {
         crowdBuffers.slots += m.instanceMatrix.count
         crowdBuffers.bytes += m.instanceMatrix.array.byteLength + m.instanceColor.array.byteLength
       })
-      return { photo, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
+      const gaps = times => times.slice(1).map((t, i) => t - times[i])
+      const pacing = rate ? { rate, starts: gaps(starts), submits: gaps(submits) } : undefined
+      return { photo, pacing, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
         field: { size: fieldSize, opponentsAtStart, opponentsAtEnd: opponents() },
         startup: { setupMs, firstDrawMs, warmup },
         graphics: {
@@ -289,6 +323,7 @@ window.snap = async (index, options = {}) => {
       while (dev.at() < end && captured < (options.frameLimit ?? Infinity)) {
         captured++
         await new Promise((resolve) => requestAnimationFrame(resolve))
+        checkGraphics()
         await window.recordFrame(dev.at(), dev.renderer.domElement.toDataURL('image/jpeg', 0.94))
       }
       return { total, name: stage.name, end: dev.at() }
@@ -315,6 +350,7 @@ window.snap = async (index, options = {}) => {
         renderer.setRenderTarget(null)
         renderer.render(scene, camera)
       }
+      checkGraphics()
       const { domElement, info } = dev.renderer
       const roadside = {}
       if (options.crowds) {
@@ -335,6 +371,7 @@ window.snap = async (index, options = {}) => {
     }
     return { frames, ...(options.raceLines ? { raceLines, heights: stage.heights } : {}), jersey: options.jersey, total, sight, stops, name: stage.name, id: stage.id }
   } finally {
+    canvas.removeEventListener('webglcontextlost', onLoss)
     audioProbe?.dispose()
     world.dispose()
   }

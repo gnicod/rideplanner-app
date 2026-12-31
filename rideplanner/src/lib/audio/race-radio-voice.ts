@@ -1,7 +1,7 @@
 import type { Director } from '../race/team-director'
 import type { Advice } from '../race/director'
 import type { RadioKey } from '../race/race-view'
-import { getRadioVoice, subscribeSound } from './sound-settings'
+import { getRadioVoice, getSound, subscribeSound } from './sound-settings'
 
 export interface RadioCall {
   key: RadioKey | `team${Director['call']}` | Advice | 'teamWin' | 'fight' | 'launch' | 'victory'
@@ -24,7 +24,7 @@ export function transmission({ language, key, variant }: RadioCall) {
   return clips[`./director/${lang}-${key}${take ? take + 1 : ''}.mp3`]
 }
 
-export function raceRadio(ctx: AudioContext, dest: AudioNode, enabled = getRadioVoice) {
+export function raceRadio(ctx: AudioContext, dest: AudioNode, enabled = () => getRadioVoice() && getSound().director !== 'off') {
   const buffers = new Map<string, AudioBuffer>()
   const gain = ctx.createGain()
   gain.connect(dest)

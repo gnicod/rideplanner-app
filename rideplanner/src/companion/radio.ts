@@ -10,8 +10,8 @@ export interface RadioCue extends RadioCall {
 export type SendRadio = (kind: RadioCueKind, call: RadioCall) => boolean
 
 export function radioVolume() {
-  const { muted, master, layers } = getSound()
-  return muted || !getRadioVoice() ? 0 : master * layers.radio
+  const { muted, master, layers, director } = getSound()
+  return muted || director === 'off' || !getRadioVoice() ? 0 : master * layers.radio
 }
 
 export function radioSender(ready: () => boolean, send: (cue: RadioCue) => void): SendRadio {

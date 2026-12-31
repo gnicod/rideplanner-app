@@ -1,3 +1,4 @@
+import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
 import { useFacingInstances } from './facing-instances'
@@ -50,7 +51,7 @@ function sceneryDepth(
   const crowd = !!surface.userData.crowdDepth
   const canopy = shared && !house && !crowd
   const depth = shared ?? depthMaterial(surface)
-  const geo = draw.geometry
+  const geo = draw.geometry instanceof StageBox ? draw.geometry.depth : draw.geometry
   const cover = new THREE.InstancedMesh(geo, depth, 0)
   // Shader preparation runs before the first sector has been clipped.
   // Advertise the RGB instance layout even before the draw has a buffer.
@@ -96,26 +97,29 @@ function sceneryDepth(
         if (!close) return false
       }
     } else {
-      // A lone tree beside the road does not justify another pass over a
-      // whole hillside. Look for a cluster within the first 65 metres.
-      if (draw.count < 24) return false
-      let nearby = 0
+      // The front few firs can cover most of a valley even if the rest
+      // of the stand is distant. Use a short depth pass for that case.
+      if (draw.count < 3) return false
+      let nearby = 0, close = 0
       const a = draw.instanceMatrix.array
       for (let i = 12; i < draw.count * 16; i += 16) {
-        const dx = a[i] - eye.x,
-          dz = a[i + 2] - eye.z
-        if (dx * dx + dz * dz < 65 * 65 && ++nearby >= 16) break
+        const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
+        const d2 = dx * dx + dz * dz
+        if (d2 < 24 * 24) close++
+        if (d2 < 65 * 65 && ++nearby >= 16 && draw.count >= 24) break
       }
-      if (nearby < 16) return false
+      const dense = nearby >= 16 && draw.count >= 24
+      if (!dense && close < 3) return false
+      const reach2 = dense ? 96 * 96 : 46 * 46
       // Only the foreground needs an occluder. Sectors usually arrive in
       // road order, so trim the tail without sorting or changing buffers.
       // Keep any distant trees interleaved by a bend. Every tree still
       // writes depth and colour in the main pass and casts the same shadow.
       if (draw.matrixWorld.equals(identity)) {
-        while (count > 16) {
+        while (count > (dense ? 16 : 3)) {
           const i = count * 16 - 4
           const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-          if (dx * dx + dz * dz <= 96 * 96) break
+          if (dx * dx + dz * dz <= reach2) break
           count--
         }
       }
@@ -303,8 +307,8 @@ export class SceneryDraws extends THREE.Group {
       mesh.geometry.userData.frontRow?.userData.crowd
     )
       this.sharedDepth(leaves, mesh.geometry.userData.frontRow)
-    // The camera-only wall batch uses BoxGeometry's six face groups and
-    // stays outside the merged pages. Its sibling handles sun shadows.
+    // Large wall sectors can exceed the camera page capacity. Prime
+    // them on their own clipped view. The sibling handles sun shadows.
     if (
       this.prefill &&
       mesh.name === 'box/view' &&

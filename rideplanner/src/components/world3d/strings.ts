@@ -122,6 +122,10 @@ const EN = {
   vegetationHint: 'Fuller trees, roadside grass and softer shadows on World v2 roads at Epic detail.',
   vegetationPending: 'Applies on your next ride.',
   detailEpicNote: 'Epic: for strong GPUs, desktop and flagship phones.',
+  frameRate: 'Frame rate while riding',
+  rate30: '30 FPS',
+  rateUncapped: 'Uncapped',
+  rateHint: 'Target a steady 30 FPS or draw as fast as your display allows.',
   detailHint: 'More detail looks sharper and uses more battery.',
   // Visual art-direction themes (Light > Theme, the Garage)
   theme: 'Theme',
@@ -186,6 +190,15 @@ const EN = {
   soundEngines: 'Moto and cars',
   soundPeloton: 'Peloton',
   soundRadio: 'Race radio',
+  directorCalls: 'Race director · Call frequency',
+  directorLevel: { off: 'Off', essential: 'Key moments', regular: 'Regular', frequent: 'Frequent' },
+  directorSilent: 'No radio calls. Team tactics and the start signal stay active.',
+  directorMuted: 'Turn on spoken race radio and raise both master and radio volume to hear calls.',
+  directorHint: {
+    essential: 'Team orders, personal alerts and the finish.',
+    regular: 'Adds nearby attacks, points and tactical advice.',
+    frequent: 'More race updates and reminders on climbs and the run-in.',
+  },
   soundRadioVoice: 'Spoken race radio (DS voice)',
 }
 
@@ -305,6 +318,10 @@ const FR: Strings = {
   vegetationHint: 'Arbres plus denses, herbe en bord de route et ombres plus douces sur les routes de World v2 en mode Épique.',
   vegetationPending: 'La modification prendra effet à la prochaine sortie.',
   detailEpicNote: 'Épique : pour les GPU puissants, ordinateurs et téléphones haut de gamme.',
+  frameRate: 'Fréquence d’affichage',
+  rate30: '30 i/s',
+  rateUncapped: 'Sans limite',
+  rateHint: 'Visez 30 images par seconde pour une allure régulière ou utilisez toute la fréquence de l’écran.',
   detailHint: 'Plus de détails : image plus nette, batterie plus sollicitée.',
   theme: 'Style visuel',
   themeHint: 'Change le style visuel du monde en direct, sans reconstruction.',
@@ -366,6 +383,15 @@ const FR: Strings = {
   soundEngines: 'Moto et voitures',
   soundPeloton: 'Peloton',
   soundRadio: 'Radio course',
+  directorCalls: 'Directeur sportif · Fréquence des appels',
+  directorLevel: { off: 'Aucun appel', essential: 'Moments clés', regular: 'Régulière', frequent: 'Fréquente' },
+  directorSilent: 'La tactique d’équipe et le signal de départ restent actifs.',
+  directorMuted: 'Active la voix du DS et le son, puis monte le volume général et celui de la radio.',
+  directorHint: {
+    essential: 'Consignes, alertes personnelles et arrivée.',
+    regular: 'Ajoute les attaques proches, les points et les conseils tactiques.',
+    frequent: 'Plus de nouvelles de la course et de rappels dans les cols et le final.',
+  },
   soundRadioVoice: 'Radio course parlée (voix DS)',
 }
 
@@ -483,6 +509,10 @@ const ES: Strings = {
   vegetationHint: 'Árboles más frondosos, hierba junto a la carretera y sombras más suaves en las rutas de World v2 con detalle Épico.',
   vegetationPending: 'Se aplicará en la próxima salida.',
   detailEpicNote: 'Épico: para GPU potentes, ordenadores y móviles de gama alta.',
+  frameRate: 'Fotogramas por segundo',
+  rate30: '30 FPS',
+  rateUncapped: 'Sin límite',
+  rateHint: 'Busca un ritmo estable de 30 FPS o aprovecha la frecuencia de tu pantalla.',
   detailHint: 'Más detalle se ve más nítido y gasta más batería.',
   theme: 'Estilo visual',
   themeHint: 'Cambia el estilo visual del mundo en directo, sin reconstruirlo.',
@@ -544,6 +574,15 @@ const ES: Strings = {
   soundEngines: 'Moto y coches',
   soundPeloton: 'Pelotón',
   soundRadio: 'Radio de carrera',
+  directorCalls: 'Director deportivo · Frecuencia de avisos',
+  directorLevel: { off: 'Sin avisos', essential: 'Momentos clave', regular: 'Normal', frequent: 'Frecuente' },
+  directorSilent: 'La táctica del equipo y la señal de salida siguen activas.',
+  directorMuted: 'Activa la voz del director y el sonido. Sube el volumen general y el de la radio.',
+  directorHint: {
+    essential: 'Órdenes, alertas personales y llegada.',
+    regular: 'Añade ataques cercanos, puntos y consejos tácticos.',
+    frequent: 'Más avisos de carrera y recordatorios en los puertos y en la recta final.',
+  },
   soundRadioVoice: 'Radio hablada (voz director)',
 }
 

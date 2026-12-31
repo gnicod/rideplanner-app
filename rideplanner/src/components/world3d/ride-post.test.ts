@@ -3,8 +3,9 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene'
 import { RIDE_THEME } from './ride-theme'
-import { deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
+import { groupGradeSamples, creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
+import { useDepthClear } from './ride-shadows'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
 
@@ -52,6 +53,40 @@ describe('Ride display', () => {
     return { start, renderer, render, flush, compile }
   }
 
+  it('specializes the four AO directions and keeps the original eight-tap shader for Epic', () => {
+    const { renderer, render } = mockRenderer(false)
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    const sun = new THREE.Vector3(0, 1, 0)
+    const fragments: string[] = [], taps: number[] = []
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.aoTaps) {
+        fragments.push(m.fragmentShader)
+        taps.push(m.uniforms.aoTaps.value)
+      }
+    })
+    post.render(scene, camera, sun, 0, 0)
+    prepareRidePost(renderer, post, scene, camera, sun)
+    for (const epic of [false, true, false]) {
+      post.setEpic(epic)
+      post.render(scene, camera, sun, 0, 0)
+    }
+    const [original, split] = fragments
+    expect(taps).toEqual([4, 4, 8, 4])
+    expect(fragments.slice(1)).toEqual([split, split, split])
+    const loop = original.slice(original.indexOf('for (int i ='), original.indexOf('\n  }') + 4)
+    expect(loop).toContain('if (i >= aoTaps) break;')
+    expect(split).toContain('if (aoTaps == 4)')
+    expect(split).toContain(loop.replace('i < 8', 'i < 4').replace('if (i >= aoTaps) break;', ''))
+    expect(split).toContain('else {\n' + loop)
+    expect(creaseLoop(split)).toBe(split)
+    const unknown = original.replace('i >= aoTaps', 'i > aoTaps')
+    expect(creaseLoop(unknown)).toBe(unknown)
+    post.dispose()
+  })
+
   it('keeps the ride grade checks for both signs of infinity and the finite ceiling', () => {
     const { start, renderer, render } = mockRenderer(false)
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
@@ -71,6 +106,20 @@ describe('Ride display', () => {
     expect(shader).toContain('!all(lessThanEqual(c, vec3(1e30)))')
     expect(shader).toContain('fallback, bvec3(invalid)')
     expect(shader).not.toContain('return badf(c.r)')
+    expect(shader.match(/<= 0x42800000u/g)).toHaveLength(2)
+    expect(shader).toContain('centre = sane(centre, hazeColor, 64.0)')
+    expect(shader).toContain('sane(wide, vec3(0.0), 64.0)')
+    expect(groupGradeSamples(shader)).toBe(shader)
+    const light = shader.replace('const float useWide = 1.0;', 'uniform float useWide;')
+    expect(groupGradeSamples(light)).toBe(light)
+    // Every non-finite bit pattern must miss, including signed NaNs.
+    const raw = new Uint32Array([0, 1, 0x3f800000, 0x42800000, 0x42800001, 0x80000000,
+      0x80800000, 0x7f7fffff, 0x7f800000, 0xff800000, 0x7fc00000, 0xffc00001])
+    const values = new Float32Array(raw.buffer)
+    for (let i = 0; i < raw.length; i++) {
+      const value = values[i]
+      expect(raw[i] <= 0x42800000).toBe(Number.isFinite(value) && value >= 0 && value <= 64 && !Object.is(value, -0))
+    }
     post.dispose()
     start.dispose()
   })
@@ -229,6 +278,49 @@ describe('Ride display', () => {
     expect(post.setSize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
   })
 
+  it('skips clears only on fully overwritten offscreen buffers, including both blur targets', () => {
+    const { renderer, render, start } = mockRenderer()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), sun = new THREE.Vector3()
+    const covered = new WeakSet<THREE.WebGLRenderTarget>()
+    prepareRidePost(renderer, post, scene, camera, sun, undefined, covered)
+    const buffers = new Set<THREE.WebGLRenderTarget>()
+    const clear = vi.fn()
+    renderer.clear = clear
+    const restore = useDepthClear(renderer, new THREE.DirectionalLight().shadow, covered)
+    render.mockImplementation((pass: THREE.Scene) => {
+      const current = renderer.getRenderTarget()
+      clear.mockClear()
+      renderer.clear()
+      if (pass === scene || !current || current.depthBuffer) {
+        expect(clear).toHaveBeenCalledOnce()
+      } else if (covered.has(current)) {
+        expect(clear).not.toHaveBeenCalled()
+        buffers.add(current)
+      }
+    })
+    post.render(scene, camera, sun, 0, 0)
+    expect(buffers.size).toBeGreaterThanOrEqual(3)
+    expect([...buffers].some(b => b.texture.format === THREE.RedFormat)).toBe(true)
+    const buffer = [...buffers][0]
+    renderer.setRenderTarget(buffer)
+    clear.mockClear()
+    buffer.scissorTest = true
+    renderer.clear()
+    buffer.scissorTest = false
+    buffer.viewport.z--
+    renderer.clear()
+    expect(clear).toHaveBeenCalledTimes(2)
+    buffer.viewport.z++
+    renderer.clear()
+    expect(clear).toHaveBeenCalledTimes(2)
+    restore()
+    expect(renderer.clear).toBe(clear)
+    renderer.setRenderTarget(start)
+    post.dispose()
+    start.dispose()
+  })
+
   it('uses a single half-float channel only for ambient occlusion', () => {
     const { renderer, compile, start } = mockRenderer()
     const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
@@ -290,6 +382,9 @@ describe('Ride display', () => {
     expect(keys.length).toBe(42)
     for (const key of keys) {
       const air = tourAtmosphere(key)
+      // The base layer remains translucent, even at full cloud cover.
+      expect(.065 * air.veil).toBeGreaterThan(.03)
+      expect(.065 * air.veil).toBeLessThan(.2)
       const noon = air.light(lightForSpec('midday'), 'midday')
       const theme = tuneThemeLight(noon, RIDE_THEME)
       const distance = theme.mid.clone().sub(noon.mid).toArray().map(Math.abs)

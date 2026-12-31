@@ -29,7 +29,7 @@ export function paintCrown(g: THREE.BufferGeometry) {
 // Only for the landscape's orthogonal TRS placements. Their three columns
 // are perpendicular even for unequal scales. Project wind onto each axis
 // instead of inverting a general 3x3 matrix for every leaf every frame.
-export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolean, atlas?: THREE.Texture) {
+export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolean, atlas?: THREE.Texture, avenue = false) {
   // The regional meshes have crown normals baked in model space. Use
   // those gradients for the leaf clusters. A second white rim on smooth
   // normals can wash out entire branches on the shady side of the road.
@@ -37,22 +37,30 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
   m.userData.isFoliage = true
   const before = m.onBeforeCompile,
     key = m.customProgramCacheKey()
-  m.customProgramCacheKey = () => key + (atlas ? '|canopy-paint' : '|canopy')
+  const branches = atlas?.format === THREE.RedFormat
+  const wrap = branches && avenue
+  const paint = branches ? '|branch-paint' : atlas ? '|canopy-paint' : '|canopy'
+  m.customProgramCacheKey = () => key + paint + (wrap ? '/avenue' : '')
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer)
     if (atlas) {
-      // The brush coordinates belong to the branch, not the camera. The
-      // terrain atlas supplies mip-filtered flecks right down to the verge.
+      // The rider passes directly under the rounded crowns in the city.
+      // Blend three local projections there so the strokes wrap underneath.
+      // Unit normals give weights summing to one before interpolation.
       sh.uniforms.leafMarks = { value: atlas }
-      const decl = 'varying vec3 vBranch;\n'
+      const decl = wrap ? 'varying vec4 vTwig;\nvarying vec3 vBlend;\n' : 'varying vec3 vBranch;\n'
+      const stroke = wrap
+        ? `vTwig = vec4(position * .46, aLeaf);
+           vBlend = normal * normal;`
+        : `vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf);
+           ${branches ? 'vBranch.xy *= .61;' : ''}`
+      const pigment = wrap
+        ? `float pad = dot(vBlend, vec3(texture2D(leafMarks, vTwig.zy).r,
+                  texture2D(leafMarks, vTwig.xz).r, texture2D(leafMarks, vTwig.xy).r));`
+        : `vec4 brush = texture2D(leafMarks, vBranch.xy);
+           float pad = ${branches ? 'brush.r' : '.46*brush.r + .25*brush.g + .29*brush.a'};`
       sh.vertexShader =
-        decl +
-        sh.vertexShader.replace(
-          '#include <project_vertex>',
-          `
-          vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf);
-          #include <project_vertex>`,
-        )
+        decl + sh.vertexShader.replace('#include <project_vertex>', stroke + '\n#include <project_vertex>')
       sh.fragmentShader =
         decl +
         'uniform sampler2D leafMarks;\n' +
@@ -60,10 +68,9 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
           '#include <color_fragment>',
           `#include <color_fragment>
         {
-          vec4 brush = texture2D(leafMarks, vBranch.xy);
-          float pad = .46*brush.r + .25*brush.g + .29*brush.a;
+          ${pigment}
           vec3 tips = mix(vec3(.32,.54,.79),vec3(2.07,1.68,1.14),smoothstep(.26,.77,pad));
-          diffuseColor.rgb *= mix(vec3(1.),tips,vBranch.z);
+          diffuseColor.rgb *= mix(vec3(1.),tips,${wrap ? 'vTwig.w' : 'vBranch.z'});
         }`,
         )
     }
@@ -143,15 +150,18 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
     const angle = Math.atan2(z, x)
     const gust = Math.cos(3 * angle + ring * 3.82) * .6 + Math.sin(7 * angle + ring * 1.94) * .4
     const fork = Math.sin(spoke * 17.39 + 5.57 * ring)
-    const reach = tip ? .944 + .17 * gust : .865 + .145 * fork
+    // Expose the fork between successive sprays. A short lower bough
+    // leaves a window into the shaded needles in the whorl behind it.
+    const short = Math.sin(spoke * 4.31 + ring * 2.57) > .63
+    const reach = tip ? (short ? .81 : .975) + .15 * gust : .8 + .155 * fork
     const turn = angle + .105 * fork + .045 * gust
-    const dy = tip ? .145 + .111 * fork + .125 * gust : .106 * gust + .035
+    const dy = tip ? (short ? .33 : .19) + .126 * fork + .11 * gust : .13 * gust + .06
     p.setXYZ(i, bx + r * reach * Math.cos(turn),
       THREE.MathUtils.clamp(y + (by - y) * dy, .12, top),
       bz + r * reach * Math.sin(turn))
     // The soft outer needles catch the light, with deeper shade toward
     // the fork. Retain the baked normal of the original upward shoot.
-    const slope = tip ? .53 + .35 * gust : .09 + .165 * fork
+    const slope = tip ? .63 + .28 * gust : -.045 + .17 * fork
     const inv = 1 / Math.hypot(1, slope)
     normal.setXYZ(i, Math.cos(turn) * inv, slope * inv, Math.sin(turn) * inv)
   }

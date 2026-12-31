@@ -11,6 +11,7 @@ describe('Tour des Régions course passages', () => {
     { name: 'Giro', routes: giro, minStops: 1 },
   ])('keeps the $name itinerary in GPX order and the builds outside the road', ({ routes, minStops }) => {
     expect(Object.keys(routes)).toHaveLength(21)
+    const liftCables: number[] = []
     let count = 0,
       builds = 0
     for (const [key, line] of Object.entries(routes)) {
@@ -35,6 +36,18 @@ describe('Tour des Régions course passages', () => {
           box(u, d, y, w, h, l, _colour, lean = 0, turn = 0) {
             expect([u, d, y, w, h, l].every(Number.isFinite), p.name).toBe(true)
             expect(Math.min(w, h, l), p.name).toBeGreaterThan(0)
+            // The Bettex lift spans the carriageway. Check both ropes
+            // against the tops of the pylons instead of testing them
+            // as if they were buildings standing on the asphalt.
+            if (p.name === 'Montée du Bettex' && Math.abs(d) < l / 2) {
+              expect([lean, turn]).toEqual([0, 0])
+              expect(Math.max(w, h)).toBeLessThan(.15)
+              expect(y - h / 2).toBeGreaterThan(12)
+              expect(d - l / 2).toBeLessThanOrEqual(-22)
+              expect(d + l / 2).toBeGreaterThanOrEqual(18)
+              liftCables.push(u)
+              return
+            }
             expect(Math.abs(d) - l / 2, p.name).toBeGreaterThan(4)
             // World boxes lean around Z before turning around Y. Include
             // the projected corners of angled façades and sloping rock.
@@ -49,8 +62,12 @@ describe('Tour des Régions course passages', () => {
         p.build(kit)
       }
     }
-    if (routes === traces) expect(count).toBe(117)
-    else expect(count).toBe(builds)
+    expect(liftCables).toEqual(routes === traces ? [-3, 3] : [])
+    if (routes === traces) {
+      // The original 117 stops plus five on the Sallanches circuit,
+      // three in the Beaufortain and Marie Blanque on the way to Laruns.
+      expect(count).toBe(126)
+    } else expect(count).toBe(builds)
     expect(builds).toBeGreaterThanOrEqual(32)
     expect(tourLine('local-club-ride')).toBeUndefined()
   })

@@ -1,3 +1,4 @@
+import { RideFramePacer } from '../../lib/world3d/frame-pacer'
 import { raceRoadClosed } from './race-road'
 import {
   aimChase, CHASE_BACK_M, CHASE_UP_M, chaseFov, RideResolution, DEFAULT_LIGHT, lightForSpec, makeToon,
@@ -423,14 +424,18 @@ export function createScenicWorld(
   let elapsed = 0
   let fpsCount = 0
   let fpsAcc = 0
-  let frameMaxMs = 0
+  let frameMaxMs = 0, lastDrawMs = 0
   let readySent = false
   let gone = false
   let raf = 0
+  // The standalone review harness measures uncapped throughput by default.
+  const limit = new URLSearchParams(location.search).get('w3dfps') === '30'
+  const pacer = new RideFramePacer(opts.frameRate ?? (() => limit ? '30' : 'uncapped'))
   let lastNow = performance.now()
   let visible = !document.hidden
 
   const onVis = () => {
+    pacer.reset()
     visible = !document.hidden
     lastNow = performance.now()
   }
@@ -455,13 +460,16 @@ export function createScenicWorld(
 
   opts.onMap?.([scenic.minimapLines])
 
-  const tick = (now: number) => {
+  const tick = () => {
     if (gone) return
     raf = requestAnimationFrame(tick)
+    const now = performance.now()
+    if (!pacer.due(now, visible && readySent && !state.paused && !state.finished)) return
     if (!visible) return
 
     const frameInterval = now - lastNow
-    if (governor.auto && readySent && resolution.step(frameInterval)) resize()
+    const loadMs = pacer.pressure(frameInterval, lastDrawMs)
+    if (governor.auto && readySent && resolution.step(loadMs)) resize()
     const dt = Math.min(0.05, Math.max(0.001, frameInterval / 1000))
     lastNow = now
     const simDt = state.paused || state.finished ? 0 : dt * state.k
@@ -509,6 +517,7 @@ export function createScenicWorld(
     const t0 = performance.now()
     if (!tv.duelActive() || !drawDuel(racersNow, state.s)) atelier.render(camera)
     const frameMs = performance.now() - t0
+    lastDrawMs = frameMs
     captures.flush(canvas)
 
     fpsAcc += dt
@@ -517,7 +526,7 @@ export function createScenicWorld(
     if (fpsAcc >= 0.75) {
       const fps = Math.round(fpsCount / fpsAcc)
       if (governor.auto && readySent) {
-        const nextQ = governor.step(dt * 1000, quality)
+        const nextQ = governor.step(Math.min(50, loadMs), quality)
         if (nextQ !== quality) {
           quality = nextQ
           atelier.setBloomEnabled(quality !== 'off')

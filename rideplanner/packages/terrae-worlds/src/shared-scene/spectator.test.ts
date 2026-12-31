@@ -50,3 +50,22 @@ it('keeps unrecognized shader bodies intact', () => {
   for (const shader of ['void main(){}', sample, sample + '} else {float fxTexWarm = txT0.b;'])
     expect(crowdSurface(shader)).toBe(shader)
 })
+
+it.each([true, false])('keeps ring lighting in the static paint buffers, clapping %s', (clap) => {
+  const g = supporter(clap)
+  const detail = g.userData.frontRow as THREE.BufferGeometry
+  const { position, aPart, color } = detail.attributes
+  expect(Object.keys(detail.attributes).sort()).toEqual(['aPart', 'color', 'normal', 'position'])
+  const front: number[] = [], side: number[] = [], glass: number[] = []
+  for (let i = 0; i < color.count; i++) {
+    const y = position.getY(i)
+    if (aPart.getX(i) === 1 && Math.abs(y - 1.283) < .001)
+      (Math.abs(position.getX(i)) < .16 ? front : side).push(color.getX(i))
+    if (aPart.getX(i) === 7) glass.push(color.getZ(i))
+  }
+  expect(front).toHaveLength(4)
+  expect(side).toHaveLength(4)
+  expect(Math.min(...front)).toBeGreaterThan(1.2 * Math.max(...side))
+  expect(Math.max(...glass)).toBeGreaterThan(3 * Math.min(...glass))
+  g.dispose()
+})

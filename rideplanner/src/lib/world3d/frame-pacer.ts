@@ -1,14 +1,79 @@
-// Use the display clock only for scheduling. Keep simulation time on performance.now().
-const period = 1000 / 30
-export class RaceFramePacer {
-  private next = 0
+export type RideFrameRate = '30' | 'uncapped'
 
-  due(stamp: number) {
-    // Allow a millisecond of jitter at the boundary on 60/120 Hz displays.
-    if (stamp + 1 < this.next) return false
-    // Keep fractional time across refreshes, but discard debt after a stall.
-    if (!this.next || stamp - this.next >= period) this.next = stamp
-    this.next += period
+const key = 'rideplanner:ride-frame-rate'
+const period = 1000 / 30
+
+export function readRideFrameRate(storage: Pick<Storage, 'getItem'> | null, override?: string | null): RideFrameRate {
+  if (override === '30' || override === 'uncapped') return override
+  try {
+    if (storage?.getItem(key) === 'uncapped') return 'uncapped'
+  } catch { /* Private browsing can block storage. */ }
+  return '30'
+}
+
+export function writeRideFrameRate(storage: Pick<Storage, 'setItem'> | null, rate: RideFrameRate) {
+  try {
+    storage?.setItem(key, rate)
+  } catch { /* The live choice still works for this ride. */ }
+}
+
+// Admit only browser refreshes. Drawing between callbacks can queue two
+// complete frames before the compositor gets a chance to present either.
+// All times in ms. Allow a slightly early refresh to avoid waiting a
+// full extra tick. Bound catch-up to keep two draws from bunching up.
+const earlyWindow = 4
+const minSpacing = 22
+const maxDebt = 10
+
+export class RideFramePacer {
+  private deadline = 0
+  private last = 0
+  private skipped = false
+  private waited = false
+  private gpuMs?: number
+  private readonly rate: () => RideFrameRate
+
+  constructor(rate: () => RideFrameRate) {
+    this.rate = rate
+  }
+
+  due(now: number, riding: boolean) {
+    if (!riding || this.rate() !== '30') {
+      this.reset()
+      return true
+    }
+    if (this.deadline && (now + earlyWindow < this.deadline || now - this.last < minSpacing)) {
+      this.skipped = true
+      return false
+    }
+    // Carry fractional milliseconds across refreshes. Limit the debt
+    // after a miss and restart cleanly after a stall or a background tab.
+    const delta = now - this.deadline
+    this.deadline = delta > period || !this.deadline ? now : Math.max(now - maxDebt, this.deadline)
+    this.deadline += period
+    this.last = now
+    this.waited = this.skipped
+    this.skipped = false
     return true
+  }
+
+  get limited() { return this.deadline !== 0 }
+
+  reset() {
+    this.deadline = 0
+    this.skipped = this.waited = false
+    this.gpuMs = undefined
+  }
+
+  noteGpu(ms?: number) {
+    if (ms !== undefined && this.deadline) this.gpuMs = ms
+  }
+
+  // Stats and motion still use real elapsed time. Auto quality uses
+  // measured work when we deliberately skipped a refresh, including on
+  // 75 Hz panels where three refresh periods take a full 40 ms.
+  pressure(interval: number, cpuMs: number) {
+    if (!this.deadline || interval <= 0 || interval > (this.waited ? 50 : period + 3)) return interval
+    return Math.max(cpuMs, this.gpuMs ?? 26)
   }
 }

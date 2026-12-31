@@ -1,3 +1,4 @@
+import { RideFramePacer, type RideFrameRate } from '../../lib/world3d/frame-pacer'
 import { raceRoadClosed } from './race-road'
 import { StageLighting } from './stage-lighting'
 import { lightCumulus } from './sunlit-clouds'
@@ -105,7 +106,6 @@ import { createDuelView } from './duel-view'
 import { createTvCamera } from './tv-camera'
 import { landmarkJpeg } from './landmark-jpeg'
 import { CaptureQueue } from '@terrae/engine/capture-canvas'
-import { RaceFramePacer } from '../../lib/world3d/frame-pacer'
 import { DEFAULT_TV_PICK, type ShotKind } from '../../lib/world3d/tv-director'
 
 /** Biomes whose bare rock takes the GLiM class stone (deserts and steppes keep their regional rock) */
@@ -137,6 +137,9 @@ const AHEAD_NEEDED_M = 400
  */
 export interface WorldOptions extends BaseOptions {
   raceRoad?: () => boolean
+  frameRate?: () => RideFrameRate
+  /** Optional benchmark clock, before the next browser refresh. */
+  onRideDraw?: (started: number) => void
   tvAlways?: () => boolean
   riderKit?: RiderKit
   scenic?: ScenicStyle
@@ -431,7 +434,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let topQuality: PostQuality = det.post
   const governor = new QualityGovernor(topQuality)
   const detailBudget = opts.openWorld ? new SceneryBudget() : undefined
-  const timer = opts.openWorld ? drawTimer(renderer.getContext() as WebGL2RenderingContext) : undefined
+  const timer = opts.openWorld || opts.frameRate ? drawTimer(renderer.getContext() as WebGL2RenderingContext) : undefined
   let quality: PostQuality = opts.quality && opts.quality !== 'auto' ? opts.quality : topQuality
   governor.auto = !opts.quality || opts.quality === 'auto'
   const post = new PostPipeline(renderer, L, quality)
@@ -452,7 +455,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   setSceneSampling(det.tier)
   const direct = directView(renderer, scene, resolveDirect)
   const stageWater = stageSky && !opts.openWorld ? new StageWater() : undefined
-  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir, stageWater)
+  const covered = new WeakSet<THREE.WebGLRenderTarget>()
+  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir, stageWater, covered)
 
   // Sun shadows: desktop over ~140 m around the rider (trees, houses, rider), phones the rider only
   renderer.shadowMap.enabled = true
@@ -472,7 +476,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 })
     sun.shadow.camera.updateProjectionMatrix()
   }
-  const restoreClear = useDepthClear(renderer, sun.shadow)
+  const restoreClear = useDepthClear(renderer, sun.shadow, covered)
   shadowBox(det)
   sun.shadow.bias = stageSky ? -0.00014 : opts.openWorld || broadcast ? -0.00017 : -0.0006
   sun.shadow.normalBias = stageSky ? 0.043 : opts.openWorld || broadcast ? 0.055 : 0.10
@@ -839,7 +843,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   if (polar) polarWater(waterMat, sky.material as THREE.ShaderMaterial)
   let adaptation = 0
   const shafts = opts.openWorld ? livingLight(scene,sunDir) : undefined
-  if (opts.scenic) air.setVeil(0.15)
   own(sky.geometry)
   own(sky.material as THREE.Material)
   scene.add(sky)
@@ -869,7 +872,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   // real weather sets it from its cloud cover, none under a sky with no sun to cast it
   const applyWeatherShade = () => {
     // The fair-weather cumulus only under a fair sky (no extra cloud on an overcast or rainy day)
-    clouds.setFair(!weather || weather.sky === 'clear' || weather.sky === 'partly')
+    const fair = !weather || weather.sky === 'clear' || weather.sky === 'partly'
+    clouds.setFair(fair)
+    if (opts.scenic) air.setVeil(stageSky && fair ? stageSky.veil : .15)
     CLOUD_SHADOW.csCover.value = !weather ? 0.6 * cover : weather.sky === 'clear' || weather.sky === 'partly' ? Math.min(0.9, weather.cloud) : 0
   }
   applyWeatherShade()
@@ -1724,11 +1729,15 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
 
   let last = performance.now()
   let raf = 0
+  // The standalone review harness measures uncapped throughput by default.
+  const limit = new URLSearchParams(location.search).get('w3dfps') === '30'
+  const pacer = new RideFramePacer(opts.frameRate ?? (() => limit ? '30' : 'uncapped'))
   let visible = !document.hidden
   const frames = new RideFrameWindow()
   const onVis = () => {
     frames.reset()
     sampledDraw = lastDrawStalled = false
+    pacer.reset()
     visible = !document.hidden
     last = performance.now()
   }
@@ -1832,14 +1841,12 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const bodyMeter = new BodyMeter()
   const frameStats = { maxGapMs: 0, frames: 0, maxStreamMs: 0 }
   if (!landscape) stream.setRider(state.s, true)
-  // Fixed quality only. Automatic quality would read intentional idle time as GPU pressure.
-  const pacer = query.get('w3dfps') === '30' ? new RaceFramePacer() : null
-  function frame(stamp: number) {
+  function frame() {
     raf = requestAnimationFrame(frame)
-    if (pacer && racerProvider && readyOnce && visible && !governor.auto && !state.paused && !pacer.due(stamp)) return
     // performance.now(), not the rAF timestamp: some engines hand rAF a different clock,
     // and a negative step froze the HUD. Clamped to [0, 50 ms]
     const now = performance.now()
+    if (!pacer.due(now, visible && readyOnce && !state.paused && !waiting && !state.finished)) return
     const rawMs = now - last
     const dt = Math.max(0, Math.min(0.05, rawMs / 1000))
     last = now
@@ -1999,7 +2006,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // Warmup, shader links and a resumed tab are not representative of
     // steady pressure. Feed resolution and effects the same frame clock.
     // Keep unmodified intervals in the HUD and performance recording.
-    const pacingMs = sampledDraw ? pacingSample(rawMs, resolution.integrated, lastDrawStalled) : 0
+    const loadMs = pacer.pressure(rawMs, bodyMeter.last)
+    const pacingMs = sampledDraw ? pacingSample(loadMs, resolution.integrated, lastDrawStalled) : 0
     lastDrawStalled = sampledDraw && rawMs >= 250
     sampledDraw = !waiting
     if (governor.auto && pacingMs) {
@@ -2046,16 +2054,19 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     rider.setJersey(propsNow?.userJersey ?? null, propsNow?.userKit, propsNow)
     dossard?.update(!!propsNow && !propsNow.tt, propsNow?.jerseyPalette === 'giro')
     renderer.info.reset()
-    const measuring = governor.auto && readyOnce && !state.paused
+    const measuring = governor.auto && readyOnce && !state.paused && (!!opts.openWorld || pacer.limited)
     const drawMs = measuring ? timer?.begin() : undefined
     const dual = tv.duelActive() && drawDuel(racersNow, state.s)
     if (!dual && !post.render(scene, camera, sunDir, camera.position.distanceTo(R), dt)) {
       direct.draw(camera)
     } else if (!dual) direct.release()
-    if (measuring) timer?.end()
+    if (measuring) {
+      timer?.end()
+      pacer.noteGpu(drawMs)
+    }
     if (landscape && 'setPressure' in landscape && detailBudget) {
       if (!governor.auto) landscape.setPressure(0)
-      else if (measuring) landscape.setPressure(detailBudget.step(rawMs, drawMs))
+      else if (measuring) landscape.setPressure(detailBudget.step(loadMs, drawMs))
     }
     if (captures.pending) captures.flush(canvas, opts.openWorld ? landmarkJpeg : undefined)
     hud(dt)
@@ -2066,6 +2077,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const budget = Math.max(BUDGET_FLOOR_MS, Math.min(STREAM_BUDGET_MS, FRAME_TARGET_MS - bodyMeter.ms))
     const ms = landscape || waiting ? 0 : stream.tick(boost ? LOAD_BUDGET_MS : budget)
     frameStats.maxStreamMs = Math.max(frameStats.maxStreamMs, ms)
+    opts.onRideDraw?.(now)
     const sample = frames.draw(now)
     if (sample) {
       opts.onStats?.({ ...sample, buffer: sceneBuffer().width + '×' + sceneBuffer().height, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, trees: landscape?.trees ?? sum((c) => c.trees), houses: landscape?.houses ?? sum((c) => c.houses), styles: styles(), extras: `${opts.scenic ?? stream.describe()} · ${(memory().gpuBytes / 1048576).toFixed(0)} MB GPU · ${traffic.stats()} · ${trains.stats()} · ${ttScene.stats()}${raceProps.stats()}`, quality, auto: governor.auto, frameMs: Math.round(governor.frameMs) })

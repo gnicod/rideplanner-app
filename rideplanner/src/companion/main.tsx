@@ -265,6 +265,10 @@ createRoot(document.getElementById('root')!).render(
       authorizationParams={{ redirect_uri: location.origin, audience: import.meta.env.VITE_AUTH0_AUDIENCE }}
       cacheLocation="localstorage" useRefreshTokens useRefreshTokensFallback>
       <Companion />
+      {import.meta.env.VITE_SOURCE_URL && (
+        <a className="shrink-0 self-center py-2 text-xs text-text-muted underline hover:text-accent"
+          href={import.meta.env.VITE_SOURCE_URL} target="_blank" rel="noopener noreferrer">Source code</a>
+      )}
     </AccessProvider>
   </main>
 )

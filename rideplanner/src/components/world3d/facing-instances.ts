@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 
+type Gaze = { neck: number; pivot: number; sine: number; radius: number }
+
 // A quadrant is safe when the eye is outside both horizontal slabs of
 // the local box, and the height difference is at most twice the smaller
 // horizontal clearance. A non-positive dot product with both horizontal
@@ -52,14 +54,21 @@ function sectorIndex(g: THREE.BufferGeometry, sector: number) {
   const angle = (2 * Math.PI * sector) / sectors
   const x = Math.cos(angle),
     z = Math.sin(angle)
-  function hidden() {
+  const gaze: Gaze | undefined = g.userData.crowdGaze
+  // A turn moves the eye in the head's reference frame by at most
+  // chord * horizontal radius. Bound the whole arc, not just its ends.
+  const pad = gaze
+    ? Math.sqrt(2 - 2 * Math.sqrt(1 - gaze.sine ** 2)) * (Math.hypot(1, spread) + Math.abs(gaze.pivot) / start)
+    : 0
+  function hidden(turning: boolean) {
     const n = b.sub(a).cross(c.sub(a))
     const forward = n.x * x + n.z * z
     const lateral = n.z * x - n.x * z
     const offset = n.y - n.dot(a)
     // A negative slope stays negative for every d >= start. Include
     // some slack at silhouettes for matrix and rasterizer rounding.
-    return forward + spread * Math.abs(lateral) + pitch * Math.abs(n.y) + Math.max(0, offset) / start <
+    const yaw = turning ? pad * Math.hypot(n.x, n.z) : 0
+    return forward + spread * Math.abs(lateral) + pitch * Math.abs(n.y) + yaw + Math.max(0, offset) / start <
       -0.02 * n.length()
   }
   const posed = g.userData.crowdPose as undefined | ((p: THREE.Vector3, joint: number, pose: number) => void)
@@ -67,12 +76,16 @@ function sectorIndex(g: THREE.BufferGeometry, sector: number) {
     a.fromBufferAttribute(pos, i)
     b.fromBufferAttribute(pos, j)
     c.fromBufferAttribute(pos, k)
+    const turning = band >= 0 && gaze !== undefined && a.y > gaze.neck
+    // Straddles the pivot line. The neck tapers from a fixed collar
+    // to the rotating skull, so its faces do not move as a rigid unit.
+    if (band >= 0 && gaze && (turning !== (b.y > gaze.neck) || turning !== (c.y > gaze.neck))) return false
     if (pose) {
       posed!(a, band, pose)
       posed!(b, band, pose)
       posed!(c, band, pose)
     }
-    return hidden()
+    return hidden(turning)
   }
   for (let i = 0; i < src.count; i += 3) {
     const j = src.getX(i),
@@ -189,6 +202,10 @@ export function useFacingInstances(
   // uncut back row (slot 6) for the other directions, overhead and zoom.
   const outer = backRow?.userData.crowd && backRow.index && backRow.hasAttribute('aPart') ? backRow : undefined
   if (outer && !outer.boundingBox) outer.computeBoundingBox()
+  // DrawPage shares the source attributes, not its userData. The detail
+  // meshes retain the original pose limits even on a batched stand.
+  const gaze: Gaze | undefined = frontRow?.userData.crowdGaze ?? g.userData.crowdGaze
+  const attentionSq = gaze ? (gaze.radius + .05) ** 2 : 0
   const firstSector = backRow ? 7 : frontRow ? 6 : 5
   const segmented = frontRow?.userData.crowd && frontRow.index && frontRow.hasAttribute('aPart')
   const last = firstSector + (segmented ? sectors : 0)
@@ -256,6 +273,7 @@ export function useFacingInstances(
       source.matrixWorld.determinant() === 0
     )
       return true
+    const rider = source.material.userData.cheerClock?.villageRider?.value as THREE.Vector2 | undefined
     const mat = source.instanceMatrix,
       colors = source.instanceColor!
     if (mat.version !== version || colors.version !== colorVersion) {
@@ -271,6 +289,11 @@ export function useFacingInstances(
       // Mirrored or singular poses cannot use the original winding.
       if (inverse.determinant() > 0) inverse.invert().toArray(local, i)
       else local[i + 15] = 0
+      // Cache both distance thresholds in the unused bottom row of
+      // this affine transform. They change only with the instance pose.
+      const x = mat.array[i + 12]
+      local[i + 3] = (30 + Math.abs(x % 7)) ** 2
+      local[i + 7] = 10 - Math.abs(x % 2)
     }
     // A multi-view camera can see objects outside any one eye's frustum.
     const clip = !!view && 'planes' in frustum
@@ -283,25 +306,29 @@ export function useFacingInstances(
       const k = i * 16
       const x = mat.array[k + 12],
         z = mat.array[k + 14]
-      const dx = x - viewer.x,
-        dz = z - viewer.z
-      const radius = 30 + Math.abs(x % 7)
-      const close = frontRow && dx * dx + dz * dz < radius * radius
       if (clip && !view.visible(mat.array, k)) {
         assignment[i] = -1
         continue
       }
-      const far =
-        backRow &&
-        projection &&
-        (depth.x * x + depth.y * mat.array[k + 13] + depth.z * z + depth.w) * (10 - Math.abs(x % 2)) >
-          Math.abs(mat.array[k + 5])
+      const dx = x - viewer.x,
+        dz = z - viewer.z
       let page: number
-      if (close) page = segmented ? nearPage(local, k, viewer, firstSector) : 5
-      else if (far) {
-        const side = outer ? quadrant(local, k, viewer, outer.boundingBox!) : full
-        page = side < 2 ? last + side : 6
-      } else page = quadrant(local, k, viewer, g.boundingBox!)
+      if (frontRow && dx * dx + dz * dz < local[k + 3]) page = segmented ? nearPage(local, k, viewer, firstSector) : 5
+      else {
+        // A rider and a roadside TV camera can be far apart. Only the
+        // rider triggers head turns. Keep the uncut model in that zone
+        // and reuse the cheaper fixed-head quadrants everywhere else.
+        const turning = rider && (x - rider.x) ** 2 + (z - rider.y) ** 2 < attentionSq
+        if (
+          backRow &&
+          projection &&
+          (depth.x * x + depth.y * mat.array[k + 13] + depth.z * z + depth.w) * local[k + 7] >
+            Math.abs(mat.array[k + 5])
+        ) {
+          const side = outer && !turning ? quadrant(local, k, viewer, outer.boundingBox!) : full
+          page = side < 2 ? last + side : 6
+        } else page = turning ? full : quadrant(local, k, viewer, g.boundingBox!)
+      }
       assignment[i] = page
       parts[page].mesh.count++
     }

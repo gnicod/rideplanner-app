@@ -1,3 +1,4 @@
+import type { RideFrameRate } from '../../lib/world3d/frame-pacer'
 import { SwitchIndicator } from '../ui/SwitchIndicator'
 import { useEffect, useRef } from 'react'
 import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Palette, Sun } from 'lucide-react'
@@ -117,7 +118,7 @@ export function LightButton({ open, onToggle, season, time, weather = 'live', li
  * Season and time of day in one place: a bottom sheet on phones (the HUD stays clear until it
  * is opened), a small panel over the bar from tablet width. A pick re-grades the world live
  */
-export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, weatherPick = 'live', onWeather, liveSky = null, seasonPick, onSeason, autoSeason, timePick, onTime, autoTime, timePicks = TIME_PICKS, daylight, onDaylight, solarMinutes = null, onSolarMinutes, detailPick, onDetail, autoDetail, vegetation, tvPick = 'sometimes', onTv, raceViewMode, onRaceViewMode, invert, onInvert }: {
+export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, weatherPick = 'live', onWeather, liveSky = null, seasonPick, onSeason, autoSeason, timePick, onTime, autoTime, timePicks = TIME_PICKS, daylight, onDaylight, solarMinutes = null, onSolarMinutes, detailPick, onDetail, frameRate, onFrameRate, autoDetail, vegetation, tvPick = 'sometimes', onTv, raceViewMode, onRaceViewMode, invert, onInvert }: {
   onClose: () => void
   /** Visual art-direction theme (Painted Facets, Realistic, Aquarelle, Riviera Poster, Ukiyo-e or Impressionist Oil) */
   themePick?: WorldTheme
@@ -141,6 +142,8 @@ export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, 
   /** Detail level (lib/world3d/detail.ts): Auto picks by the GPU */
   detailPick: DetailPick
   onDetail: (p: DetailPick) => void
+  frameRate?: RideFrameRate
+  onFrameRate?: (rate: RideFrameRate) => void
   autoDetail: DetailTier
   vegetation?: { checked: boolean; onChange: (v: boolean) => void; pending: boolean }
   /** TV cameras while riding (lib/world3d/tv-director.ts): Off, Sometimes or Often */
@@ -231,6 +234,20 @@ export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, 
             </label>
           )}
         </fieldset>
+        {frameRate && onFrameRate && (
+          <fieldset className="mb-3" data-testid="world3d-frame-rate">
+            <legend className="mb-1.5 text-[13px] uppercase tracking-[0.08em] text-white/70">{t('world3d.frameRate')}</legend>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button type="button" className={CHOICE} aria-pressed={frameRate === '30'} onClick={() => onFrameRate('30')}>
+                {t('world3d.rate30')}
+              </button>
+              <button type="button" className={CHOICE} aria-pressed={frameRate === 'uncapped'} onClick={() => onFrameRate('uncapped')}>
+                {t('world3d.rateUncapped')}
+              </button>
+            </div>
+            <p className="mt-1.5 text-[13px] text-white/70">{t('world3d.rateHint')}</p>
+          </fieldset>
+        )}
         <fieldset className="mb-3" data-testid="world3d-detail">
           <legend className="text-[13px] uppercase tracking-[0.08em] text-white/70 mb-1.5">{t('world3d.detail')}</legend>
           <div className="grid grid-cols-2 gap-1.5">

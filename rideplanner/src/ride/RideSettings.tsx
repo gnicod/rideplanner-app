@@ -151,6 +151,10 @@ export function RideSettings() {
           )}
         </div>
       )}
+      {import.meta.env.VITE_SOURCE_URL && (
+        <a className="mt-4 inline-flex min-h-11 items-center text-sm text-text-muted underline hover:text-accent"
+          href={import.meta.env.VITE_SOURCE_URL} target="_blank" rel="noopener noreferrer">Source code</a>
+      )}
     </section>
   )
 }

@@ -27,11 +27,13 @@ it('keeps the main triangle clear of the bottle and both tyres across frame shap
           if (!(obj instanceof Mesh)) return
           const { position, color } = obj.geometry.attributes
           if (!color) return
-          for (let i = 0; i < position.count; i += 3) {
+          const indices = obj.geometry.index
+          for (let corner = 0; corner < (indices?.count ?? position.count); corner += 3) {
+            const i = indices?.getX(corner) ?? corner
             if (color.getY(i) !== paint.g || color.getX(i) !== paint.r || color.getZ(i) !== paint.b) continue
             face.a.fromBufferAttribute(position, i)
-            face.b.fromBufferAttribute(position, i + 1)
-            face.c.fromBufferAttribute(position, i + 2)
+            face.b.fromBufferAttribute(position, indices?.getX(corner + 1) ?? corner + 1)
+            face.c.fromBufferAttribute(position, indices?.getX(corner + 2) ?? corner + 2)
             for (const centre of centres) {
               face.closestPointToPoint(centre, nearest)
               bottleGap = Math.min(bottleGap, nearest.distanceTo(centre) - 0.037)
