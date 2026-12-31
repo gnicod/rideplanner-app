@@ -27,6 +27,7 @@ it('shares the player equipment across teammates and keeps opponents and distant
     const pack = [...mates, other].map((r, i) => ({ ...r, distanceM: 50 + i * 2 }))
     rig.update(pack, 50, 0.016, false)
     expect(rig.count()).toBe(3)
+    expect(active('rider-torso').every(m => m.castShadow && m.receiveShadow)).toBe(true)
     for (const [part, paint] of [['road-helmet', kit.helmet], ['bike-frame', kit.frame], ['rider-torso', kit.body]]) {
       const meshes = active(part)
       const team = meshes.find(m => m.count === 2)!

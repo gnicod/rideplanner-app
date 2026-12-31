@@ -12,10 +12,10 @@ import { readW3dQuery, rideDevHooks, rideHideSource } from './ride-debug'
  * The ride's options over the engine's, unless the caller set its own: the race rig and the bake client, and (E8e) the page's
  * `?w3d…` switches, its dev globals (window.__worldV2Dev, __worldV2Fly) and the stored hide list
  */
-type RideWorldOptions = WorldV2Options & { tvAlways?: () => boolean }
+type RideWorldOptions = WorldV2Options & { tvAlways?: () => boolean; raceRoad?: () => boolean }
 
-export function rideWorldOptions({ tvAlways, ...opts }: RideWorldOptions): WorldV2Options {
-  return { raceRig: (deps, track) => createRaceRig(deps, track, tvAlways, opts.riderKit), bake: apiClient, debug: readW3dQuery(), devHooks: rideDevHooks(), hide: rideHideSource(), ...opts }
+export function rideWorldOptions({ tvAlways, raceRoad, ...opts }: RideWorldOptions): WorldV2Options {
+  return { raceRig: (deps, track) => createRaceRig(deps, track, tvAlways, opts.riderKit, raceRoad), bake: apiClient, debug: readW3dQuery(), devHooks: rideDevHooks(), hide: rideHideSource(), ...opts }
 }
 
 /** v2 takes no RouteWorld: the world is built from the road network around the rider, not from prepareRoute */

@@ -13,7 +13,8 @@ import accessories from './rider-accessories.json'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import type { PedalStroke } from '../shared/rider-motion'
 import { finishMotion, poseArm, RiderMotion } from './rider-motion'
-import { inkMat, riderSheen } from '@terrae/engine/scene-kit'
+import { raceFabric } from './race-fabric'
+import { inkMat } from '@terrae/engine/scene-kit'
 import { jerseyColours, type JerseyPalette, type Jersey } from '../engine/jerseys'
 import { mergeTTParts, TT_FRAME, ttParts, type TTRole } from './tt-geometry'
 
@@ -337,8 +338,8 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   const { body, headGeo, arms, thigh, shin, shoe } = sculptRider(KIT, gear, HIP, SH, seg)
 
   const g = new THREE.Group()
-  const surface = toon({ vertexColors: true }, !broadcast)
-  const mBody = broadcast ? surface : riderSheen(surface)
+  const surface = toon({ vertexColors: true })
+  const mBody = broadcast ? surface : raceFabric(surface)
   if (broadcast === 'team') {
     // Negative red marks the team fabric and helmet ribs. The bike and shoes retain their paint.
     const compile = mBody.onBeforeCompile

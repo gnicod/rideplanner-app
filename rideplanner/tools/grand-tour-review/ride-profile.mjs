@@ -26,8 +26,16 @@ export function profileRide(renderer, scene) {
     gl.endQuery(ext.TIME_ELAPSED_EXT)
     pass = undefined
   }
-  gl.bufferSubData = function () {
-    if (current) current.uploads++
+  gl.bufferSubData = function (_target, _offset, data, from = 0, length = 0) {
+    if (current) {
+      // WebGL2 measures source offsets and lengths in array elements.
+      // Omitting length or setting it to zero means the remaining data.
+      const stride = data.BYTES_PER_ELEMENT ?? 1
+      const bytes = length ? length * stride : data.byteLength - from * stride
+      current.uploads++
+      current.uploadBytes += bytes
+      current.largestUpload = Math.max(bytes, current.largestUpload)
+    }
     return upload.apply(this, arguments)
   }
   renderer.shadowMap.render = function (lights, world) {
@@ -42,7 +50,7 @@ export function profileRide(renderer, scene) {
   renderer.render = function (world) {
     if (pass || (!current && world !== scene)) return render.apply(this, arguments)
     if (world === scene) {
-      current = { passes: [], uploads: 0 }
+      current = { passes: [], uploads: 0, uploadBytes: 0, largestUpload: 0 }
       samples.push(current)
       begin('prepare')
     } else {
@@ -77,7 +85,8 @@ export function profileRide(renderer, scene) {
           stat.calls += p.calls
           gpuMs += value
         }
-        valid.push({ gpuMs, uploads: sample.uploads, passes })
+        const { uploads, uploadBytes, largestUpload } = sample
+        valid.push({ gpuMs, uploads, uploadBytes, largestUpload, passes })
       }
       if (!valid.length) throw new Error('No complete GPU timings, retry with a longer sample')
       return { samples: valid, incomplete: samples.length - valid.length }

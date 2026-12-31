@@ -78,14 +78,23 @@ const street = (p: Stop) => ['town', 'city', 'village'].includes(p.scene)
 const smooth = THREE.MathUtils.smoothstep
 const chalk = '#ece0c1',
   slate = '#505362'
-export function tourCorridor(key: string, track: Track, offset: number, length: number, place: Place<'alloy'>) {
-  const stops = sequence(key, length).map((p) => ({ ...p, station: p.station + offset }))
+export function tourCorridor(key: string, track: Track, offset: number, length: number, place: Place<'alloy'>,
+  circuit?: ReturnType<typeof import('./paris-circuit').parisCircuit>) {
+  const stops = sequence(key, length, circuit)
+    .filter(p => !circuit || p.station < circuit.merge)
+    .map((p) => ({ ...p, station: p.station + offset }))
   if (!stops.length) return
   const bridge = stops.find((p) => p.build === garigliano)
   const appia = bridge && appiaCrossing(track, bridge.station, place)
   const resources: THREE.MeshBasicMaterial[] = []
-  const stopAt = (s: number) =>
-    stops.find(
+  // Every height, colour and footprint on a row asks about the same
+  // station. Keep the first authored match, including overlapping stops.
+  let lastStation = NaN
+  let lastStop: Stop | undefined
+  function stopAt(s: number) {
+    if (s === lastStation) return lastStop
+    lastStation = s
+    return lastStop = stops.find(
       (p) =>
         !p.nav &&
         (p === bridge
@@ -96,6 +105,7 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
               ? s >= p.station - 436 && s <= p.station + 148
               : Math.abs(s - p.station) < p.half + 15),
     )
+  }
   const inside = (s: number) => !!stopAt(s)
   const bounds = stops
     .filter((p) => !p.nav)

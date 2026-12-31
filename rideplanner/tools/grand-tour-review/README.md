@@ -223,15 +223,6 @@ input, race updates and graphics are from the game. Time trials run solo. Road s
 12 racers. No React dashboard is mounted. A sample is a short test of a particular approach.
 Keep isolated hitches visible and rerun affected stages to see if they recur.
 
-## Game assets
-
-The procedural geometry and stage artwork were made for RidePlanner.
-The Blender generators are in `tools/grand-tours.py`, `tools/grand-giro.py`
-and `tools/grand-regions.py`. These original assets and generators use the
-repository licence, AGPL-3.0-only. Reference photographs are not distributed
-with the game. The source and attribution notes above apply to the geographic
-references and comparison tools.
-
 
 ## Shared renderer benchmark
 
@@ -264,3 +255,54 @@ RIDE_AUDIO=1 WARM_MS=3000 SAMPLE_MS=6000 node tools/grand-tour-review/benchmark.
 ```
 
 The test uses the rider's speed, position, surface and actual roadside crowd map. It holds the weather at a clear summer afternoon and uses a fixed nearby bunch level for road races. Time trials and solo rides have no bunch. The output JSON includes an `audio` object with elapsed audio seconds, HUD ticks, the number of ticks near roadside spectators and the final voice count. The run fails if the audio clock stalls. Use a separate run with `GPU_PROFILE=1` for GPU pass timings.
+
+## Checking buffer transfers
+
+Use the Mende approach to check terrain updates while the camera is moving.
+
+```sh
+GPU_PROFILE=1 RIDE_AUDIO=1 WARM_MS=3000 SAMPLE_MS=6500 node tools/grand-tour-review/benchmark.mjs /tmp/ride-buffers http://localhost:5173 34
+```
+
+Each complete frame in `profile.samples` reports `uploads`, `uploadBytes` and
+`largestUpload` for WebGL `bufferSubData` calls. The last two values are
+the total bytes transferred during the frame and the largest individual
+transfer in bytes. Neither includes textures or initial buffer allocation.
+The CLI prints the per-frame average and peak single transfer in KiB.
+Run again with `GPU_PROFILE` unset for frame pacing.
+
+### Ultra checks
+
+[What we learned optimizing the Tour and Giro rides](OPTIMIZATION.md) covers the 30 fps limiter experiment, GPU timings, crowd visibility and regression checks.
+
+Compare builds with the same viewport, device and light. The review camera uses the live ride's Sunlit Painterly theme. Earlier runs with the default Facets theme are not directly comparable. To measure cold starts without concurrent Vite transforms, build and serve the local lab from a new directory. This uses the production model packs and keeps the review pages out of the shipped application.
+
+```sh
+lab=$(mktemp -d)
+node tools/grand-tour-review/build-lab.mjs "$lab"
+python3 -m http.server 5173 --bind 127.0.0.1 --directory "$lab"
+```
+
+In another terminal, lock the effects and pixel ratio for a repeatable comparison.
+
+```sh
+DETAIL=ultra POST=full VIEWPORT=1408x792 RIDE_AUDIO=1 node tools/grand-tour-review/benchmark.mjs /tmp/ultra http://localhost:5173 34 19 41 39
+```
+
+Use `POST=auto` for the adaptive settings used during a normal ride. The output records the requested and actual tier, shadow size, sampled effects, scene dimensions (`sizes`), canvas dimensions (`outputSizes`), GPU and unmodified frame intervals. `TOUCH=1 DPR=3 VIEWPORT=780x360` checks the phone layout on the host GPU.
+
+The JSON records the active theme, scene setup time, time to the first submitted draw and warmup intervals separately from the timed section. Setup starts at world construction, after routes and model packs are available. The first draw does not include monitor scanout. Compare the first course with another first course because the browser can reuse shader and audio caches.
+
+For physical Android timings, keep the lab server running and use `adb reverse tcp:5173 tcp:5173` on a connected test handset. Open `http://localhost:5173/tools/grand-tour-review/ultra.html` on the handset. The test runs three 30-second rides with five seconds of warmup each. Its JSON export stays on the device.
+
+For a single file with the same three courses, models and sound, run
+
+```sh
+node tools/grand-tour-review/build-lab.mjs --standalone /tmp/ride-ultra.html
+```
+
+Open the file in a WebGL 2 browser, turn the screen to landscape and tap **Start Ultra test**. The test works offline. Use the local server above if the file viewer on a device blocks scripts. **Save measurements** exports the raw frame intervals, warmup, GPU, actual render sizes and audio checks for that run. Compare timings on the same hardware and record which build format you used. A phone-sized window on another machine still measures that machine’s GPU.
+
+The Ultra results also show the number of people on the course and the memory reserved for the camera's crowd instance buffers. The JSON field `crowdBuffers` gives the number of viewing directions across all batches, their combined capacity in `slots` and the total `bytes` for their transform and colour arrays. The lab reads these after timing ends. A buffer retains its largest capacity until the stage closes, so match the path, camera and duration when comparing runs. The measurement excludes source geometry, shadow casters, props and driver allocations. Use `inventory` to check crowd density separately.
+
+The `railFans` count is separate. It records the animated stands loaded with race props at the starting camera, including sprint and time check banners, climbs and the finish. Approach distance controls which gates are mounted. Compare this number at the same camera station.

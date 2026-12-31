@@ -1,4 +1,9 @@
-import { RideShadows, prepareRiderShadows } from './ride-shadows'
+import { raceRoadClosed } from './race-road'
+import { CloudCoverage } from './cloud-coverage'
+import { prepareRidePost, pacingSample, rideDisplay } from './ride-post'
+import { directView } from './direct-view'
+import { RIDE_THEME } from './ride-theme'
+import { RideShadows, prepareRiderShadows, sunTarget, useDepthClear } from './ride-shadows'
 import { ShadowBounds } from './shadow-bounds'
 import { SceneryRoot } from './scenery-root'
 import { SceneryDraws } from './scenery-draws'
@@ -15,7 +20,7 @@ import {
 } from '../../../packages/terrae-cycling/riding'
 import {
   aimChase, CHASE_BACK_M, CHASE_UP_M, chaseFov, rangeAir, mountainLight, createMeadow, drawTimer,
-  RideFrameWindow, RideResolution, SceneryBudget, polarWater, rideAir, wheelContact, reviewRegion,
+  RideFrameWindow, SceneryBudget, polarWater, rideAir, wheelContact, reviewRegion,
   FX, LIGHT, DEFAULT_LIGHT, village, makeSky, makeSunGlow, makeToon, patchFogChunks,
   setFxLightTints, setFxStyle, bareCrowns, bareDepth, lodFade, tintWhiteOnly, windy, LIFE_UNIFORMS,
   WIND_DIR, WIND_UNIFORMS, seasonOf, snowy, SNOW_UNIFORMS, lightForSpec, mixLight, skyRamp,
@@ -127,6 +132,7 @@ const AHEAD_NEEDED_M = 400
  * world: a WebGL context is never shared between a disposed world and the next one
  */
 export interface WorldOptions extends BaseOptions {
+  raceRoad?: () => boolean
   tvAlways?: () => boolean
   riderKit?: RiderKit
   scenic?: ScenicStyle
@@ -337,8 +343,12 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let det: DetailLevel = opts.detail ?? DETAIL_LEVELS[low ? 'low' : 'high']
   const gd: DetailGeometry = { terrainDensity: det.terrainDensity, treeDensity: det.treeDensity, houseDensity: det.houseDensity, flowerDensity: det.flowerDensity, lifeDensity: det.lifeDensity, drawDistance: det.drawDistance, grassDensity: det.grassDensity, rocks: det.rocks, strata: det.strata, houseFrames: det.houseFrames, hiPolyRiders: det.hiPolyRiders }
   const lean = !richBase(det)
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: det.antialias, powerPreference: 'high-performance' })
-  const resolution = new RideResolution(opts.gpuRenderer ?? '')
+  // A themed ride always resolves the 3D scene before the final
+  // full-screen pass, even when the automatic effects tier changes.
+  const resolveDirect = opts.theme === RIDE_THEME && det.antialias
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: det.antialias && !resolveDirect, powerPreference: 'high-performance' })
+  const display = rideDisplay(opts.gpuRenderer ?? '', renderer)
+  const { resolution } = display
   CLOUD_SHADOW.csCount.value = resolution.integrated ? 4 : CLOUD_SHADOW_N
   let lightSpec: LightSpec = opts.light ?? DEFAULT_LIGHT
   let theme: WorldTheme = opts.theme ?? DEFAULT_WORLD_THEME
@@ -375,7 +385,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       l.el = sakura ? 36 : fjord ? 32 : vignoble ? 34 : redCentre ? 29 : gardena ? 39 : opts.openWorld ? 53 - .36 * latitude : 47
     }
     const b = opts.openWorld ? scenicDaylight(l, spec) : stageSky ? stageSky.light(l, spec) : skyInfo ? biomeSky(l, skyInfo, monthForPick(se, skyAt[1]), track.baseAlt) : l
-    return tuneThemeLight(weather ? weatherSky(b, weather) : b, theme)
+    const local = weather ? weatherSky(b, weather) : b
+    const graded = tuneThemeLight(local, theme)
+    return stageSky && theme === RIDE_THEME ? stageSky.finish(graded, local, spec) : graded
   }
   const L = lightOf(lightSpec, season)
   renderer.setClearColor(L.fog)
@@ -407,22 +419,54 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   aimSun(L)
   sun.position.copy(sunDir).multiplyScalar(1000)
   scene.add(hemi, sun, sun.target)
+  // ---------- post-processing and shadows by quality tier ----------
+  let topQuality: PostQuality = det.post
+  const governor = new QualityGovernor(topQuality)
+  const detailBudget = opts.openWorld ? new SceneryBudget() : undefined
+  const timer = opts.openWorld ? drawTimer(renderer.getContext() as WebGL2RenderingContext) : undefined
+  let quality: PostQuality = opts.quality && opts.quality !== 'auto' ? opts.quality : topQuality
+  governor.auto = !opts.quality || opts.quality === 'auto'
+  const post = new PostPipeline(renderer, L, quality)
+  post.setTheme(theme)
+  // FXAA runs after the theme pass. Sample silhouettes before that pass too.
+  const msaa = new URLSearchParams(location.search).get('w3dmsaa')
+  function setSceneSampling(tier: DetailLevel['tier']) {
+    post.setEpic(tier === 'epic')
+    const target = broadcast && post.sceneTarget()
+    if (!target || tier === 'epic') return
+    const enabled = tier !== 'low' && (tier === 'medium' ? msaa === '1' : msaa !== '0')
+    const samples = enabled ? Math.min(renderer.capabilities.maxSamples, 4) : 0
+    if (target.samples !== samples) {
+      target.dispose()
+      target.samples = samples
+    }
+  }
+  setSceneSampling(det.tier)
+  const direct = directView(renderer, scene, resolveDirect)
+  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir)
+
   // Sun shadows: desktop over ~140 m around the rider (trees, houses, rider), phones the rider only
   renderer.shadowMap.enabled = true
   // Epic (opt-in): soft-edged shadows (PCF soft); the other tiers keep the crisp PCF they were tuned with
   renderer.shadowMap.type = det.tier === 'epic' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
   let activeShadowReach = det.shadowReachM
   const shadowBox = (d: DetailLevel) => {
-    const mapSz = resolution.shadowSize(d.shadowMap, typeof window !== 'undefined' && !('ontouchstart' in window))
+    const requested = resolution.shadowSize(d.shadowMap, typeof window !== 'undefined' && !('ontouchstart' in window))
+    const mapSz = Math.min(requested, renderer.capabilities.maxTextureSize)
+    if (renderer.shadowMap.type === THREE.PCFShadowMap) {
+      sun.shadow.map = sunTarget(mapSz, renderer.capabilities.reversedDepthBuffer)
+      sun.shadow.needsUpdate = true
+    }
     sun.shadow.mapSize.set(mapSz, mapSz)
     const r = d.shadowReachM
     activeShadowReach = r
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 })
     sun.shadow.camera.updateProjectionMatrix()
   }
+  const restoreClear = useDepthClear(renderer, sun.shadow)
   shadowBox(det)
-  sun.shadow.bias = opts.openWorld || broadcast ? -0.00017 : -0.0006
-  sun.shadow.normalBias = opts.openWorld || broadcast ? 0.055 : 0.10
+  sun.shadow.bias = stageSky ? -0.00014 : opts.openWorld || broadcast ? -0.00017 : -0.0006
+  sun.shadow.normalBias = stageSky ? 0.043 : opts.openWorld || broadcast ? 0.055 : 0.10
   if (opts.openWorld || broadcast) sun.shadow.radius = .55
   // Crisp sunlit cast shadows that ground houses, trees and riders without acne or blackening
   sun.shadow.intensity = 0.76 + 0.14 * smoothstep(15, 35, L.el)
@@ -600,6 +644,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   const stretches = env.stretches
   const world = new SceneryRoot()
+  const cloudCoverage = resolution.integrated ? null : new CloudCoverage()
   const shadows = new RideShadows()
   const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
   // Only for cameras that refresh the sun map on every render.
@@ -621,7 +666,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   scene.onBeforeRender = (_renderer, _scene, activeCamera) => {
     farLayer?.prepareDraw?.(activeCamera)
     casters?.update(activeCamera, sunDir)
-    draws.begin(activeCamera)
+    draws.begin(activeCamera, display.sceneHeight)
   }
   scene.onAfterRender = () => draws.end()
   let climbSigns: ReturnType<typeof buildClimbSigns> | null = null
@@ -850,7 +895,17 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let racerProvider: RacerProvider | null = null
   // ...and its props (race-props-scene.ts). Review: ?w3dprops=moto rides the moto with a sample slate
   const raceGround = landscape && 'groundY' in landscape ? landscape.groundY : groundY
-  const raceProps = buildRaceProps(scene, track, toon, raceGround, gd.hiPolyRiders ? 2.5 : 1, stageSky?.flags)
+  const raceProps = buildRaceProps(
+    scene, track, toon, raceGround, gd.hiPolyRiders ? 2.5 : 1, stageSky?.flags,
+    stageSky ? (texture) => renderer.initTexture(texture) : undefined,
+    landscape && 'stands' in landscape ? landscape.stands : undefined,
+    (stand) => {
+      // Collect these late batches before the camera pages are submitted.
+      world.add(stand)
+      applyShadows(stand)
+      stand.traverse(trackDraw)
+    },
+  )
   let racePropsProvider: RacePropsProvider | null = null
   // A time trial (tt-scene.ts): the start ramp and house, the clock, the following car; the
   // racers and our rider on TT bikes. `ttNow`: last frame's (our rider is placed before the props are read)
@@ -929,29 +984,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   // Now and then a train on a long line (1 at a time on Low and Medium, 2 on High, 3 on Ultra)
   const trains = buildTrains(scene, toon, own, Math.max(1, Math.min(3, Math.round(gd.lifeDensity))), new URLSearchParams(window.location.search).get('w3dtrain') === 'near', new URLSearchParams(window.location.search).get('w3dtrain') === 'closed')
 
-  // ---------- post-processing and shadows by quality tier ----------
-  let topQuality: PostQuality = det.post
-  const governor = new QualityGovernor(topQuality)
-  const detailBudget = opts.openWorld ? new SceneryBudget() : undefined
-  const timer = opts.openWorld ? drawTimer(renderer.getContext() as WebGL2RenderingContext) : undefined
-  let quality: PostQuality = opts.quality && opts.quality !== 'auto' ? opts.quality : topQuality
-  governor.auto = !opts.quality || opts.quality === 'auto'
-  const post = new PostPipeline(renderer, L, quality)
-  post.setTheme(theme)
-  // FXAA runs after the theme pass. Sample silhouettes before that pass too.
-  const msaa = new URLSearchParams(location.search).get('w3dmsaa')
-  function setSceneSampling(tier: DetailLevel['tier']) {
-    post.setEpic(tier === 'epic')
-    const target = broadcast && post.sceneTarget()
-    if (!target || tier === 'epic') return
-    const enabled = tier !== 'low' && (tier === 'medium' ? msaa === '1' : msaa !== '0')
-    const samples = enabled ? Math.min(renderer.capabilities.maxSamples, 4) : 0
-    if (target.samples !== samples) {
-      target.dispose()
-      target.samples = samples
-    }
-  }
-  setSceneSampling(det.tier)
   const isRiderPart = (o: THREE.Object3D) => {
     for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === rider.group) return true
     return false
@@ -972,6 +1004,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       // Touch phones on low detail: only the rider casts
       o.castShadow = on && !!o.userData.caster && (allCasters || isRiderPart(o))
       shadows.prepare(o)
+      cloudCoverage?.prepare(o.material)
     })
   }
   // Anisotropic filtering on every material texture by detail level (capped by the GPU)
@@ -989,6 +1022,17 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     })
   }
   applyShadows()
+  // Compile the actual off-camera variants with the ride's lights, shadows
+  // and colour target. Later tiles go through prepareProps once on arrival.
+  // Never walk the full landscape in the animation loop.
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    shaderWarm = new ShaderWarm(renderer, scene, camera, () => post.sceneTarget())
+    // The glow belongs to the scene, outside the terrain group. It can
+    // stay behind the camera until a bend brings the sun into view.
+    const samples = landscape && 'shaderSamples' in landscape ? landscape.shaderSamples() : []
+    const banners = stageSky ? raceProps.shaderSamples() : []
+    shaderWarm.warm(landscape ? scene : world, [glow, ...samples, ...banners, ...draws.shaderSamples()])
+  }
   renderer.info.autoReset = false
 
   // ---------- the season: one repaint pass over everything coloured by the table ----------
@@ -1012,10 +1056,21 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   // Keep the living world independent of the post-processing tier.
   let extrasOn = true
+  const roadClosed = () => raceRoadClosed(opts.raceRoad, racerProvider, racePropsProvider, reviewMoto || reviewTTOn)
+  let trafficVisible: boolean | undefined
+  function syncTraffic(closed: boolean) {
+    const visible = extrasOn && !closed
+    if (visible !== trafficVisible) {
+      trafficVisible = visible
+      traffic.setVisible(visible)
+    }
+    traffic.setCyclists(visible && !racerProvider)
+  }
+  syncTraffic(roadClosed())
   const setExtras = (on: boolean) => {
     extrasOn = on
     for (const c of lifeList) c.off = !on
-    traffic.setVisible(on && !racePropsProvider)
+    syncTraffic(roadClosed())
     trains.setVisible(on)
   }
   // Review A/B (?w3dlife=0): the world without its living extras
@@ -1212,7 +1267,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     if (a !== null || b !== null) return Math.max(a ?? -Infinity, b ?? -Infinity)
     return groundY(x, z)
   }
-  const drawDuel = createDuelView(track, renderer, scene)
+  const drawDuel = createDuelView(track, renderer, scene, direct.draw)
   const tv = createTvCamera({
     track,
     fly,
@@ -1625,20 +1680,18 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       speedKmh: state.paused || state.finished || waiting ? 0 : state.v * 3.6,
       toGoM: Math.max(0, track.total - state.s),
       finished: state.finished,
-      ghosts: ghostProvider ? ghosts.markers(camera, canvas.clientWidth, canvas.clientHeight, state.s) : [],
+      ghosts: !roadClosed() && ghostProvider ? ghosts.markers(camera, canvas.clientWidth, canvas.clientHeight, state.s) : [],
       tv: tv.hud(),
     })
   }
 
+  const sceneBuffer = () => post.sceneTarget() ?? canvas
   function resize() {
     const parent = canvas.parentElement
     const w = parent?.clientWidth || canvas.clientWidth
     const h = parent?.clientHeight || canvas.clientHeight
     if (!w || !h) return
-    const ratio = resolution.ratio(w, h, Math.min(window.devicePixelRatio || 1, det.pixelRatio), governor.auto)
-    if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio)
-    renderer.setSize(w, h, false)
-    post?.setSize(w, h, renderer.getPixelRatio())
+    display.resize(w, h, Math.min(window.devicePixelRatio || 1, det.pixelRatio), governor.auto, theme === RIDE_THEME, post)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
@@ -1652,11 +1705,14 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const frames = new RideFrameWindow()
   const onVis = () => {
     frames.reset()
+    sampledDraw = lastDrawStalled = false
     visible = !document.hidden
     last = performance.now()
   }
   document.addEventListener('visibilitychange', onVis)
   let readyOnce = false
+  let sampledDraw = false
+  let lastDrawStalled = false
   let lastDrawn = 0
   // ---------- the opening (intro-scene.ts) ----------
   // A still opening (one pose, no rise, no swoop) for reduced motion and Low detail
@@ -1742,8 +1798,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     renderer.info.reset()
     const r0 = performance.now()
     if (!post.render(scene, camera, sunDir, camera.position.distanceTo(introLook), 0.04)) {
-      renderer.setRenderTarget(null)
-      renderer.render(scene, camera)
+      direct.draw(camera)
     }
     introCostMs = performance.now() - r0
     if (canvas.style.opacity !== '1') canvas.style.opacity = '1'
@@ -1806,6 +1861,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     if (waiting !== wasWaiting) opts.onWaiting?.(waiting)
     // Waiting for the ground (after a jump): the frame goes to the stream, a picture 4 times a second
     if (waiting) {
+      sampledDraw = false
       if (!landscape) stream.tick(LOAD_BUDGET_MS)
       if (now - lastDrawn < 250) return
     }
@@ -1848,6 +1904,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       offZ: cloudZ,
     })
     updateCloudShadows(clouds.active, clouds.activeCount, sunDir, rider.group.position.y, rider.group.position.x, rider.group.position.z, CLOUD_SHADOW_K, clouds.position.x, clouds.position.z)
+    cloudCoverage?.update(rider.group.position.x, rider.group.position.z)
     skyline.update(camera)
     const range = visibilityScale(weather?.sky)
     if (visibility !== range) {
@@ -1916,8 +1973,23 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     sunDirView.copy(sunDir).transformDirection(camera.matrixWorldInverse)
     ROAD_UNIFORMS.sunDirView.value.copy(sunDirView)
-    if (governor.auto && resolution.step(rawMs, !!opts.openWorld)) resize()
-    const next = governor.step(Math.min(100, Math.max(1, rawMs)), quality)
+    // Warmup, shader links and a resumed tab are not representative of
+    // steady pressure. Feed resolution and effects the same frame clock.
+    // Keep unmodified intervals in the HUD and performance recording.
+    const pacingMs = sampledDraw ? pacingSample(rawMs, resolution.integrated, lastDrawStalled) : 0
+    lastDrawStalled = sampledDraw && rawMs >= 250
+    sampledDraw = !waiting
+    if (governor.auto && pacingMs) {
+      const wasScaled = resolution.underPressure
+      if (resolution.step(pacingMs, !!opts.openWorld)) {
+        resize()
+        // The two controllers can both react to the same slow frames.
+        // On the first step down, give the new buffer its own timing
+        // window before reducing effects. Sustained pressure still wins.
+        if (!wasScaled && resolution.underPressure) governor.setTop(topQuality)
+      }
+    }
+    const next = pacingMs ? governor.step(Math.min(100, pacingMs), quality) : quality
     if (next !== quality) {
       quality = next
       post.quality = quality
@@ -1927,13 +1999,15 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     WATER_UNIFORMS.time.value = (WATER_UNIFORMS.time.value + dt * waterTimeScale(reducedMotion)) % 1000
     // Epic grass sway (epic-scene.ts); the wind itself is GRASS_UNIFORMS.grassWind (Lucía's weather)
     GRASS_UNIFORMS.grassTime.value = (GRASS_UNIFORMS.grassTime.value + dt * waterTimeScale(reducedMotion)) % 1000
+    const closed = roadClosed()
+    syncTraffic(closed)
     if (extrasOn) {
       // Reduced motion: the living world holds still (traffic placed, not moving)
       if (!reducedMotion) LIFE_UNIFORMS.lifeTime.value = (LIFE_UNIFORMS.lifeTime.value + dt) % 3600
       traffic.update(reducedMotion ? 1e-4 : dt, state.s, state.paused || state.finished || waiting ? 0 : state.v, camera.position, state.lean)
       trains.update(reducedMotion ? 1e-4 : dt, camera.position, camera.getWorldDirection(camFwd), reducedMotion, state.s)
     }
-    ghosts.update(ghostProvider ? ghostProvider(state.s) : null, state.s, dt, reducedMotion || state.paused || state.finished)
+    ghosts.update(!closed && ghostProvider ? ghostProvider(state.s) : null, state.s, dt, reducedMotion || state.paused || state.finished)
     if (canvas.dataset.ghosts !== ghosts.kinds()) canvas.dataset.ghosts = ghosts.kinds()
     racers.setTT(!!ttNow)
     racers.update(racersNow, state.s, dt, reducedMotion || state.paused || state.finished, !reducedMotion)
@@ -1951,9 +2025,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const drawMs = measuring ? timer?.begin() : undefined
     const dual = tv.duelActive() && drawDuel(racersNow, state.s)
     if (!dual && !post.render(scene, camera, sunDir, camera.position.distanceTo(R), dt)) {
-      renderer.setRenderTarget(null)
-      renderer.render(scene, camera)
-    }
+      direct.draw(camera)
+    } else if (!dual) direct.release()
     if (measuring) timer?.end()
     if (landscape && 'setPressure' in landscape && detailBudget) {
       if (!governor.auto) landscape.setPressure(0)
@@ -1970,7 +2043,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     frameStats.maxStreamMs = Math.max(frameStats.maxStreamMs, ms)
     const sample = frames.draw(now)
     if (sample) {
-      opts.onStats?.({ ...sample, buffer: canvas.width + '×' + canvas.height, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, trees: landscape?.trees ?? sum((c) => c.trees), houses: landscape?.houses ?? sum((c) => c.houses), styles: styles(), extras: `${opts.scenic ?? stream.describe()} · ${(memory().gpuBytes / 1048576).toFixed(0)} MB GPU · ${traffic.stats()} · ${trains.stats()} · ${ttScene.stats()}${raceProps.stats()}`, quality, auto: governor.auto, frameMs: Math.round(governor.frameMs) })
+      opts.onStats?.({ ...sample, buffer: sceneBuffer().width + '×' + sceneBuffer().height, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, trees: landscape?.trees ?? sum((c) => c.trees), houses: landscape?.houses ?? sum((c) => c.houses), styles: styles(), extras: `${opts.scenic ?? stream.describe()} · ${(memory().gpuBytes / 1048576).toFixed(0)} MB GPU · ${traffic.stats()} · ${trains.stats()} · ${ttScene.stats()}${raceProps.stats()}`, quality, auto: governor.auto, frameMs: Math.round(governor.frameMs) })
     }
   }
   const sum = (f: (c: ChunkContent) => number) => {
@@ -1998,16 +2071,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   placeRider()
   updateCamera(0)
-  // Compile the actual off-camera variants with the ride's lights, shadows
-  // and colour target. Later tiles go through prepareProps once on arrival.
-  // Never walk the full landscape in the animation loop.
-  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
-    shaderWarm = new ShaderWarm(renderer, scene, camera, () => post.sceneTarget())
-    // The glow belongs to the scene, outside the terrain group. It can
-    // stay behind the camera until a bend brings the sun into view.
-    const samples = landscape && 'shaderSamples' in landscape ? landscape.shaderSamples() : []
-    shaderWarm.warm(world, [glow, ...samples])
-  }
   raf = requestAnimationFrame(frame)
 
   const reviewApi = reviewOn ? installReview({ track, route, signDrops: () => signClearance?.count ?? 0, live: () => [...live.values()], stretches, scene, traffic, trains, state, rider: rider.group, review, groundY, moto: () => raceProps.where(), finish: () => raceProps.finishWhere(), lines: () => raceProps.linesWhere(), camera }) : null
@@ -2122,8 +2185,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     setGhosts: (p) => { ghostProvider = p },
     setRacers: (p) => {
       racerProvider = p
-      // A race is on while racers ride: no ambient cyclists then (life-scene setCyclists)
-      traffic.setCyclists(!p)
+      syncTraffic(roadClosed())
     },
     setPodiumView: (on) => raceProps.setPodiumView(on),
     setClimbs: (marks) => {
@@ -2149,7 +2211,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     },
     setRaceProps: (p, words) => {
       racePropsProvider = p
-      traffic.setVisible(extrasOn && !p)
+      syncTraffic(roadClosed())
       if (words) raceProps.setWords(words)
     },
     setWind: (toX, toZ, strength) => {
@@ -2191,9 +2253,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       FX.facet.value = facetShareOf(th)
       setFxStyle(styleModeOf(th))
       post.setTheme(th)
+      refreshGrade?.()
       canvas.dataset.theme = th
       if (th === theme) return
       theme = th
+      resize()
       lightNow = lightOf(lightSpec, season)
       lightFrom = lightNow
       lightTo = lightNow
@@ -2288,10 +2352,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       for (const d of disposables) d.dispose()
       LIFE_UNIFORMS.lifeTime.value = 0
       draws.dispose()
+      restoreClear()
+      sun.shadow.dispose()
       shadows.dispose()
       scene.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose()
       })
+      direct.release()
       post.dispose()
       timer?.dispose()
       renderer.dispose()
@@ -2311,6 +2378,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       setLife: setExtras,
       tvForce: (kind: ShotKind) => tv.force(kind),
       at: () => state.s,
+      sceneSize: () => sceneBuffer().width + 'x' + sceneBuffer().height,
       renderer,
       camera,
       rider: rider.group,

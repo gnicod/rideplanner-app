@@ -284,3 +284,126 @@ describe('Shadows in the rider camera', () => {
     }
   })
 })
+
+it('primes only dense opaque facade sectors with the current clipped camera buffer', () => {
+  const { queue, camera } = stands(true)
+  const material = new THREE.MeshLambertMaterial({ flatShading: true })
+  const geometry = new THREE.BoxGeometry()
+  const block = new THREE.InstancedMesh(geometry, material, 1800)
+  const walls = new THREE.InstancedMesh(geometry, material, 0)
+  walls.name = 'box/view'
+  walls.userData.sharedScenery = true
+  block.add(walls)
+  queue.track(walls)
+  queue.track(walls)
+  expect(walls.children).toHaveLength(1)
+  const depth = walls.children[0] as THREE.InstancedMesh
+  const depthMaterial = depth.material as THREE.Material
+  const dispose = vi.spyOn(depthMaterial, 'dispose')
+  expect(depthMaterial.colorWrite).toBe(false)
+  expect(depth.castShadow).toBe(false)
+  expect(depth.renderOrder).toBeLessThan(walls.renderOrder)
+  queue.begin(new THREE.PerspectiveCamera())
+  expect(depth.intersectsFrustum(camera)).toBe(false)
+  walls.instanceMatrix = block.instanceMatrix
+  walls.count = 1520
+  expect(depth.intersectsFrustum(camera)).toBe(true)
+  expect(depth.instanceMatrix).toBe(block.instanceMatrix)
+  expect(depth.matrixWorld).toBe(walls.matrixWorld)
+  expect(depth.geometry).toBe(walls.geometry)
+  expect(depth.count).toBe(1520)
+  material.transparent = true
+  expect(depth.intersectsFrustum(camera)).toBe(false)
+  material.transparent = false
+  walls.count = 10
+  expect(depth.intersectsFrustum(camera)).toBe(false)
+  queue.dispose()
+  walls.dispose()
+  expect(dispose).toHaveBeenCalledOnce()
+  block.dispose()
+  material.dispose()
+  geometry.dispose()
+})
+
+it('compiles one detached canopy depth sample before the first dense group is visible', () => {
+  const { queue, camera } = stands(true)
+  const geometry = new THREE.BoxGeometry()
+  geometry.clearGroups()
+  geometry.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array([1]), 1, false, 32))
+  geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(geometry.attributes.position.count), 1))
+  const leaves = new THREE.MeshLambertMaterial()
+  const solid = new THREE.MeshLambertMaterial()
+  leaves.userData.isFoliage = true
+  leaves.userData.fullCoverage = solid
+  const trees = new THREE.InstancedMesh(geometry, leaves, 32)
+  trees.setColorAt(0, new THREE.Color())
+  trees.intersectsFrustum = () => true
+  const other = new THREE.InstancedMesh(geometry, leaves, 8)
+  queue.track(trees)
+  queue.track(other)
+  expect(queue.children).toHaveLength(0)
+  const samples = queue.shaderSamples()
+  expect(samples).toHaveLength(1)
+  const [sample] = samples
+  expect(sample.parent).toBeNull()
+  expect(sample.count).toBe(0)
+  expect(sample.instanceColor?.itemSize).toBe(3)
+  expect(sample.material.colorWrite).toBe(false)
+  const release = vi.spyOn(sample.material, 'dispose')
+  queue.begin(new THREE.PerspectiveCamera())
+  expect(trees.intersectsFrustum(camera)).toBe(false)
+  const cover = queue.children[0].children[0] as THREE.InstancedMesh
+  expect(cover.material).toBe(sample.material)
+  expect(cover.intersectsFrustum(camera)).toBe(true)
+  expect(cover.count).toBe(trees.count)
+  queue.dispose()
+  expect(release).toHaveBeenCalledOnce()
+  expect(queue.shaderSamples()).toHaveLength(0)
+  trees.dispose()
+  other.dispose()
+  geometry.dispose()
+  leaves.dispose()
+  solid.dispose()
+})
+
+it('reuses camera instances for nearby solid houses and skips distant or translucent walls', () => {
+  const { queue, camera } = stands(true)
+  const geometry = new THREE.BoxGeometry()
+  geometry.clearGroups()
+  geometry.setAttribute('aPane', new THREE.BufferAttribute(new Uint8Array(geometry.attributes.position.count * 2), 2, true))
+  const material = new THREE.MeshLambertMaterial()
+  const house = new THREE.InstancedMesh(geometry, material, 1)
+  house.userData.sharedScenery = true
+  house.setMatrixAt(0, new THREE.Matrix4().makeTranslation(56, 0, 0))
+  house.setColorAt(0, new THREE.Color())
+  house.intersectsFrustum = () => true
+  queue.track(house)
+  expect(queue.shaderSamples()).toHaveLength(1)
+  const [sample] = queue.shaderSamples()
+  const release = vi.spyOn(sample.material, 'dispose')
+  const eye = new THREE.PerspectiveCamera()
+  const drawAt = (x: number) => {
+    eye.position.x = x
+    eye.updateMatrixWorld()
+    queue.begin(eye)
+    expect(house.intersectsFrustum(camera)).toBe(false)
+    return queue.children[0] as THREE.InstancedMesh
+  }
+  const page = drawAt(30)
+  const depth = page.children[0] as THREE.InstancedMesh
+  expect(depth.intersectsFrustum(camera)).toBe(true)
+  expect(depth.geometry).toBe(page.geometry)
+  expect(depth.instanceMatrix).toBe(page.instanceMatrix)
+  expect(depth.instanceColor).toBe(page.instanceColor)
+  expect(depth.count).toBe(1)
+  expect(depth.material).toBe(sample.material)
+  expect(sample.material.colorWrite).toBe(false)
+  material.transparent = true
+  expect(depth.intersectsFrustum(camera)).toBe(false)
+  material.transparent = false
+  drawAt(0)
+  expect(depth.intersectsFrustum(camera)).toBe(false)
+  queue.dispose()
+  expect(release).toHaveBeenCalledOnce()
+  expect(queue.shaderSamples()).toHaveLength(0)
+})

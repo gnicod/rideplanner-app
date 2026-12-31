@@ -1,3 +1,5 @@
+import { glazeWindows } from './village-glass'
+import { standMaterial } from './spectator'
 import * as THREE from 'three'
 import { WIND_UNIFORMS } from '@terrae/engine/scene-kit'
 import type { Season } from '@terrae/engine/simulation'
@@ -68,9 +70,15 @@ export function villageLife(root: THREE.Group) {
 
   // Keep the original material patches, including seasonal snow and cloud
   // shadows. A separate program only touches models with Blender groups.
-  function material(name: string, base: THREE.MeshLambertMaterial) {
+  function material(name: string, base: THREE.MeshLambertMaterial, glazed = false) {
+    if (name === 'cheering' || name === 'clapping') {
+      const key = base.uuid + name
+      if (!materials.has(key)) materials.set(key, standMaterial(base, name === 'clapping', clock, motion))
+      return materials.get(key)!
+    }
     const kind = name === 'roe' || name === 'fawn' ? 'deer' : name === 'cow' || name === 'montbeliarde' ? 'cow' : name === 'fan' || name === 'walker' || name === 'sheep' ? name : 'window'
-    const key = base.uuid + kind
+    const variant = glazed ? 'glazed' : kind
+    const key = base.uuid + variant
     const old = materials.get(key)
     if (old) return old
     const mat = base.clone()
@@ -78,17 +86,22 @@ export function villageLife(root: THREE.Group) {
     if (kind === 'fan' || kind === 'walker') mat.userData.rigidParts = true
     const compile = base.onBeforeCompile
     const baseKey = base.customProgramCacheKey()
-    mat.customProgramCacheKey = () => baseKey + '|life-' + kind
+    mat.customProgramCacheKey = () => baseKey + '|life-' + variant
     mat.onBeforeCompile = (sh, renderer) => {
       compile.call(base, sh, renderer)
       Object.assign(sh.uniforms, { villageHour: hour, villageTime: clock, villageMotion: motion })
       const joint = kind === 'window' ? `
-        float bay = fract(sin(dot(instanceMatrix[3].xz, vec2(.037,.117)) + aPart*4.92)*386.48);
-        float lamp = step(90.,aPart);
-        float fade = smoothstep(.10 + bay*.68, .36 + bay*.61, villageHour);
-        vec3 paper = vec3(2.35,.32 + bay*.13,.045) * (1. + villageMotion*.06*sin(bay*6.28 + villageTime*1.35));
-        vLamp = mix(vec3(1.45,.54 + bay*.18,.12 + bay*.09),paper,step(100.5,aPart)) * fade * step(.5,aPart)
-          * mix(step(.21,bay),1.,lamp);
+        // Window fade is identically zero until the first room can
+        // light up. Plaster and timber never need the flicker calculation.
+        vLamp = vec3(0.);
+        if (villageHour > .10 && aPart >= .5) {
+          float bay = fract(sin(dot(instanceMatrix[3].xz, vec2(.037,.117)) + aPart*4.92)*386.48);
+          float lamp = step(90.,aPart);
+          float fade = smoothstep(.10 + bay*.68, .36 + bay*.61, villageHour);
+          vec3 paper = vec3(2.35,.32 + bay*.13,.045) * (1. + villageMotion*.06*sin(bay*6.28 + villageTime*1.35));
+          vLamp = mix(vec3(1.45,.54 + bay*.18,.12 + bay*.09),paper,step(100.5,aPart)) * fade * step(.5,aPart)
+            * mix(step(.21,bay),1.,lamp);
+        }
       ` : `
         float phase = dot(instanceMatrix[3].xz, vec2(.691,.123));
         float t = villageTime + phase;
@@ -150,8 +163,14 @@ export function villageLife(root: THREE.Group) {
           return o + mat2(c,s,-s,c)*(p-o);
         }
       ` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + joint)
-      if (kind === 'window') sh.fragmentShader = 'varying vec3 vLamp;\n' + sh.fragmentShader.replace(
-        '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vLamp;')
+      if (kind === 'window') {
+        sh.fragmentShader = 'varying vec3 vLamp;\n' + sh.fragmentShader
+        if (glazed) glazeWindows(sh)
+        else sh.fragmentShader = sh.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n totalEmissiveRadiance += vLamp;',
+        )
+      }
     }
     materials.set(key, mat)
     return mat

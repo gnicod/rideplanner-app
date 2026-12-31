@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
-import { useFacingInstances } from './facing-instances'
+import { supporter } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
+import { FrontRowView, useFacingInstances } from './facing-instances'
 import { SceneryDraws } from './scenery-draws'
 
-function stands(indexed = true) {
+function stands(indexed = true, count = 192) {
   const shadow = new THREE.Frustum(),
     view = new THREE.Frustum()
   const queue = new SceneryDraws(shadow)
@@ -16,7 +17,7 @@ function stands(indexed = true) {
   g.setAttribute('aPart', new THREE.BufferAttribute(joints, 1))
   const material = new THREE.MeshLambertMaterial()
   material.userData.rigidParts = true
-  const stand = new THREE.InstancedMesh(g, material, 192)
+  const stand = new THREE.InstancedMesh(g, material, count)
   stand.userData.sharedScenery = true
   stand.receiveShadow = stand.castShadow = true
   stand.intersectsFrustum = () => true
@@ -97,6 +98,27 @@ describe('Crowd rendering', () => {
       queue.dispose()
     },
   )
+
+  it('keeps large crowds in the camera pass across the 1024 boundary with a separate shadow source', () => {
+    const { stand, camera, queue, project } = stands(true, 1720)
+    stand.geometry.userData.crowd = true
+    camera.position.set(100, 5, 100)
+    camera.updateMatrixWorld()
+    const pages = new Set<THREE.InstancedMesh>()
+    for (const count of [1025, 1720, 1000, 1720]) {
+      stand.count = count
+      const { original, page, parts } = project()
+      expect(original).toBe(false)
+      expect(page.castShadow).toBe(false)
+      expect(stand.castShadow).toBe(true)
+      pages.add(page)
+      const ids = parts.flatMap((p) => Array.from({ length: p.count }, (_, i) => p.instanceColor!.getX(i)))
+      expect(ids.sort((a, b) => a - b)).toEqual(Array.from({ length: count }, (_, i) => i))
+      expect(page.instanceMatrix.array.subarray(0, count * 16)).toEqual(stand.instanceMatrix.array.subarray(0, count * 16))
+    }
+    expect(pages.size).toBe(1)
+    queue.dispose()
+  })
 
   it('only changes buffers when needed, including a repaint and a pose change', () => {
     const { stand, queue, project, camera } = stands()
@@ -179,4 +201,330 @@ it('merges pending attribute updates in components and resets after a GPU upload
   dirtyInstances(attr, 11, 1)
   expect(attr.updateRanges).toEqual([{ start: 176, count: 16 }])
   expect(attr.version).toBe(4)
+})
+
+it('keeps each supporter and kit once across near, far and returning views', () => {
+  const view = new THREE.Frustum()
+  const geo = new THREE.BoxGeometry()
+  geo.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count), 1))
+  const detail = new THREE.SphereGeometry()
+  const crowd = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), 12)
+  const eye = new THREE.Vector3()
+  for (let i = 0; i < crowd.count; i++) {
+    crowd.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, 0, 10 * i))
+    crowd.setColorAt(i, new THREE.Color(i, 0, 0))
+  }
+  useFacingInstances(crowd, eye, detail)
+  for (const z of [0, 90, 300, 30, 0]) {
+    eye.set(0, 1, z)
+    expect(crowd.intersectsFrustum(view)).toBe(false)
+    const people = []
+    for (const page of crowd.children as THREE.InstancedMesh[]) {
+      for (let i = 0; i < page.count; i++) {
+        const id = page.instanceColor!.getX(i)
+        expect(page.instanceMatrix.array[16 * i + 14]).toBe(10 * id)
+        expect(page.geometry.index === detail.index).toBe(Math.abs(z - 10 * id) < 30)
+        people.push(id)
+      }
+    }
+    expect(people.sort((a, b) => a - b)).toEqual(Array.from({ length: crowd.count }, (_, i) => i))
+  }
+  crowd.dispose()
+})
+
+it('uses projected height for the last rows and restores their full geometry under a zoom', () => {
+  const geo = new THREE.BoxGeometry()
+  geo.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count), 1))
+  const near = new THREE.SphereGeometry()
+  const back = new THREE.TetrahedronGeometry()
+  back.setIndex([0, 1, 2])
+  const source = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), 2)
+  source.matrixWorld.makeTranslation(0, 0, -10)
+  for (let i = 0; i < 2; i++) {
+    source.setColorAt(i, new THREE.Color('gold'))
+    source.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, 0, -60 - i * 60))
+  }
+  const projection = new THREE.Vector4(0, 0, -1 / 1000, 0)
+  useFacingInstances(source, new THREE.Vector3(), near, back, projection)
+  const pages = source.children as THREE.InstancedMesh[]
+  for (const [height, expected] of [
+    [1000, 1],
+    [2200, 0],
+    [600, 2],
+    [1000, 1],
+  ]) {
+    projection.z = -1 / height
+    expect(source.intersectsFrustum(new THREE.Frustum())).toBe(false)
+    expect(pages.reduce((n, m) => n + m.count, 0)).toBe(2)
+    expect(pages[6].geometry.index).toBe(back.index)
+    expect(pages[6].count).toBe(expected)
+  }
+  source.dispose()
+})
+
+it('retains every camera-facing triangle and movable panel in the detailed rows', () => {
+  const view = new THREE.Frustum()
+  const geo = new THREE.SphereGeometry(0.65, 16, 8).translate(0, 1, 0)
+  const pose = new Float32Array(geo.attributes.position.count)
+  for (let i = 0; i < pose.length; i++) pose[i] = i % 13 === 1 ? -1 : i % 11 === 0 ? 8 : 2
+  geo.setAttribute('aPart', new THREE.BufferAttribute(pose, 1))
+  geo.userData.crowd = true
+  const stand = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), 1)
+  stand.setColorAt(0, new THREE.Color('gold'))
+  const eye = new THREE.Vector3()
+  const matrix = new THREE.Matrix4().makeRotationZ(0.11).scale(new THREE.Vector3(1.11, 0.9, 0.8))
+  stand.setMatrixAt(0, matrix)
+  const localEye = new THREE.Vector3()
+  useFacingInstances(stand, eye, geo)
+  const index = geo.index!
+  const p = (i: number) => new THREE.Vector3().fromBufferAttribute(geo.attributes.position, i)
+  const failures = []
+  const parts = new Set<THREE.InstancedMesh>()
+  for (let step = 0; step < 64; step++) {
+    const angle = (step * Math.PI) / 32
+    for (const [radius, rise] of [
+      [2.9, 0],
+      [3.3, 0.9],
+      [12, -3.4],
+      [12, 3.4],
+      [14, 8],
+    ]) {
+      localEye.set(Math.cos(angle) * radius, 1 + rise, Math.sin(angle) * radius)
+      eye.copy(localEye).applyMatrix4(matrix)
+      stand.intersectsFrustum(view)
+      const active = (stand.children as THREE.InstancedMesh[]).filter((m) => m.visible)
+      expect(active).toHaveLength(1)
+      const draw = active[0]
+      parts.add(draw)
+      const ix = draw.geometry.index!
+      const tris = new Set<string>()
+      for (let j = 0; j < ix.count; j += 3) tris.add([ix.getX(j), ix.getX(j + 1), ix.getX(j + 2)].join('/'))
+      for (let j = 0; j < index.count; j += 3) {
+        const ids = [index.getX(j), index.getX(j + 1), index.getX(j + 2)]
+        if (tris.has(ids.join('/'))) continue
+        const [a, b, c] = ids.map(p)
+        if (ids.some((id) => pose[id] !== 2) || b.sub(a).cross(c.sub(a)).dot(localEye.clone().sub(a)) >= 0)
+          failures.push([step, radius, j])
+      }
+    }
+  }
+  // A previous single-eye cut must not leak its six planes into stereo.
+  const behind = new THREE.Frustum()
+  behind.planes[0].constant = -50
+  stand.intersectsFrustum(behind)
+  expect(stand.children.some((m) => m.visible)).toBe(false)
+  stand.intersectsFrustum(new THREE.FrustumArray())
+  expect(stand.children.filter((m) => m.visible)).toHaveLength(1)
+  expect(parts.size).toBe(9)
+  expect([...parts].filter((m) => m.geometry.index!.count < index.count)).toHaveLength(8)
+  expect(failures).toEqual([])
+  stand.dispose()
+})
+
+it.each([true, false])('bounds each animated pose with the same sphere for all rows, clapping %s', (clap) => {
+  const source = supporter(clap)
+  const centre = new THREE.Vector3(0, 1, 0)
+  const p = new THREE.Vector3()
+  for (const model of [source, source.userData.frontRow, source.userData.backRow] as THREE.BufferGeometry[]) {
+    const { position, aPart } = model.attributes
+    if (model !== source) expect(position.count).toBeLessThan(model.index!.count)
+    let reach = 0
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i)
+      const pivot = new THREE.Vector3(Math.sign(p.x) * 0.187, 1.321, -0.03)
+      reach = Math.max(
+        reach,
+        aPart.getX(i) >= 0
+          ? p.distanceTo(centre)
+          : clap
+            ? p.distanceTo(centre) + 0.16
+            : p.distanceTo(pivot) + pivot.distanceTo(centre),
+      )
+    }
+    expect(reach).toBeLessThan(1.25)
+  }
+  source.dispose()
+})
+
+it('rejects offscreen rows and keeps every visible point under lean and nonuniform scaling', () => {
+  const camera = new THREE.PerspectiveCamera(54, 16 / 9, 0.1, 95)
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(camera.projectionMatrix)
+  const world = new THREE.Matrix4()
+    .makeRotationY(0.52)
+    .scale(new THREE.Vector3(0.6, 1.35, 1.7))
+    .setPosition(-3, -1, -8)
+  const view = new FrontRowView()
+  view.set(frustum, world)
+  const shell = new THREE.SphereGeometry(1.25, 18, 16).translate(0, 1, 0)
+  const point = new THREE.Vector3()
+  let rejected = 0,
+    partial = 0
+  for (let x = -28; x < 40; x += 0.5) {
+    const local = new THREE.Matrix4()
+      .makeRotationZ(x * 0.27)
+      .scale(new THREE.Vector3(1.5, 0.9, 1.1))
+      .setPosition(x, 0, 1)
+    const visible = view.visible(local.elements, 0)
+    if (!visible) rejected++
+    let inside = 0
+    const positions = shell.attributes.position
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(local).applyMatrix4(world)
+      if (frustum.containsPoint(point)) inside++
+    }
+    if (inside) expect(visible).toBe(true)
+    if (inside && inside < positions.count) partial++
+  }
+  expect(rejected).toBeGreaterThan(1)
+  expect(partial).toBeGreaterThan(1)
+  shell.dispose()
+})
+
+it('allocates only occupied directions and refills a growing stand, even without a source change', () => {
+  const shape = supporter()
+  const back = shape.userData.backRow as THREE.BufferGeometry
+  const stand = new THREE.InstancedMesh(shape, new THREE.MeshLambertMaterial(), 1024)
+  for (let i = 0; i < stand.count; i++) {
+    stand.setMatrixAt(i, new THREE.Matrix4().makeTranslation(55 + i * 0.1, 0, 170))
+    stand.setColorAt(i, new THREE.Color(i, 0, 0))
+  }
+  const eye = new THREE.Vector3()
+  const lens = new THREE.Frustum()
+  for (const p of lens.planes) p.setComponents(1, 0, 0, 1000)
+  useFacingInstances(stand, eye, shape.userData.frontRow, back, new THREE.Vector4(0, 0, 0.001, 0))
+  const pages = stand.children as THREE.InstancedMesh[]
+  const reserved = () => pages.reduce((n, p) => n + p.instanceMatrix.count, 0)
+  expect(reserved()).toBe(0)
+  const draw = (count: number) => {
+    stand.count = count
+    expect(stand.intersectsFrustum(lens)).toBe(false)
+    const active = pages.filter((p) => p.visible)
+    expect(active).toHaveLength(1)
+    const page = active[0]
+    expect(page.count).toBe(count)
+    expect(page.instanceColor!.count).toBe(page.instanceMatrix.count)
+    for (let i = 0; i < count; i++) {
+      expect(page.instanceColor!.getX(i)).toBe(i)
+      expect(page.instanceMatrix.array[i * 16 + 12]).toBe(stand.instanceMatrix.array[i * 16 + 12])
+    }
+    return page
+  }
+  const left = draw(12)
+  expect(reserved()).toBe(32)
+  let released = 0
+  left.addEventListener('dispose', () => released++)
+  expect(draw(410)).toBe(left)
+  expect(released).toBe(1)
+  expect(reserved()).toBe(512)
+  const current = left.instanceMatrix
+  const version = current.version
+  draw(21)
+  draw(410)
+  expect(left.instanceMatrix).toBe(current)
+  expect(left.instanceMatrix.version).toBe(version)
+  eye.x = 200
+  const right = draw(14)
+  expect(right).not.toBe(left)
+  expect(reserved()).toBe(544)
+  eye.z = 300
+  expect(draw(10).geometry.index).toBe(back.index)
+  lens.planes[0].constant = -400
+  stand.intersectsFrustum(lens)
+  expect(pages.some((p) => p.visible)).toBe(false)
+  expect(stand.count).toBe(10)
+  stand.dispose()
+  expect(released).toBe(2)
+  shape.dispose()
+})
+
+it.each([true, false])('keeps animated and camera-facing triangles on both far verges, clapping %s', (clap) => {
+  const shape = supporter(clap)
+  const row = shape.userData.backRow as THREE.BufferGeometry
+  const stand = new THREE.InstancedMesh(shape, new THREE.MeshLambertMaterial(), 1)
+  stand.setColorAt(0, new THREE.Color('white'))
+  const eye = new THREE.Vector3()
+  useFacingInstances(stand, eye, shape.userData.frontRow, row, new THREE.Vector4(0, 0, 0, 1))
+  const { position, aPart } = row.attributes
+  const vertex = (i: number) => new THREE.Vector3().fromBufferAttribute(position, i)
+  for (const side of [-1, 1]) {
+    eye.set(55 * side, 4, -125)
+    stand.intersectsFrustum(new THREE.FrustumArray())
+    const page = stand.children.find((o) => o.visible) as THREE.InstancedMesh
+    const index = page.geometry.index!
+    expect(index.count).toBeLessThan(row.index!.count)
+    const kept = new Set<string>()
+    for (let i = 0; i < index.count; i += 3) kept.add(index.array.slice(i, i + 3).join())
+    for (let i = 0; i < row.index!.count; i += 3) {
+      const corners = Array.from(row.index!.array.slice(i, i + 3))
+      if (kept.has(corners.join())) continue
+      expect(corners.every((k) => aPart.getX(k) >= 0 && aPart.getX(k) < 7)).toBe(true)
+      const [a, b, c] = corners.map(vertex)
+      expect(b.sub(a).cross(c.sub(a)).dot(eye.clone().sub(a))).toBeLessThan(0)
+    }
+  }
+  stand.dispose()
+  shape.dispose()
+})
+
+it.each([true, false])('keeps the front of each moving arm and both eyewear styles in all eight sectors, clap %s', (clap) => {
+  const shape = supporter(clap)
+  const row: THREE.BufferGeometry = shape.userData.frontRow
+  const stand = new THREE.InstancedMesh(shape, new THREE.MeshLambertMaterial(), 1)
+  stand.setColorAt(0, new THREE.Color('white'))
+  const eye = new THREE.Vector3()
+  useFacingInstances(stand, eye, row)
+  const { position, aPart } = row.attributes
+  // Reconstruct the visible positions independently of the index builder.
+  function vertex(i: number, x: number, y: number, glasses: boolean) {
+    const p = new THREE.Vector3().fromBufferAttribute(position, i)
+    const band = aPart.getX(i)
+    const side = Math.sign(p.x)
+    if (band < 0) {
+      const reach = THREE.MathUtils.clamp((-.197 - p.z) / .18, 0, 1)
+      p.x += side * reach * (.066 + .079 * x)
+      p.y += reach * .044 * y
+    } else if (!glasses) {
+      const anchor = new THREE.Vector3(side * .052, 1.596, -.184)
+      if (band === 7) p.sub(anchor).multiply(new THREE.Vector3(.29, .39, .44)).add(anchor)
+      if (band === 8) {
+        p.sub(anchor).multiply(new THREE.Vector3(.83, .94, .46)).add(anchor)
+        p.y += .009
+      }
+      if (band === 9) p.copy(anchor)
+    }
+    return p
+  }
+  let arms = 0, lenses = 0
+  const pages = new Set<THREE.Object3D>()
+  for (let sector = 0; sector < 8; sector++) {
+    for (const edge of [-1, 1]) {
+      const angle = (sector + edge * .49) * Math.PI / 4
+      eye.set(5 * Math.cos(angle), 1 + edge * 1.5, 5 * Math.sin(angle))
+      stand.intersectsFrustum(new THREE.FrustumArray())
+      const page = stand.children.find((o) => o.visible) as THREE.InstancedMesh
+      pages.add(page)
+      const kept = new Set<string>()
+      const index = page.geometry.index!
+      for (let i = 0; i < index.count; i += 3) kept.add(index.array.slice(i, i + 3).join())
+      for (let i = 0; i < row.index!.count; i += 3) {
+        const ids = Array.from(row.index!.array.slice(i, i + 3))
+        const band = aPart.getX(ids[0])
+        if ((band >= 0 && band < 7) || kept.has(ids.join())) continue
+        if (band < 0) arms++
+        else lenses++
+        for (const x of [-1, .2, 1]) {
+          for (const y of [-1, .5, 1]) {
+            const [a, b, c] = ids.map((k) => vertex(k, x, y, x > 0))
+            const normal = b.sub(a).cross(c.sub(a))
+            if (normal.lengthSq()) expect(normal.dot(eye.clone().sub(a))).toBeLessThan(0)
+          }
+        }
+      }
+    }
+  }
+  expect(pages.size).toBe(8)
+  expect(lenses).toBeGreaterThan(0)
+  expect(arms > 0).toBe(clap)
+  stand.dispose()
+  shape.dispose()
 })

@@ -1,3 +1,5 @@
+import { RaceNumbers } from './race-numbers'
+import { raceFabric } from '../../../packages/terrae-cycling/riders'
 import { indexRigidPart } from '../../../packages/terrae-cycling/riders'
 import { championBase, type ChampionKit } from '../../lib/race/jerseys'
 // Ghost riders on our road (Camille's step2-ux.md §4, the gouache-alps mock): Previous ride is a
@@ -11,7 +13,7 @@ import { buildNearRacers } from './near-racers'
 import type { GhostKind, GhostPosition } from '../../lib/world3d/ghost-riders'
 import { easeGhost, ghostInWindow, ghostMarker, ghostPose, MARKER_BAND, RACER_DRAW_M, racerPose, type GhostMarker, type RacerPosition } from '../../lib/world3d/ghost-riders'
 import { tangentAt, type Track } from '@terrae/engine/routes'
-import { COURSE_MAGENTA, FX, riderSheen, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
+import { COURSE_MAGENTA, FX, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
 import { seatedHeadGeometry, lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
 import { PedalStroke } from '../../../packages/terrae-cycling/riding'
 import { rainbowBand, torsoBand, timeTrialCuff, RiderMotion, type RiderKit, ik2, lightTTRiderGeometry, TT_FRAME } from '../../../packages/terrae-cycling/riders'
@@ -306,7 +308,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   // Epic: rounder legs (the body is the shared light rider, life-scene.ts)
   const thighGeo = lightThighGeometry(hiPoly ? 12 : 6)
   const shinGeo = lightShinGeometry(hiPoly ? 12 : 6)
-  const bodyMat = riderSheen(tintWhiteOnly(toon({ vertexColors: true }, true)))
+  const bodyMat = raceFabric(tintWhiteOnly(toon({ vertexColors: true })))
   const legMat = toon({ vertexColors: true })
   const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, max)
   const heads = new THREE.InstancedMesh(headGeo, bodyMat, max)
@@ -371,6 +373,10 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
     mesh.instanceMatrix.needsUpdate = true
   }
   const raised = new THREE.Vector3(.45,1.42,0)
+  const numbers = new RaceNumbers()
+  let seatedNumber: ReturnType<RaceNumbers['attach']>
+  let raisedNumber: ReturnType<RaceNumbers['attach']>
+  let numberedBody = bodyMat
   let drawn = 0
   return {
     update(racers, usS, dt, still, animateFinish = !still) {
@@ -422,7 +428,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             const key = kit ? [kit.body, kit.band, r.jersey, r.worldKit].join('/') : 'opponents'
             let batch = batches.get(key)
             if (!batch) {
-              batch = buildNearRacers(scene, toon, nearLimit, hiPoly, kit)
+              batch = buildNearRacers(scene, toon, nearLimit, hiPoly, numbers, kit)
               if (r.worldKit) batch.setJersey(null, undefined, { userWorldKit: r.worldKit })
               if (kit && r.jersey) batch.setJersey(r.jersey)
               batches.set(key, batch)
@@ -445,7 +451,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             }
             E.set(lean + (still || tt ? 0 : stroke.rock(a)), at.yaw, r.pitch ?? at.pitch, 'YZX')
             M.makeRotationFromEuler(E).setPosition(at.x, at.y + (r.lift ?? 0), at.z)
-            batch.draw(M, col, colourOf(r.secondary ?? r.colour), a, -r.distanceM / .34,
+            batch.draw(r.id, M, col, colourOf(r.secondary ?? r.colour), a, -r.distanceM / .34,
               still ? Number(stand) : stroke.standing, v, tt, motion, stroke, !animateFinish || tt ? undefined : r.reaction)
             detailed++
             continue
@@ -453,10 +459,19 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           if (stand) {
             standingBodies.setMatrixAt(kStand, M)
             standingBodies.setColorAt(kStand, col)
+            if (!raisedNumber) raisedNumber = numbers.attach(standingBodies, STANDING_HIP, raised)
+            raisedNumber?.(kStand, r.id)
             kStand++
           } else {
             bodies.setMatrixAt(kSeated, M)
             bodies.setColorAt(kSeated, col)
+            if (!tt) {
+              if (!seatedNumber) {
+                seatedNumber = numbers.attach(bodies, HIP, RIDER_FRAME.SH)
+                numberedBody = bodies.material
+              }
+              seatedNumber?.(kSeated, r.id)
+            }
             if (!tt) {
               headTurn.makeRotationY(still ? 0 : r.glance ?? 0).setPosition(0.432, 1.452, 0)
               heads.setMatrixAt(kSeated, headTurn.premultiply(M))
@@ -509,6 +524,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
         ttGeo = lightTTRiderGeometry(hiPoly ? 1.6 : 0.6)
         indexRigidPart(ttGeo)
       }
+      bodies.material = on ? bodyMat : numberedBody
       bodies.geometry = on && ttGeo ? ttGeo : bodyGeo
       if (on) heads.count = standingBodies.count = 0
       hipAt = on ? TT_FRAME.HIP : HIP
@@ -530,6 +546,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       ttGeo?.dispose()
       thighGeo.dispose()
       shinGeo.dispose()
+      numbers.dispose()
       bodyMat.dispose()
       legMat.dispose()
     },

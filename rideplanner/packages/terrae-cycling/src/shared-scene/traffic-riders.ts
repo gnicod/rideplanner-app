@@ -321,13 +321,16 @@ export function buildTraffic(ctx: Pick<BuildCtx, 'track' | 'index' | 'geo' | 'ow
     },
     setVisible(on) {
       visible = on
-      for (const m of [bodies, thighs, shins, carMesh]) m.visible = on
+      for (const m of [bodies, thighs, shins, carMesh]) {
+        m.visible = on
+        if (!on) m.count = 0
+      }
     },
     drawn: () => {
       const e = bodies.instanceMatrix.array
       return `${bodies.count} bodies ${carMesh.count} cars, first at ${e[12].toFixed(1)} ${e[13].toFixed(1)} ${e[14].toFixed(1)}, visible ${bodies.visible}`
     },
-    stats: () => `${cyclistsOn ? riders.filter((r) => r.active).length : 0}/${cyclistsOn ? nRiders : 0} riders · ${cars.filter((c) => c.active).length} cars on ${runs.length} side-road runs`,
+    stats: () => !visible ? '0/0 riders · 0 cars' : `${cyclistsOn ? riders.filter((r) => r.active).length : 0}/${cyclistsOn ? nRiders : 0} riders · ${cars.filter((c) => c.active).length} cars on ${runs.length} side-road runs`,
     update(dt, usS, usV, cam, playerLean = 0) {
       if (!visible) return
       // In a race only the racers ride our road: the ambient cyclists hold (none drawn) until it ends

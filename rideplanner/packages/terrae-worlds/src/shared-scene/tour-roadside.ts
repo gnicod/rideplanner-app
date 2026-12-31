@@ -1,4 +1,4 @@
-import { Color, Float32BufferAttribute, MathUtils } from 'three'
+import { MathUtils } from 'three'
 import { seeded } from '@terrae/engine/scene-kit'
 import { tangentAt, type Track } from '@terrae/engine/simulation'
 import type { ScenicStyle } from './scenic-landscape'
@@ -47,51 +47,7 @@ export type Place<Extra extends string=never> = (
   lean?: number,
 ) => void
 
-// White cloth takes the instance colour. Mark only the arms for animation.
-export function supporter() {
-  const { block, shell, finish } = masonry()
-  const skin = '#cf885a'
-  for (const sign of [-1, 1]) {
-    const x = 0.112 * sign
-    block(x, 0, -0.05, 0.155, 0.11, 0.33, '#f9ead1')
-    block(x, 0.08, 0, 0.135, 0.72, 0.17, '#253249')
-  }
-  block(0, 0.73, 0, 0.36, 0.65, 0.25, '#ffffff', 1.26)
-  block(0, 1.37, 0, 0.13, 0.11, 0.13, skin)
-  block(0, 1.45, -0.03, 0.27, 0.29, 0.26, skin, 0.92)
-  block(0, 1.565, -0.046, 0.286, 0.063, 0.28, '#25263b')
-  block(0, 1.493, -0.161, 0.081, 0.025, 0.018, '#863834')
-  block(0, 1.06, 0, .35, .074, .30, '#fff3d4')
-  block(0, 1.66, -0.03, 0.3, 0.11, 0.29, '#ffffff', 0.8)
-  block(0, 1.65, -0.19, 0.28, 0.035, 0.17, '#ffffff')
-  for (const sign of [-1, 1]) {
-    const row = (x: number, y: number, z: number): [number, number, number][] => [
-      [x * sign - 0.061, y, z - 0.063],
-      [x * sign + 0.061, y, z - 0.063],
-      [x * sign + 0.061, y, z + 0.063],
-      [x * sign - 0.061, y, z + 0.063],
-    ]
-    const elbow = row(0.39, 1.52, -0.07)
-    shell(row(0.155, 1.22, 0), elbow, '#ffffff')
-    shell(elbow, row(0.48, 1.84, -0.18), skin)
-    block(0.48 * sign, 1.8, -0.18, 0.135, 0.17, 0.14, skin)
-  }
-  const geo = finish()
-  const parts = new Float32Array(geo.attributes.position.count)
-  // The sign marks animated arms. The magnitude tells the shader which
-  // pigments can vary independently of the team's jersey colour.
-  const armStart = parts.length - 2 * (8 + 8 + 12) * 3
-  const { position, color } = geo.attributes
-  const face = Math.fround(new Color(skin).r)
-  for (let i = 0; i < parts.length; i++) {
-    const arm = i >= armStart
-    if (color.getX(i) === face) parts[i] = arm ? -2 : 2
-    else if (arm) parts[i] = -1
-    else if (color.getX(i) === 1 && position.getY(i) >= 1.64) parts[i] = 3
-  }
-  geo.setAttribute('aPart', new Float32BufferAttribute(parts, 1))
-  return geo
-}
+export { supporter } from './spectator'
 
 // Hanging cloth, high enough for the finish structures and the TV van.
 export function pennants(colours: readonly string[]) {

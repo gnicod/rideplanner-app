@@ -72,7 +72,7 @@ export const GRAND_TOURS: GrandTour[] = [
       day('Saint-Lary · Col du Portet', 'galibier', 'pyrenees', 'gt-portet', 42.83, 0.24, 1640, [0,2,6,8,-7,-4,1,7,9,8,11,9,10]),
       day('Ossau · Laruns', 'gardena', 'pyrenees', 'gt-laruns', 42.99, -0.43, 950, [3,9,-7,8,-6,5,9,11,7,-9,-7,-4,0]),
       day('Vignes · Libourne', 'montseny', 'tuscany', 'gt-libourne', 44.91, -0.24, 75, [1,2,-2,0,1,-2,0,1,-1,0,0]),
-      day('Paris · Montmartre → Champs-Élysées', 'paris', 'city', 'gt-sacre-coeur', 48.87, 2.3, 42, [0,1,-1,0,0,1,-1,0,0,0,1,2,5,8,2,-6,-6,-5,-1,0,0,0,0,0]),
+      day('Paris · 2 × Montmartre → 2 × Champs-Élysées', 'paris', 'city', 'gt-sacre-coeur', 48.87, 2.3, 42, [0,1,-1,0,0,0,5,8,-3,-6,-4,0,5,8,-3,-6,-4,0,0,0,0,0,0,0]),
     ],
   },
 
@@ -84,7 +84,7 @@ export function grandStages(tour: GrandTour, minutes: StageRaceDuration, rider: 
   return tour.stages.map(({ grades, style }, i) => {
     const secondsPerMetre = grades.reduce((sum, grade) => sum + 1 / segmentSpeed(rider, grade / 100), 0)
     const metres = Math.round(minutes * 60 / secondsPerMetre)
-    const version = style.region === 'paris' ? '-montmartre' : style.landmark === 'gt-mende' ? '-navacelles' : ''
+    const version = style.region === 'paris' ? '-double-montmartre' : style.landmark === 'gt-mende' ? '-navacelles' : ''
     return grandCourse(`tour-${tour.id}-${i + 1}-${metres}${version}`)!
   })
 }
@@ -92,17 +92,19 @@ export function grandStages(tour: GrandTour, minutes: StageRaceDuration, rider: 
 // Store sector metres in each route ID so resumed races and solo rides stay
 // identical across FTP changes. Keep this edition's profiles immutable.
 export function grandCourse(id: string): TourCourse | undefined {
-  const match = /^tour-([a-z]+-2027)-(\d{1,2})-(\d{1,5})(-montmartre|-navacelles)?$/.exec(id)
+  const match = /^tour-([a-z]+-2027)-(\d{1,2})-(\d{1,5})(-double-montmartre|-montmartre|-navacelles)?$/.exec(id)
   if (!match) return
   const tour = GRAND_TOURS.find(t => t.id === match[1])
   const stage = tour?.stages[Number(match[2]) - 1]
   const metres = Number(match[3])
   if (!stage || !metres || metres > 10000) return
   const { name, style, lat, lng, altitude, format } = stage
-  if (match[4] === '-montmartre' && style.region !== 'paris') return
+  const circuit = match[4] === '-double-montmartre'
+  if ((circuit || match[4] === '-montmartre') && style.region !== 'paris') return
   if (match[4] === '-navacelles' && style.landmark !== 'gt-mende') return
   // Keep the original elevation profiles for saves made before these revisions.
   let grades = stage.grades
+  if (match[4] === '-montmartre') grades = [0,1,-1,0,0,1,-1,0,0,0,1,2,5,8,2,-6,-6,-5,-1,0,0,0,0,0]
   if (!match[4] && style.landmark === 'gt-mende') grades = legacyMende
   if (!match[4] && style.region === 'paris') grades = [1,-1,0,1,-1,0,1,-1,0,1,-1,0]
   const heights = [altitude]
@@ -113,7 +115,9 @@ export function grandCourse(id: string): TourCourse | undefined {
     montseny: 'massif', cingles: 'massif',
   } as Record<string, TourCourse['landscape']>)[style.region] ?? 'jura'
   return {
-    id, name, style, lat, lng, format, landscape, sectorM: metres,
+    id, name: !circuit && style.region === 'paris' ? 'Paris · Montmartre → Champs-Élysées' : name,
+    style: circuit ? { ...style, parisCircuit: true } : style,
+    lat, lng, format, landscape, sectorM: metres,
     heights: heights.map(h => h + offset), km: metres * grades.length / 1000,
     bend: ['roma', 'paris', 'toulouse', 'milano', 'madrid'].includes(style.region) ? 2.8
       : 0.81 + ((Number(match[2]) * 13 + Math.round(lat * 10)) % 41) / 100,

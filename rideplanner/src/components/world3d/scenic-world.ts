@@ -1,3 +1,4 @@
+import { raceRoadClosed } from './race-road'
 import {
   aimChase, CHASE_BACK_M, CHASE_UP_M, chaseFov, RideResolution, DEFAULT_LIGHT, lightForSpec, makeToon,
   patchFogChunks, setFxStyle, type Light, type LightSpec, type Season, styleModeOf, QualityGovernor,
@@ -190,6 +191,7 @@ export function createScenicWorld(
   const setRaceTraffic = raceTraffic(scene)
   let racerProvider: RacerProvider | null = null
   let racePropsProvider: RacePropsProvider | null = null
+  const roadClosed = () => raceRoadClosed(opts.raceRoad, racerProvider, racePropsProvider)
 
   const state = {
     s: Math.max(0, Math.min(track.total - 1, opts.startM ?? 0)),
@@ -499,7 +501,7 @@ export function createScenicWorld(
     racers.setTT(!!props?.tt)
     updateCamera(dt, !!props?.tt)
 
-    ghosts.update(ghostProvider ? ghostProvider(state.s) : null, state.s, simDt, reducedMotion)
+    ghosts.update(!roadClosed() && ghostProvider ? ghostProvider(state.s) : null, state.s, simDt, reducedMotion)
     const racersNow = racerProvider ? racerProvider(state.s, simDt) : null
     racers.update(racersNow, state.s, simDt, reducedMotion)
     raceProps.update(props, simDt, camera.position, reducedMotion)
@@ -569,7 +571,7 @@ export function createScenicWorld(
         speedKmh: state.paused || state.finished ? 0 : state.v * 3.6,
         toGoM: Math.max(0, track.total - state.s),
         finished: state.finished,
-        ghosts: ghostProvider ? ghosts.markers(camera, canvas.clientWidth, canvas.clientHeight, state.s) : [],
+        ghosts: !roadClosed() && ghostProvider ? ghosts.markers(camera, canvas.clientWidth, canvas.clientHeight, state.s) : [],
         tv: tv.hud(),
       })
     }

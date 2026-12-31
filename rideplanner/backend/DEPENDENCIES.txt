@@ -320,7 +320,7 @@ vary@1.1.2  MIT  https://www.npmjs.com/package/vary/v/1.1.2
 which-typed-array@1.1.20  MIT  https://www.npmjs.com/package/which-typed-array/v/1.1.20
 wrap-ansi@7.0.0  MIT  https://www.npmjs.com/package/wrap-ansi/v/7.0.0
 wrappy@1.0.2  ISC  https://www.npmjs.com/package/wrappy/v/1.0.2
-ws@8.23.3  MIT  https://www.npmjs.com/package/ws/v/8.23.3
+ws@8.23.4  MIT  https://www.npmjs.com/package/ws/v/8.23.4
 xtend@4.0.2  MIT  https://www.npmjs.com/package/xtend/v/4.0.2
 y18n@5.0.8  ISC  https://www.npmjs.com/package/y18n/v/5.0.8
 yallist@4.0.0  ISC  https://www.npmjs.com/package/yallist/v/4.0.0
@@ -6550,7 +6550,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-ws@8.23.3
+ws@8.23.4
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
 Copyright (c) 2013 Arnout Kazemier and contributors
 Copyright (c) 2016 Luigi Pinca and contributors

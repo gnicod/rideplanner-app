@@ -266,11 +266,24 @@ export function raceGroupInCameraRange(race: Race, groupId: number, usS: number,
   })
 }
 
-/**
- * The AI riders for the 3D world: route distance (race distance + `offsetM`, where the race
- * started on the route) and lane. The user is drawn at RIDER_LANE_M, so a racer's lane is ours
- * plus its lateral offset from us, kept on the road
- */
+// A rider alongside us is relative to the camera's fixed player lane.
+// Reserve room for the four-abreast start grid before fitting it against
+// either kerb. Beyond a few bike lengths let the pack ride its own line.
+// This projection never feeds back into wheel gaps, drafting or results.
+function displayLane(lat: number, userLat: number, gap: number, tt: boolean) {
+  const delta = lat - userLat
+  if (tt) return Math.max(LANE_MIN, Math.min(LANE_MAX, RIDER_LANE_M + delta))
+  if (Math.abs(gap) >= 4.8) return Math.max(LANE_MIN, Math.min(LANE_MAX, lat))
+  const t = Math.max(0, Math.min(1, (Math.abs(gap) - 0.8) / 4))
+  const away = t * t * (3 - 2 * t)
+  const anchor = RIDER_LANE_M + (userLat - RIDER_LANE_M) * away
+  const room = delta > 0 ? LANE_MAX - anchor : anchor - LANE_MIN
+  const width = Math.min(1, Math.max(0, room) / 2.25)
+  const lane = anchor + delta * (width + (1 - width) * away)
+  return Math.max(LANE_MIN, Math.min(LANE_MAX, lane))
+}
+
+/** The AI riders' road positions, offset to the race start on the route. */
 export function racerPositions(race: Race, offsetM: number, out: RaceRacerPosition[] = [], focusGroupId: number | null = null): RaceRacerPosition[] {
   const data = race.data
   const u = data.riders[data.userId]
@@ -283,15 +296,7 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
     if (r.id === data.userId) continue
     // A time trial: a rider still in the start house is not on the road yet
     if (tt && data.t < (tt.startT[r.id] ?? 0)) continue
-    // When the user moves left the whole bunch used to stack at the right
-    // kerb. Compress the outer file while keeping the user's wheel fixed.
-    const delta = r.lat - userLat
-    const room = delta > 0 ? LANE_MAX - RIDER_LANE_M : RIDER_LANE_M - LANE_MIN
-    const edge = room * 0.6
-    const excess = Math.max(0, Math.abs(delta) - edge)
-    const lane = tt ? Math.max(LANE_MIN, Math.min(LANE_MAX, RIDER_LANE_M + delta))
-      : RIDER_LANE_M + Math.sign(delta) * (Math.min(edge, Math.abs(delta))
-      + (room - edge) * (1 - Math.exp(-excess / (room - edge))))
+    const lane = displayLane(r.lat, userLat, u ? r.d - u.d : 0, !!tt)
     const grade = tt || r.finished ? 0 : courseGradeAt(race.course, Math.max(0, r.d))
     const sprinting = !tt && !r.finished && r.intent === 'sprint'
     const standing = !tt && !r.finished && (

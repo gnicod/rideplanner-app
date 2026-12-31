@@ -69,6 +69,25 @@ export function tourAtmosphere(stage: Stage) {
     cover,
     far,
     flags: tourSites[stage].flags,
+    // Sunlit Painterly normally pulls every fair-weather sky towards the
+    // same cobalt. Bring back the stage gradient after the theme is applied.
+    // Blend from the weather-adjusted sky so passing clouds stay in place.
+    finish(graded: Light, local: Light, spec: LightSpec) {
+      if (spec !== 'midday') return graded
+      const high = region === 'pass'
+      const coast = region === 'sea' || region === 'atlantic'
+      graded.top.lerp(local.top, high ? .52 : .75)
+      graded.mid.lerp(local.mid, coast ? .85 : .71)
+      graded.bot.lerp(local.bot, high ? .54 : .69)
+      graded.fog.lerp(local.fog, .6)
+      graded.hemiGround.lerp(local.hemiGround, .46)
+      // Grade before the final curve so detail survives on bright skin,
+      // light buildings and sunlit flags. Keep the team's source dyes.
+      graded.grade.saturation *= .86
+      graded.grade.contrast *= .965
+      graded.grade.exposure *= .967
+      return graded
+    },
     light(l: Light, spec: LightSpec) {
       // Work on this world's fresh preset before weather and theme grading.
       // Custom sun bearings, solar time and other light picks stay intact.

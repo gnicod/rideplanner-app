@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { prepareRiderShadows, RideShadows } from './ride-shadows'
+import { prepareRiderShadows, RideShadows, sunTarget, useDepthClear } from './ride-shadows'
 import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 
 it('keeps stable shadow variants and leaves cutouts, custom depth and ordinary draws untouched', () => {
@@ -88,4 +88,45 @@ it('matches individual visibility tests in original order across grouped runs, l
       }
     }
   }
+})
+
+it('keeps the comparison sampler and depth precision in the smaller PCF target', () => {
+  for (const reversed of [true, false]) {
+    const target = sunTarget(4096, reversed)
+    expect(target.texture.format).toBe(THREE.RedFormat)
+    expect(target.texture.type).toBe(THREE.UnsignedByteType)
+    const depth = target.depthTexture!
+    expect([depth.image.width, depth.image.height]).toEqual([4096, 4096])
+    expect(depth.type).toBe(THREE.UnsignedIntType)
+    expect(depth.format).toBe(THREE.DepthFormat)
+    expect(depth.minFilter).toBe(THREE.LinearFilter)
+    expect(depth.magFilter).toBe(THREE.LinearFilter)
+    expect(depth.compareFunction).toBe(reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare)
+    target.dispose()
+  }
+})
+
+it('only skips clearing unused colour on this sun’s PCF target and restores the renderer', () => {
+  const sun = new THREE.DirectionalLight().shadow
+  const map = sunTarget(1024, false)
+  sun.map = map
+  const clear = vi.fn()
+  let target: THREE.WebGLRenderTarget | null = map
+  const renderer = { clear, getRenderTarget: () => target } as unknown as THREE.WebGLRenderer
+  const restore = useDepthClear(renderer, sun)
+  renderer.clear()
+  expect(clear).toHaveBeenLastCalledWith(false, undefined, false)
+  map.depthTexture!.compareFunction = null
+  renderer.clear(true, false, true)
+  expect(clear).toHaveBeenLastCalledWith(true, false, true)
+  target = sunTarget(1024, false)
+  renderer.clear(true, true, true)
+  expect(clear).toHaveBeenLastCalledWith(true, true, true)
+  target.dispose()
+  target = null
+  renderer.clear(false, true, true)
+  expect(clear).toHaveBeenLastCalledWith(false, true, true)
+  restore()
+  expect(renderer.clear).toBe(clear)
+  sun.dispose()
 })

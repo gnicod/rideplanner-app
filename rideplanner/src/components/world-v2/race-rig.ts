@@ -1,3 +1,4 @@
+import { raceRoadClosed, raceRoadVisibility } from '../world3d/race-road'
 // World v2 race rig (job J13): the ghosts, the peloton, the race props, the time-trial ramp, the climb signs and the TV cameras.
 //
 // All of these hang on the rider's route, not on a cell: they are built over the overlay track (the road network's own heights) and
@@ -34,7 +35,7 @@ export type { RaceRigDeps, RaceFrame, CameraTake, RaceRig, RaceRigFactory } from
 
 const DRIVE_CHECK_S = 3
 
-export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => boolean, kit?: RiderKit): RaceRig {
+export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => boolean, kit?: RiderKit, raceRoad?: () => boolean): RaceRig {
   const setRaceTraffic = raceTraffic(d.scene)
   const holder = new THREE.Group()
   holder.name = 'race rig'
@@ -74,6 +75,9 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
   let ghostProvider: GhostProvider | null = null
   let racerProvider: RacerProvider | null = null
   let propsProvider: RacePropsProvider | null = null
+  const closeRoad = raceRoadVisibility(d.scene)
+  const roadClosed = () => raceRoadClosed(raceRoad, racerProvider, propsProvider)
+  closeRoad(roadClosed())
   let words: SlateWords | undefined
   let ttNow: TTProp | null = null
   let tvRacers: readonly RacerPosition[] | null = null
@@ -261,9 +265,10 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
   return {
     holder,
     setGhosts: (p) => { ghostProvider = p },
-    setRacers: (p) => { racerProvider = p },
+    setRacers: (p) => { racerProvider = p; closeRoad(roadClosed()) },
     setRaceProps: (p, w) => {
       propsProvider = p
+      closeRoad(roadClosed())
       setRaceTraffic(!!p)
       if (p) prepareRace()
       if (w) {
@@ -317,7 +322,9 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
         if (applyDrivingSide(lng, lat, track.baseAlt + f.riderPos.y, sideParam)) rebuildSigns()
       }
       const still = d.reducedMotion || f.paused || f.finished
-      ghosts.update(ghostProvider ? ghostProvider(f.s) as readonly GhostPosition[] | null : null, f.s, f.dt, still)
+      const closed = roadClosed()
+      closeRoad(closed)
+      ghosts.update(!closed && ghostProvider ? ghostProvider(f.s) as readonly GhostPosition[] | null : null, f.s, f.dt, still)
       if (d.canvas.dataset.ghosts !== ghosts.kinds()) d.canvas.dataset.ghosts = ghosts.kinds()
       racers.setTT(!!ttNow)
       let now = racerProvider ? racerProvider(f.s, f.paused ? 0 : f.dt) : null
@@ -378,7 +385,7 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
       tvOn = !!pose
       return pose ? { kind: 'tv', pose } : null
     },
-    hud: (camera, w, h, s) => ({ ghosts: ghostProvider ? ghosts.markers(camera, w, h, s) : [], tv: tv.hud() }),
+    hud: (camera, w, h, s) => ({ ghosts: !roadClosed() && ghostProvider ? ghosts.markers(camera, w, h, s) : [], tv: tv.hud() }),
     retrack(t, points = d.points) {
       if (t === track) return
       dispose()
@@ -391,6 +398,7 @@ export function createRaceRig(d: RaceRigDeps, track0: Track, tvAlways?: () => bo
     info: () => ({ ghosts: ghosts.kinds(), racers: racers.count(), props: props?.stats() ?? 'moto off', signs: signs ? signs.where.join('|') : '', tv: tv.hud()?.kind ?? (tvOn ? 'on' : null), podium: d.canvas.dataset.podium ?? '' }),
     dispose() {
       dispose()
+      closeRoad(false)
       ghosts.dispose()
       racers.dispose()
       townMaterials.faces.dispose()

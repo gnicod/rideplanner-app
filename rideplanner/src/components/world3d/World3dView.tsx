@@ -1,9 +1,10 @@
+import { RIDE_THEME } from './ride-theme'
 import { nationalChampionships } from '../../lib/race/nationals'
 import type { SendRadio } from '../../companion/radio'
 import type { RadioCall } from '../../lib/audio/race-radio-voice'
 import { useRideAnalytics } from './use-ride-analytics'
 import { DEVICE } from '../../lib/access'
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
 import type { AroundLeg, Direction, Journal } from '../../lib/free-ride/around-world'
 import { AroundSign, CrossingView } from './AroundSign'
 import { extendThreshold } from '../../lib/free-ride/turns'
@@ -359,6 +360,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
     if (dx !== undefined) worldRef.current?.look(dx, 0)
   }, [turn])
   const racing = useRef(!!raceStage)
+  const raceRoad = useRef(!!raceStage)
   const ergShiftRef = useRef<((delta: number) => boolean) | null>(null)
   const ergTrimRef = useRef<((deltaW: number) => boolean) | null>(null)
   const ride = useIndoorRide(power, points, {
@@ -926,6 +928,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
             ? startMParam
             : (resumeM ?? lastDistRef.current ?? (Number.isFinite(startKm) ? startKm * 1000 : 0))
           const worldOpts: WorldOptions = {
+            raceRoad: () => raceRoad.current,
             riderKit,
             endpoints: ENDPOINTS,
             gpuRenderer: gpu.renderer,
@@ -945,7 +948,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
             paused: true,
             startM,
             light: lightRef.current as LightSpec,
-            theme: 'ghibli',
+            theme: RIDE_THEME,
             season: seasonRef.current,
             quality: qualityParam,
             detail: DETAIL_LEVELS[geoTier],
@@ -1006,6 +1009,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
           : (resumeM ?? lastDistRef.current ?? (Number.isFinite(startKm) ? startKm * 1000 : 0))
         // The world streams in around the start; the view shows it once that ground is built
         const worldOpts: WorldOptions = {
+          raceRoad: () => raceRoad.current,
           riderKit,
           endpoints: ENDPOINTS,
           gpuRenderer: gpu.renderer,
@@ -1035,7 +1039,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
           paused: true,
           startM,
           light: lightRef.current as LightSpec,
-          theme: 'ghibli',
+          theme: RIDE_THEME,
           season: seasonRef.current,
           quality: qualityParam,
           detail: enhancedVegetation ? { ...DETAIL_LEVELS.epic, enhancedVegetation: true } : DETAIL_LEVELS[geoTier],
@@ -1312,6 +1316,8 @@ export default function World3dView({ initialRace, points, around, onCross, init
   }
   if (raceActive && podiumHold) setPodiumHold(false)
   const raceOn = race.enabled && (raceActive || raceDone || podiumHold)
+  const closedRoad = !!raceStage || raceWanted || raceOn
+  useLayoutEffect(() => { raceRoad.current = closedRoad }, [closedRoad])
   // Ambient sound (lib/audio): wakes on the first tap, follows the HUD. Night is the real sun on Auto
   // (the painted sun never sets), the moto and car are the race props, the crowd waits at the finish
   const soundRace = () => {
@@ -1391,6 +1397,10 @@ export default function World3dView({ initialRace, points, around, onCross, init
   useEffect(() => {
     const w = worldRef.current
     if (!w) return
+    if (closedRoad) {
+      w.setGhosts(null)
+      return
+    }
     if (reviewGhosts) {
       w.setGhosts((s) => reviewGhosts.map((g) => ({ kind: g.kind, distanceM: s + g.aheadM })))
       return
@@ -1414,7 +1424,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
       const chosen = session.ghostPositions(rec.movingS + since)
       return chosen?.length ? chosen : previous()
     })
-  }, [around, ride.session, riding, reviewGhosts, status.kind, offPlan, chaseBest, replay])
+  }, [closedRoad, around, ride.session, riding, reviewGhosts, status.kind, offPlan, chaseBest, replay])
   const camera = useMemo(() => worldPath && new LandmarkCamera(worldPath.graph.w, ride.coachOwner ?? 'guest'),
     [worldPath, ride.coachOwner])
   useEffect(() => { void camera?.load() }, [camera])
