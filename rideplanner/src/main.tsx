@@ -38,7 +38,6 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Sentry.ErrorBoundary fallback={<p>Something went wrong.</p>}>
       <AccessProvider
-        sourceInSidebar
         domain={domain || 'placeholder.auth0.com'}
         clientId={clientId || 'placeholder-client-id'}
         authorizationParams={{
