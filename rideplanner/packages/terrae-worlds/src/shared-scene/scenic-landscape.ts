@@ -762,8 +762,16 @@ export function scenicLandscape(
     // before shading the terrain and sea behind them. The sky draws at .25.
     ground.renderOrder = .125
     if (!updateTerrain) clipRibbon(ground, offsets.length)
-    if (asphalt) clipRibbon(asphalt)
-    if (markings) clipRibbon(markings)
+    // Depth from the peloton and road furniture can reject covered
+    // asphalt before running its grain, wetness and surface shaders.
+    if (asphalt) {
+      asphalt.renderOrder = .03125
+      clipRibbon(asphalt)
+    }
+    if (markings) {
+      markings.renderOrder = .046875
+      clipRibbon(markings)
+    }
   }
   repaints.push((p) => {
     const c = terrain.getAttribute('color')

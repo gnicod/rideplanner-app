@@ -22,6 +22,51 @@ function compatible(source: Geometry, view: Geometry) {
   return n === Object.keys(view.attributes).length
 }
 
+// Large, overlapping tree crowns can cover the same pixel many times.
+// Write the closest canopy depth first. Both draws use identical vertex
+// code, including wind, and the same index and transform buffers. Only
+// the colour pass samples bark, needles, brush marks and moving shadows.
+function canopyDepth(draw: Mesh, leaves: THREE.MeshLambertMaterial, eye: THREE.Vector3) {
+  const geo = draw.geometry
+  const depth = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, colorWrite: false })
+  depth.customProgramCacheKey = () => 'canopy-depth-' + leaves.customProgramCacheKey()
+  depth.onBeforeCompile = (shader, renderer) => {
+    leaves.onBeforeCompile(shader, renderer)
+    shader.fragmentShader = 'void main() { gl_FragColor = vec4(0.0); }'
+  }
+  const cover = new THREE.InstancedMesh(geo, depth, 0)
+  cover.name = 'Canopy depth'
+  cover.matrixAutoUpdate = cover.matrixWorldAutoUpdate = false
+  cover.instanceMatrix = draw.instanceMatrix
+  cover.instanceColor = draw.instanceColor
+  cover.matrixWorld = draw.matrixWorld
+  cover.renderOrder = draw.renderOrder - 0.001
+  cover.intersectsFrustum = () => {
+    // Thin or distant stands cost less to draw directly. This estimate
+    // affects only whether to prefill depth, never which trees are drawn.
+    if (draw.count < 24 || !Number.isFinite(eye.x) || draw.material !== leaves || leaves.wireframe) return false
+    // A lone tree beside the road does not justify another pass over a
+    // whole hillside. Look for a cluster within the first 65 metres.
+    let nearby = 0
+    const a = draw.instanceMatrix.array
+    for (let i = 12; i < draw.count * 16; i += 16) {
+      const dx = a[i] - eye.x,
+        dz = a[i + 2] - eye.z
+      if (dx * dx + dz * dz < 65 * 65 && ++nearby >= 16) {
+        cover.count = draw.count
+        cover.boundingSphere = draw.boundingSphere
+        return true
+      }
+    }
+    return false
+  }
+  draw.add(cover)
+  draw.addEventListener('dispose', () => {
+    depth.dispose()
+    cover.dispose()
+  })
+}
+
 class DrawPage {
   readonly draw: Mesh
   private readonly material: Mesh['material']
@@ -29,8 +74,8 @@ class DrawPage {
   private readonly slots: Slot[] = []
   private used = 0
 
-  constructor(mesh: Mesh) {
-    this.material = mesh.material
+  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial) {
+    this.material = material
     const geo = new THREE.BufferGeometry()
     for (const [key, attribute] of Object.entries(mesh.geometry.attributes)) {
       if (key === 'aFade') {
@@ -39,7 +84,7 @@ class DrawPage {
       } else geo.setAttribute(key, attribute)
     }
     geo.setIndex(mesh.geometry.index)
-    const draw = (this.draw = new THREE.InstancedMesh(geo, mesh.material, capacity))
+    const draw = (this.draw = new THREE.InstancedMesh(geo, material, capacity))
     draw.name = 'Scenery · ' + mesh.name
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
     draw.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -52,17 +97,15 @@ class DrawPage {
   }
 
   reset() {
-    this.draw.material = this.material
     this.used = this.draw.count = 0
     this.draw.visible = false
   }
 
-  append(source: Mesh) {
+  append(source: Mesh, material: THREE.MeshLambertMaterial) {
     const draw = this.draw
     const offset = draw.count
     const count = source.count
-    if (count + offset > capacity || this.material !== source.material || draw.renderOrder !== source.renderOrder)
-      return false
+    if (count + offset > capacity || this.material !== material || draw.renderOrder !== source.renderOrder) return false
     if (offset > 0) {
       if (draw.receiveShadow !== source.receiveShadow || !draw.matrixWorld.equals(source.matrixWorld)) return false
     } else {
@@ -74,12 +117,6 @@ class DrawPage {
     const mat = source.instanceMatrix
     const color = source.instanceColor!
     const fade = this.fade ? source.geometry.attributes.aFade.getX(0) : 1
-    // Opaque canopies can use early depth rejection. If even one
-    // stand is transitioning, keep the exact dither for the entire page.
-    if (this.fade && this.material instanceof THREE.MeshLambertMaterial) {
-      if (fade !== 1) draw.material = this.material
-      else if (!offset) draw.material = this.material.userData.fullCoverage ?? this.material
-    }
     // Slots retain numbers only. Retiring a tile releases all of its meshes.
     const slot = (this.slots[this.used] ??= { id: -1, offset, count, matrices: -1, colors: -1, fade: 0 })
     const moved = source.id !== slot.id || offset !== slot.offset || count !== slot.count
@@ -121,9 +158,12 @@ export class SceneryDraws extends THREE.Group {
 
   private readonly light: THREE.Frustum
 
-  constructor(light: THREE.Frustum) {
+  private readonly prefill: boolean
+
+  constructor(light: THREE.Frustum, prefill = false) {
     super()
     this.light = light
+    this.prefill = prefill
     this.visible = false
   }
 
@@ -194,12 +234,19 @@ export class SceneryDraws extends THREE.Group {
       if (pages.length && !compatible(g, pages[0].draw.geometry)) return false
       this.views.set(g, pages)
     }
-    for (const page of pages) if (page.append(mesh)) return true
-    const page = new DrawPage(mesh)
+    // A single stand crossing the fade boundary used to force every
+    // foreground tree of the species through a shader with discard. Keep
+    // dithered stands separate, so opaque crowns can use early depth tests.
+    const solid = fade && fade.getX(0) === 1 && m.userData.fullCoverage
+    const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
+    for (const page of pages) if (page.append(mesh, material)) return true
+    const page = new DrawPage(mesh, material)
+    if (this.prefill && solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)
+      canopyDepth(page.draw, material, this.eye)
     if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade) useFacingInstances(page.draw, this.eye)
     pages.push(page)
     this.add(page.draw)
-    return page.append(mesh)
+    return page.append(mesh, material)
   }
 
   dispose() {
