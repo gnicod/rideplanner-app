@@ -1,12 +1,45 @@
 import * as THREE from 'three'
 
+// PCF in Three r186 samples the comparison depth texture exclusively. Keep
+// its exact bit depth and hardware filtering. The unused colour attachment
+// needs only R8, saving 48 MiB per 4096² sun map compared with RGBA8.
+export function sunTarget(size: number, reversed: boolean) {
+  const depth = new THREE.DepthTexture(size, size, THREE.UnsignedIntType)
+  depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare
+  depth.minFilter = depth.magFilter = THREE.LinearFilter
+  depth.name = 'Ride.sunDepth'
+  return new THREE.WebGLRenderTarget(size, size, {
+    format: THREE.RedFormat,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    generateMipmaps: false,
+    depthTexture: depth,
+  })
+}
+
+// WebGLShadowMap calls renderer.clear() on every pass, including the
+// 4096² PCF map. Only depth is sampled there. Scope the fast path to
+// this sun's comparison texture and preserve explicit depth=false.
+export function useDepthClear(renderer: THREE.WebGLRenderer, sun: THREE.DirectionalLightShadow) {
+  const clear = renderer.clear
+  renderer.clear = (color, depth, stencil) => {
+    const target = renderer.getRenderTarget()
+    if (target && target === sun.map && target.depthTexture?.compareFunction != null)
+      clear.call(renderer, false, depth, false)
+    else clear.call(renderer, color, depth, stencil)
+  }
+  return () => {
+    renderer.clear = clear
+  }
+}
+
 // Three shares a single sun-depth material across the whole scene. Alternating
 // ordinary, instanced and per-instance-coloured geometry makes it recalculate
 // shader parameters and keys for each transition, even with a warm GL cache.
 // Keep the default shader and give each layout its own stable material.
 export class RideShadows {
-  private readonly plain = new THREE.MeshDepthMaterial()
-  private readonly painted = new THREE.MeshDepthMaterial()
+  private readonly plain = new THREE.MeshDepthMaterial({ colorWrite: false })
+  private readonly painted = new THREE.MeshDepthMaterial({ colorWrite: false })
 
   prepare(mesh: THREE.Mesh) {
     if (!mesh.castShadow || !(mesh instanceof THREE.InstancedMesh) || mesh.customDepthMaterial || mesh.morphTexture)
@@ -25,7 +58,7 @@ export class RideShadows {
       mesh.geometry.morphAttributes.position
     )
       return
-    mesh.customDepthMaterial = mesh.instanceColor ? this.painted : this.plain
+    mesh.customDepthMaterial = m.userData.crowdDepth ?? (mesh.instanceColor ? this.painted : this.plain)
   }
 
   dispose() {

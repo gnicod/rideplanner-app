@@ -4,7 +4,7 @@ from math import cos, sin, tau, pi
 from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ride_mesh import face, points, box, loft, save, export
+from ride_mesh import face, points, parts, box, loft, save, export
 
 stone, trim, dark, iron = 'af865e', 'f4ddb1', '493642', '343344'
 slate, brick, glass, timber = '43495a', 'ad462d', '263e4d', '76422e'
@@ -123,6 +123,12 @@ box(-3,18.6,3,.14,1.5,.14,iron)
 box(-3,19.62,3,.89,.12,.12,iron)
 save('stone-abbey')
 
+def pane(tile, x, y, w, h, z):
+    first = len(points)
+    tile(x,y,w,h,glass,z)
+    parts.append(['pane',first,len(points)])
+
+
 # Accessories below attach to the native close building mesh. They keep
 # the original foundations, stacks, lit panes and smoke pivots untouched.
 for name,width,depth,levels in [('casa',9,8,2),('casa-blue',9,8,2),
@@ -137,8 +143,10 @@ for name,width,depth,levels in [('casa',9,8,2),('casa-blue',9,8,2),
                 tile(x,.12,.07,2.32,dark,.061)
             else:
                 tile(x,y-.07,1.96,1.55,'36625a')
+                tile(x,y+1.48,1.38,.13,trim,.075)
+                tile(x,y+.86,1,.065,trim,.12)
                 tile(x,y,1.06,1.42,trim,.06)
-                tile(x,y+.10,.88,1.21,glass,.09)
+                pane(tile,x,y+.10,.88,1.21,.09)
                 tile(x,y+.1,.071,1.21,trim,.112)
                 block(x,y-.14,1.42,.16,.28,trim)
     for i in (1,3):
@@ -147,10 +155,47 @@ for name,width,depth,levels in [('casa',9,8,2),('casa-blue',9,8,2),
             for j in range(levels):
                 y=1.09+j*3.2
                 tile(x,y-.12,1.44,1.58,'3a6454')
-                tile(x,y,.86,1.32,glass,.08)
+                tile(x,y+1.4,1.19,.13,trim,.087)
+                tile(x,y+.8,.89,.06,trim,.116)
+                if j == 0:
+                    # Terracotta sill boxes and pelargoniums.
+                    block(x,.82,1.07,.22,.21,'ad542c',.16)
+                    for k in range(5):
+                        tile(x+.2*(k-2),1.04,.18,.12+.03*(k%2),'b63239' if k%2 else '476638',.24)
+                pane(tile,x,y,.86,1.32,.08)
                 tile(x,y,.081,1.32,trim,.11)
                 tile(x,y-.2,1.52,.16,trim,.11)
     save(name)
+
+# The inns already have a pair of tall windows on each side.
+# Frame those panes and put one more pair either side of them.
+for name,half,depth,levels in [('locanda',4.2,3,2),('casa_torre',2.8,2.6,3)]:
+    for side in [1,3]:
+        tile,block,_,_,_=wall(side,half)
+        for corner in [-1,1]:
+            for j in range(4):
+                tile(corner*(depth-.16),.69+j*.34,.39 if j%2 else .26,.316,'c89168',.046)
+        for i in range(levels):
+            y=1.37+i*2.55
+            tile(0,y-.1,1.63,1.46,'34716b',.069)
+            tile(0,y,.07,1.28,trim,.16)
+            tile(0,y+.82,.88,.065,trim,.17)
+            block(0,y-.13,1.19,.14,.29,trim,.068)
+            tile(0,y+1.29,1.14,.16,trim,.15)
+            for x in [-.63*depth,.63*depth]:
+                tile(x,y-.08,1.36,1.4,'254b55',.035)
+                tile(x,y,.89,1.26,trim,.071)
+                pane(tile,x,y+.06,.74,1.13,.098)
+                tile(x,y,.068,1.26,trim,.125)
+                tile(x,y+.8,.83,.062,trim,.13)
+                tile(x,y-.15,1.24,.15,trim,.14)
+                if i == 0:
+                    block(x,y-.28,1.06,.22,.31,'9c4929',.18)
+                    for j in range(5):
+                        tile(x+(j-2)*.185,y-.06,.16,.13+.06*(j%2),'c62935' if j%2 else '3f6538',.29)
+        tile(0,.68,2*depth,.12,trim,.105)
+    save(name)
+
 
 # Stone cottages, farmhouses and the timber balconies of mountain villages.
 for name,w,d,h in [('cottage',9,6.6,4.8),('bastide',12,8.4,7.2),('chalet',9,7,4.7)]:
@@ -168,13 +213,25 @@ for name,w,d,h in [('cottage',9,6.6,4.8),('bastide',12,8.4,7.2),('chalet',9,7,4.
             for x in [-.82,.82]:
                 block(x,1.76,.14,.56,.14,timber,.16)
         tile(0,h-.19,w,.15,timber,.106)
+    if name=='chalet':
+        for i in (1,3):
+            tile,block,_,_,_=wall(i,w/2)
+            for x in (-3,0,3):
+                tile(x,1.36,.07,1.48,'bd8045',.105)
+                tile(x,2.19,1,.082,'bd8045',.11)
+                tile(x,1.23,1.18,.13,'693f2c',.145)
+                tile(x,2.84,1.21,.135,'693f2c',.14)
+            for x in (-1.5,1.5):
+                tile(x,.18,.175,2.99,'6a4537',.055)
+                tile(x,1.7,.45,.45,'854233',.083)
+                tile(x,1.81,.22,.22,trim,.101)
     if name=='cottage':
         for i in (1,3):
             tile,block,_,_,_=wall(i,w/2)
             for x in [-1.37,1.37]:
                 for y in [1.01,3.24]:
                     tile(x,y,1.16,1.29,trim)
-                    tile(x,y+.08,.99,1.09,glass,.065)
+                    pane(tile,x,y+.08,.99,1.09,.065)
                     tile(x,y+.08,.08,1.09,trim,.11)
                     tile(x,y+.61,1.04,.08,trim,.115)
     save(name)

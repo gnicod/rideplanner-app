@@ -1,3 +1,5 @@
+import { parisCircuit } from '../../packages/terrae-worlds/src/shared-scene/paris-circuit'
+import { RIDE_THEME } from '../../src/components/world3d/ride-theme'
 import { jerseyPalette } from '../../packages/terrae-cycling/src/engine/jerseys'
 import { sequence } from '../../packages/terrae-worlds/src/shared-scene/tour-sequence'
 import photos from './route-photos.json'
@@ -24,8 +26,9 @@ await prepareModels('grand-2027', true)
 // Use the game's renderer, rider, road contact, lens and unmodified chase boom.
 // Seek instead of aiming at the landmark. Read the canvas in the draw frame.
 window.snap = async (index, options = {}) => {
-  document.body.style.width = options.high ? '1280px' : ''
-  document.body.style.height = options.high ? '720px' : ''
+  const viewport = options.benchmark?.viewport
+  document.body.style.width = viewport ? viewport.width + 'px' : options.high ? '1280px' : ''
+  document.body.style.height = viewport ? viewport.height + 'px' : options.high ? '720px' : ''
   const solo = typeof index === 'string' && options.benchmark
   const region = solo && SCENIC_ROUTES.find(r => r.id === index)
   let openWorld
@@ -41,7 +44,7 @@ window.snap = async (index, options = {}) => {
   const route = prepareRoute(points)
   const total = route.track.total
   const key = solo ? stage.id : stage.style.landmark
-  const stops = solo ? [] : sequence(key, total)
+  const stops = solo ? [] : sequence(key, total, stage.style.parisCircuit ? parisCircuit(total) : undefined)
   const raceLines = options.raceLines ? buildCourse(points, {
     timeTrial: stage.format === 'itt',
     sprintsAt: grandSprintPlan(key, total)?.sprintsAt,
@@ -115,16 +118,27 @@ window.snap = async (index, options = {}) => {
     }
   for (const d of options.remaining ?? []) sights.push(Math.max(0, total - d))
   const gpu = options.benchmark ? probeGpu() : null
+  const detail = gpu ? detailFor(options.benchmark.detail ?? 'auto', gpu) : options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium
+  const post = options.benchmark?.post ?? 'auto'
+  const effects = []
   let audioProbe
+  const setupStart = performance.now()
   const world = createWorld(document.body, route, points, {
     endpoints: rideEndpoints(),
     debug: readW3dQuery(),
     onHud(hud) { audioProbe?.onHud(hud) },
+    // Race-stage previews have no moving field, including solo TT starts.
+    raceRoad: () => !!stage.style?.landmark || !!options.raceLines,
     scenic: stage.style,
+    theme: RIDE_THEME,
     openWorld,
     paused: true,
     gpuRenderer: gpu?.renderer,
-    detail: gpu ? detailFor('auto', gpu) : options.high ? DETAIL_LEVELS.high : DETAIL_LEVELS.medium,
+    detail,
+    quality: post,
+    onStats: gpu ? ({ quality }) => {
+      if (effects.at(-1) !== quality) effects.push(quality)
+    } : undefined,
     startM: sights[0],
     light: options.light ?? 'midday',
     season: options.season ?? 'summer',
@@ -143,8 +157,11 @@ window.snap = async (index, options = {}) => {
       jerseyPalette: jerseyPalette(stage.id),
       course: { sprintsAt: gates.map(g => g.at) },
     }, points, index + 2027)
+    // Put the last row one real wheel gap ahead. A fixed four metres
+    // overlapped bib 9 with the player and hid the leader's jersey.
+    const back = Math.min(...race.data.riders.map(r => r.d))
     for (const rider of race.data.riders) {
-      rider.d += sights[0] + (rider.id === race.data.userId ? 0 : 4)
+      rider.d = sights[0] + (rider.id === race.data.userId ? 0 : rider.d - back + race.rowM)
       rider.nextLine = race.data.lines.findIndex(l => l.at >= rider.d)
     }
     const pack = []
@@ -153,6 +170,7 @@ window.snap = async (index, options = {}) => {
       return racerPositions(race, 0, pack)
     })
   }
+  const setupMs = performance.now() - setupStart
   const dev = world.dev()
   const frames = []
   try {
@@ -161,6 +179,14 @@ window.snap = async (index, options = {}) => {
       // one image before starting, never read pixels during the timed window.
       const { renderer } = dev
       const { warmMs, durationMs, gpuProfile, audio } = options.benchmark
+      const firstDraw = new Promise(resolve => {
+        const check = () => {
+          if (renderer.info.render.frame > 0) resolve(performance.now() - setupStart)
+          else if (performance.now() - setupStart > 45000) resolve(null)
+          else requestAnimationFrame(check)
+        }
+        requestAnimationFrame(check)
+      })
       if (audio) {
         const { rideSound } = await import('./sound-probe.mjs')
         audioProbe = await rideSound(total, !solo, options.bunch && stage.format !== 'itt', options.watts ?? 445)
@@ -168,21 +194,39 @@ window.snap = async (index, options = {}) => {
       const profiler = gpuProfile ? await import('./ride-profile.mjs') : null
       const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())))
       dev.seek(sights[0])
-      for (let i = 0; i < (options.benchmark.settleFrames ?? 2); i++) await frame()
-      const photo = renderer.domElement.toDataURL('image/png')
+      const firstDrawMs = await firstDraw
+      if (firstDrawMs === null) throw new Error('No opening frame on ' + stage.name)
+      for (let i = 1; i < (options.benchmark.settleFrames ?? 2); i++) await frame()
+      const photo = options.benchmark.skipPhoto ? null : renderer.domElement.toDataURL('image/png')
       const inventory = {}
+      // Keep held objects separate so spectator totals remain comparable across builds.
+      const held = { 'supporter-placards': 0, 'pass-cowbells': 0 }
+      let railFans = 0, shadowSize = 0
       let root = dev.rider
       while (root.parent) root = root.parent
       root.traverse(m => {
+        if (m.isDirectionalLight && m.castShadow) shadowSize = m.shadow.mapSize.x
         if (m.isInstancedMesh && ['summit-fans', 'summit-campers', 'walker', 'fan'].includes(m.name))
           inventory[m.name] = (inventory[m.name] ?? 0) + m.count
+        // Gantries and the last straight mount with race props. Report
+        // their original batches separately from the fixed route census.
+        if (m.isInstancedMesh && m.name === 'race-supporters') railFans += m.count
+        if (m.isInstancedMesh && Object.hasOwn(held, m.name)) held[m.name] += m.count
       })
-      const sizes = new Set(), intervals = []
+      const sizes = new Set(), outputSizes = new Set(), intervals = []
       world.setPower(options.watts ?? 445)
       world.setPaused(false)
       const initial = await frame()
-      while ((await frame()) - initial < warmMs) { /* allow shader compilation */ }
+      const warmup = []
+      let previous = initial
+      do {
+        const now = await frame()
+        warmup.push(now - previous)
+        previous = now
+      } while (previous - initial < warmMs)
       const startM = dev.at(), start = await frame()
+      // Include the effect in force at the end of warmup and every subsequent change.
+      if (effects.length > 1) effects.splice(0, effects.length - 1)
       let last = start, calls = 0, triangles = 0, frameId = renderer.info.render.frame
       audioProbe?.begin()
       const finish = profiler?.profileRide(renderer, root)
@@ -196,13 +240,32 @@ window.snap = async (index, options = {}) => {
           last = now
           calls += renderer.info.render.calls
           triangles += renderer.info.render.triangles
-          sizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
+          sizes.add(dev.sceneSize())
+          outputSizes.add(renderer.domElement.width + 'x' + renderer.domElement.height)
         }
         endM = dev.at()
       } finally {
         if (finish) profile = await finish()
       }
-      return { photo, inventory, intervals, sizes: [...sizes], name: stage.name, key, startM, endM, profile,
+      // Count the backing arrays after timing. Direction buckets only
+      // grow during a ride, so this includes previous camera positions.
+      // Exclude the source stands, shadow geometry and held props.
+      const crowdBuffers = { directions: 0, slots: 0, bytes: 0 }
+      root.traverse(m => {
+        if (!m.isInstancedMesh || !m.material?.userData?.rigidParts || !m.instanceColor ||
+            !m.parent?.isInstancedMesh || !m.parent.name.startsWith('Scenery · ')) return
+        crowdBuffers.directions++
+        crowdBuffers.slots += m.instanceMatrix.count
+        crowdBuffers.bytes += m.instanceMatrix.array.byteLength + m.instanceColor.array.byteLength
+      })
+      return { photo, inventory, held, railFans, crowdBuffers, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
+        startup: { setupMs, firstDrawMs, warmup },
+        graphics: {
+          theme: renderer.domElement.dataset.theme,
+          requested: options.benchmark.detail ?? 'auto', tier: detail.tier, post, effects,
+          viewport: [document.body.clientWidth, document.body.clientHeight], dpr: devicePixelRatio,
+          touch: navigator.maxTouchPoints > 0, shadowSize,
+        },
         ...(audioProbe && { audio: audioProbe.result() }),
         gpu: gpu.renderer, warmMs, durationMs, calls: Math.round(calls / intervals.length), triangles: Math.round(triangles / intervals.length) }
     }

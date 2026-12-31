@@ -1,7 +1,7 @@
 import type { ScenicStyle } from '../../packages/terrae-worlds/scenery'
 import { localProjection } from '@terrae/engine/routes'
 import { WorldRide } from '../lib/free-ride/world-ride'
-import { compiledWorld, stageApproach, routePoints, type Heading } from '../../packages/terrae-worlds'
+import { compiledWorld, parisRoute, stageApproach, routePoints, type Heading } from '../../packages/terrae-worlds'
 import type { ElevationPoint, RouteData } from '../types'
 
 export const SCENIC_ROUTES = [
@@ -52,6 +52,7 @@ export function scenicRoute(route: ScenicCourse, start?: Heading): RouteData {
   const totalDistance = route.sectorM && route.heights ? route.sectorM * (route.heights.length - 1) : route.km * 1000
   const proj = localProjection(route.lng, route.lat)
   const approach = stageApproach(typeof route.style === 'object' ? route.style.landmark : undefined, totalDistance, typeof route.style === 'object' && route.style.region === 'garraf')
+  const circuit = typeof route.style === 'object' && route.style.parisCircuit ? parisRoute(totalDistance) : undefined
   let x = 0
   let z = 0
   // Sample each timed sector on an even grid including its exact end, so
@@ -68,8 +69,10 @@ export function scenicRoute(route: ScenicCourse, start?: Heading): RouteData {
       const mix = route.sectorM ? sector - i : (1 - Math.cos(Math.PI * (sector - i))) / 2
       elevation = route.heights[i] * (1 - mix) + route.heights[i + 1] * mix + (route.sectorM ? 0 : 1.1 * Math.sin(s / 107))
     }
+    if (circuit) ({ x, z } = circuit(distance))
     const [lng, lat] = proj.toLngLat(x, z)
     elevationData.push({ lat, lng, elevation, distance })
+    if (circuit) continue
     const normal = route.id === 'tour-garraf'
       ? 0.51 * Math.cos(s / 94 + 0.95) - 0.17 * Math.sin(s / 43)
       :

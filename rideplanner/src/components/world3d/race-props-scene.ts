@@ -1,3 +1,4 @@
+import type { StageGuest as Guest, StageStands } from '../../../packages/terrae-worlds'
 import { windowRaceStructure } from './race-structure'
 // Race mode's props in the 3D world (race-mode-plan.md §3–4), drawn from lib/race/props.ts
 // (raceProps: a pure race state → props state). This file: the moto ardoisier, a race motorbike
@@ -5,7 +6,7 @@ import { windowRaceStructure } from './race-structure'
 // group it times (two draws: the bike and riders, with the wheels turned in the vertex shader;
 // the slate face and the plates, one canvas texture). The finish: the arch over our road with
 // its ARRIVÉE banner, the chequered line, barriers and a crowd along the last 200 m, and the
-// flamme rouge 1 km out (two draws, built once per race). The podium once the race is over:
+// flamme rouge 1 km out (built once per race). The podium once the race is over:
 // three steps past the line with the top three in their team kits holding flowers (two draws);
 // the world's camera orbits it (podiumFocus) with the free-look drag. Low-poly toon, vertex colours.
 
@@ -39,15 +40,20 @@ const REAR_X = -0.68
 /** Slate board: its middle in the moto's frame (facing back, -x), half sizes */
 const BOARD = { x: -0.92, y: 1.92, hw: 0.46, hh: 0.3 }
 
+const boxCorners = new THREE.BoxGeometry().toNonIndexed().attributes.position.array
+
 /** One geometry from primitives: positions, colours, and per vertex the wheel it turns with */
 class Kit {
+  private readonly corner = new THREE.Vector3()
   p: number[] = []
   c: number[] = []
   /** Wheel centre (x, y, z) and 1 for wheel vertices, 0 otherwise */
-  w: number[] = []
+  private w: number[] = []
   /** Applied after each part's own matrix (a posed body part), null: none */
   xf: THREE.Matrix4 | null = null
   add(geo: THREE.BufferGeometry, m: THREE.Matrix4, col: THREE.Color, wheel?: [number, number, number]): this {
+    // Allocate the optional wheel stream only on the motorbike.
+    if (wheel && !this.w.length) this.w = new Array(this.p.length / 3 * 4).fill(0)
     const g = geo.index ? geo.toNonIndexed() : geo
     g.applyMatrix4(m)
     if (this.xf) g.applyMatrix4(this.xf)
@@ -56,10 +62,25 @@ class Kit {
       this.p.push(pa[i], pa[i + 1], pa[i + 2])
       this.c.push(col.r, col.g, col.b)
       if (wheel) this.w.push(wheel[0], wheel[1], wheel[2], 1)
-      else this.w.push(0, 0, 0, 0)
+      else if (this.w.length) this.w.push(0, 0, 0, 0)
     }
     if (g !== geo) g.dispose()
     geo.dispose()
+    return this
+  }
+  // Hundreds of barrier tubes and panels are built together on approach.
+  // Emit the same flat face order without constructing UVs, indices or
+  // normals for each box. The combined mesh computes its normals once.
+  solidBox(w: number, h: number, d: number, matrix: THREE.Matrix4, col: THREE.Color) {
+    if (this.xf) return this.add(new THREE.BoxGeometry(w, h, d), matrix, col)
+    const p = this.corner
+    for (let i = 0; i < boxCorners.length; i += 3) {
+      p.set(Math.fround(w * boxCorners[i]), Math.fround(h * boxCorners[i + 1]), Math.fround(d * boxCorners[i + 2]))
+      p.applyMatrix4(matrix)
+      this.p.push(p.x, p.y, p.z)
+      this.c.push(col.r, col.g, col.b)
+      if (this.w.length) this.w.push(0, 0, 0, 0)
+    }
     return this
   }
   /** A box between two points (its long axis), `w` wide (z) and `t` thick */
@@ -68,17 +89,17 @@ class Kit {
     const len = d.length()
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize())
     const m = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
-    return this.add(new THREE.BoxGeometry(len, t, w), m, col)
+    return this.solidBox(len, t, w, m, col)
   }
   box(x: number, y: number, z: number, sx: number, sy: number, sz: number, col: THREE.Color, rotZ = 0): this {
     const m = new THREE.Matrix4().makeRotationZ(rotZ).setPosition(x, y, z)
-    return this.add(new THREE.BoxGeometry(sx, sy, sz), m, col)
+    return this.solidBox(sx, sy, sz, m, col)
   }
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3))
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3))
-    g.setAttribute('aWheel', new THREE.Float32BufferAttribute(this.w, 4))
+    if (this.w.length) g.setAttribute('aWheel', new THREE.Float32BufferAttribute(this.w, 4))
     g.computeVertexNormals()
     g.computeBoundingSphere()
     return g
@@ -359,7 +380,8 @@ const ARCH_H = 5.6
  * SPRINT and KOM banners (512 × 96 each); the climb categories HC, 1-4 (96 × 96 cells)
  */
 const ATLAS_W = 1024
-const ATLAS_H = 512
+const RAIL_Y = 512
+const ATLAS_H = RAIL_Y + 96
 const LINE_Y = 256
 const CAT_Y = 352
 const CATEGORIES = ['HC', '1', '2', '3', '4']
@@ -374,17 +396,90 @@ const hash = (i: number) => {
   return x - Math.floor(x)
 }
 
-export function drawBannerAtlas(ctx: CanvasRenderingContext2D, giro = false): void {
-  ctx.fillStyle = giro ? '#85134f' : '#1f4fa8'
-  ctx.fillRect(0, 0, ATLAS_W, 160)
-  ctx.fillStyle = giro ? '#ff95bf' : '#f2c21b'
-  ctx.fillRect(0, 0, ATLAS_W, 12)
-  ctx.fillRect(0, 148, ATLAS_W, 12)
-  ctx.fillStyle = '#ffffff'
+// Change the sign only once the rider has crossed the line. The same
+// physical banner is visible from both carriageways on all three passes.
+export function lapsToGo(finishM: number, lapM?: number, riderM = 0) {
+  return lapM ? Math.max(0, Math.min(2, Math.floor((finishM - riderM + 1) / lapM))) : 0
+}
+
+export function drawBannerAtlas(ctx: CanvasRenderingContext2D, giro = false, art?: StageStands['art'], laps = 0): void {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = 'bold 112px sans-serif'
-  ctx.fillText(giro ? 'ARRIVO' : 'ARRIVÉE', ATLAS_W / 2, 84)
+  // Four rail panels share the existing race atlas and mip chain.
+  // Leave the outer texels clear of lettering at grazing camera angles.
+  const night = giro ? '#511035' : '#102642'
+  const bright = giro ? '#ff8cb4' : '#ffcc21'
+  for (let tile = 0; tile < 4; tile++) {
+    const x = tile * 256
+    ctx.fillStyle = [bright, night, '#fff9ee', night][tile]
+    ctx.fillRect(x, RAIL_Y, 256, 96)
+    ctx.fillStyle = tile === 0 || tile === 2 ? night : bright
+    if (tile === 2 && art) {
+      // The regional silk is printed beside the road and on both uprights.
+      ctx.fillStyle = night
+      ctx.fillRect(x, RAIL_Y, 256, 96)
+      ctx.fillStyle = '#fff9ee'
+      ctx.fillRect(x + 54, RAIL_Y + 5, 148, 86)
+      art.flag(ctx, x + 58, RAIL_Y + 9, 140, 78)
+      for (const edge of [x + 18, x + 226]) {
+        ctx.fillStyle = bright
+        ctx.fillRect(edge, RAIL_Y + 8, 12, 80)
+      }
+    } else if (tile === 0 || tile === 3) {
+      ctx.font = 'italic 900 51px sans-serif'
+      const message = tile === 0 ? (giro ? 'FORZA!' : 'ALLEZ !') : art?.name ?? (giro ? 'ITALIA' : 'RÉGIONS')
+      ctx.fillText(message, x + 128, RAIL_Y + 51, 218)
+    } else {
+      for (let i = 0; i < 4; i++) {
+        const base = x + 16 + i * 54
+        ctx.fillStyle = i === 1 ? bright : tile === 1 ? '#fff9ee' : night
+        ctx.beginPath()
+        ctx.moveTo(base, RAIL_Y + 77)
+        ctx.lineTo(base + 28, RAIL_Y + 19)
+        ctx.lineTo(base + 59, RAIL_Y + 19)
+        ctx.lineTo(base + 31, RAIL_Y + 77)
+        ctx.fill()
+      }
+    }
+  }
+  ctx.fillStyle = night
+  ctx.fillRect(0, 0, ATLAS_W, 160)
+  ctx.fillStyle = bright
+  ctx.fillRect(0, 0, ATLAS_W, 9)
+  ctx.fillRect(0, 151, ATLAS_W, 9)
+  if (art) {
+    // Match the townspeople's colours to the finish. Keep the text clear of
+    // the atlas edges and leave uninterrupted space for long place names.
+    ctx.fillStyle = '#fff9ee'
+    ctx.fillRect(22, 23, 181, 114)
+    art.flag(ctx, 28, 29, 169, 102)
+    ctx.font = 'italic 900 78px sans-serif'
+    ctx.fillStyle = '#fff9ee'
+    ctx.fillText(laps === 2 ? '2 TOURS' : laps === 1 ? 'DERNIER TOUR' : giro ? 'ARRIVO' : 'ARRIVÉE', 407, 86, 340)
+    ctx.fillStyle = bright
+    ctx.fillRect(597, 32, 7, 96)
+    ctx.font = 'italic 900 88px sans-serif'
+    ctx.fillText(art.name, 802, 86, 362)
+  } else {
+    for (const sign of [-1, 1]) {
+      const edge = sign === 1 ? 0 : ATLAS_W
+      for (let i = 0; i < 3; i++) {
+        const x = edge + sign * (42 + i * 54)
+        ctx.fillStyle = i === 2 ? '#fff9ee' : bright
+        ctx.beginPath()
+        ctx.moveTo(x, 32)
+        ctx.lineTo(x + sign * 36, 32)
+        ctx.lineTo(x + sign * 72, 80)
+        ctx.lineTo(x + sign * 36, 128)
+        ctx.lineTo(x, 128)
+        ctx.lineTo(x + sign * 36, 80)
+        ctx.fill()
+      }
+    }
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'italic 900 106px sans-serif'
+    ctx.fillText(giro ? 'ARRIVO' : 'ARRIVÉE', ATLAS_W / 2, 84)
+  }
   // Chequers, 8 × 3
   for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
     ctx.fillStyle = (i + j) % 2 ? '#111111' : '#f4f4f2'
@@ -479,8 +574,18 @@ export interface LineGeometry {
 /** A gantry's line: a sprint, a KOM (its category), or a time trial's check (`category`: its number) */
 export type GantryLine = Omit<LineProp, 'kind'> & { kind: LineProp['kind'] | 'check' }
 
+// Keep the same seeded admissions, clothing and spaces at each rail.
+// Other race renderers still use the self-contained geometry below.
+function guest(at: number, side: number, height: number, shirt: THREE.Color, id: number): Guest {
+  return { at, side, height, shirt, clap: hash(id + 23) < .38, turn: .18 + .65 * hash(id + 27) }
+}
+
 /** A gantry over our road at a sprint, KOM or time-check line: two poles, the bar, the banner on both faces (the KOM with its category, the check with its number) */
-export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number, z: number) => number, giro = false, flags?: readonly string[]): LineGeometry {
+export function lineGeometry(
+  track: Track, line: GantryLine,
+  groundY: (x: number, z: number) => number, giro = false, flags?: readonly string[],
+  guests?: Guest[],
+): LineGeometry {
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
@@ -506,10 +611,10 @@ export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number
     k.add(new THREE.CylinderGeometry(0.1, 0.12, h + 0.6, 6), new THREE.Matrix4().setPosition(foot.x, g + h / 2 - 0.3, foot.z), FIN.pole)
   }
   const bar = new THREE.Matrix4().makeBasis(v(tx, 0, tz), v(0, 1, 0), v(rx, 0, rz)).setPosition(p.x, y + 5.7, p.z)
-  k.add(new THREE.BoxGeometry(0.1, 0.1, ARCH_HALF * 2), bar, FIN.pole)
+  k.solidBox(0.1, 0.1, ARCH_HALF * 2, bar, FIN.pole)
   // The banner's backing board
   const board = new THREE.Matrix4().makeBasis(v(tx, 0, tz), v(0, 1, 0), v(rx, 0, rz)).setPosition(p.x, y + 5.05, p.z)
-  k.add(new THREE.BoxGeometry(0.06, 1.1, 6.4), board, FIN.pole)
+  k.solidBox(0.06, 1.1, 6.4, board, FIN.pole)
   const kom = line.kind === 'kom'
   const check = line.kind === 'check'
   const num = check ? Math.max(1, Math.min(CHECK_NUMS, Number(line.category) || 1)) - 1 : -1
@@ -541,8 +646,8 @@ export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number
         v(centre.x + x * a - z * d, centre.y + h, centre.z + z * a + x * d)
       const basis = new THREE.Matrix4().makeBasis(v(x, 0, z), v(0, 1, 0), v(-z, 0, x))
       const box = (a: number, d: number, h: number, w: number, l: number, t: number, c: THREE.Color, lean = 0) => {
-        k.add(
-          new THREE.BoxGeometry(w, t, l),
+        k.solidBox(
+          w, t, l,
           basis
             .clone()
             .multiply(new THREE.Matrix4().makeRotationZ(lean))
@@ -570,7 +675,6 @@ export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number
         for (const pt of [A, B, E, A, E, D]) {
           k.p.push(pt.x, pt.y, pt.z)
           k.c.push(col.r, col.g, col.b)
-          k.w.push(0, 0, 0, 0)
         }
       }
     }
@@ -646,13 +750,16 @@ export function lineGeometry(track: Track, line: GantryLine, groundY: (x: number
           const cloth = hash(id + 5) < 0.3 ? ink : FIN.shirts[Math.floor(hash(id + 6) * FIN.shirts.length)]
           const skin = FIN.skin[Math.floor(hash(id + 16) * FIN.skin.length)]
           const y0 = a * Math.sin(pitch) - 0.075
-          box(a, l, y0 + 0.39 * h, 0.28, 0.24, 0.86 * h, FIN.legs[Math.floor(hash(id + 11) * FIN.legs.length)])
-          box(a, l, y0 + 1.12 * h, 0.43, 0.26, 0.65 * h, cloth)
-          k.add(new THREE.OctahedronGeometry(0.165, 0), new THREE.Matrix4().setPosition(point(a, l, y0 + 1.58 * h)), skin)
-          if (hash(id + 21) > 0.46) box(a, l, y0 + 1.71 * h, 0.33, 0.32, 0.109, cloth)
-          for (const j of [-1, 1]) {
-            const top = y0 + (hash(id + j) > 0.42 ? 1.83 : 1.04) * h
-            k.bar(point(a + j * 0.18, l, y0 + 1.28 * h), point(a + j * 0.34, l - side * 0.19, top), 0.095, 0.108, skin)
+          if (guests) guests.push(guest(s + a, l, h, cloth, id))
+          else {
+            box(a, l, y0 + 0.39 * h, 0.28, 0.24, 0.86 * h, FIN.legs[Math.floor(hash(id + 11) * FIN.legs.length)])
+            box(a, l, y0 + 1.12 * h, 0.43, 0.26, 0.65 * h, cloth)
+            k.add(new THREE.OctahedronGeometry(0.165, 0), new THREE.Matrix4().setPosition(point(a, l, y0 + 1.58 * h)), skin)
+            if (hash(id + 21) > 0.46) box(a, l, y0 + 1.71 * h, 0.33, 0.32, 0.109, cloth)
+            for (const j of [-1, 1]) {
+              const top = y0 + (hash(id + j) > 0.42 ? 1.83 : 1.04) * h
+              k.bar(point(a + j * 0.18, l, y0 + 1.28 * h), point(a + j * 0.34, l - side * 0.19, top), 0.095, 0.108, skin)
+            }
           }
           if (sign === 1 && i % 5 === -1 && i !== -21) {
             box(a, l, 1.93, 0.042, 0.044, 2.33, FIN.pole)
@@ -744,7 +851,11 @@ export function drawChalkAtlas(ctx: CanvasRenderingContext2D): void {
  * KOM summit mountain fans along both verges (70–130 m before the gantry) and painted tarmac
  * chalk messages across the road surface.
  */
-export function komSummitGeometry(track: Track, line: LineProp, groundY: (x: number, z: number) => number): LineGeometry {
+export function komSummitGeometry(
+  track: Track, line: LineProp,
+  groundY: (x: number, z: number) => number,
+  guests?: Guest[], finishM = Infinity,
+): LineGeometry {
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
@@ -760,7 +871,7 @@ export function komSummitGeometry(track: Track, line: LineProp, groundY: (x: num
   const W = (f: ReturnType<typeof frame>, along: number, l: number, y: number) => v(f.p.x + f.tx * along + f.rx * l, y, f.p.z + f.tz * along + f.rz * l)
   const boxAt = (f: ReturnType<typeof frame>, c: THREE.Vector3, hu: number, hv: number, hw: number, col: THREE.Color) => {
     const m = new THREE.Matrix4().makeBasis(v(f.tx, 0, f.tz), v(0, 1, 0), v(f.rx, 0, f.rz)).setPosition(c)
-    k.add(new THREE.BoxGeometry(hu * 2, hv * 2, hw * 2), m, col)
+    k.solidBox(hu * 2, hv * 2, hw * 2, m, col)
   }
   const chalkQuad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, cell: number) => {
     const colIdx = cell % 2
@@ -784,12 +895,21 @@ export function komSummitGeometry(track: Track, line: LineProp, groundY: (x: num
       const id = seed0 + idx * 7 + (side > 0 ? 3 : 0)
       if (hash(id) > busy) continue
       const lp = side * (3.6 + hash(id + 5) * 0.85)
-      const pp = W(f, (hash(id + 2) - 0.5) * 1.4, lp, 0)
+      const along = (hash(id + 2) - 0.5) * 1.4
+      const pp = W(f, along, lp, 0)
       const roadY = f.p.y + roadProfileY(lp, 3)
       const gy = Math.max(groundY(pp.x, pp.z), roadY - 0.4)
       const tall = 0.92 + hash(id + 11) * 0.18
       const polka = hash(id + 29) < 0.22
       const shirt = polka ? FIN.red : FIN.shirts[Math.floor(hash(id + 13) * FIN.shirts.length)]
+      if (guests) {
+        // At summit finishes the last 200 metres already have rails
+        // and two rows of finish supporters. Stand behind both.
+        const gap = finishM - s
+        const lane = gap <= BARRIER_M && gap >= -30 ? side * ((gap < 90 ? 5.9 : 5.15) + hash(id + 5)*.24) : lp
+        guests.push(guest(s + along, lane, tall, shirt, id))
+        continue
+      }
       boxAt(f, v(pp.x, gy + 0.42 * tall, pp.z), 0.11, 0.42 * tall, 0.16, FIN.legs[Math.floor(hash(id + 17) * FIN.legs.length)])
       boxAt(f, v(pp.x, gy + 1.1 * tall, pp.z), 0.13, 0.28 * tall, 0.21, shirt)
       k.add(new THREE.OctahedronGeometry(0.13, 0), new THREE.Matrix4().setPosition(pp.x, gy + 1.52 * tall, pp.z), FIN.skin[Math.floor(hash(id + 19) * FIN.skin.length)])
@@ -850,7 +970,7 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
   const P = (front: number, left: number, y: number) => v(p.x + fx * front + lx * left, y, p.z + fz * front + lz * left)
   const box = (c: THREE.Vector3, hf: number, hv: number, hl: number, col: THREE.Color) => {
     const m = new THREE.Matrix4().makeBasis(v(fx, 0, fz), v(0, 1, 0), v(lx, 0, lz)).setPosition(c)
-    k.add(new THREE.BoxGeometry(hf * 2, hv * 2, hl * 2), m, col)
+    k.solidBox(hf * 2, hv * 2, hl * 2, m, col)
   }
   const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, u0: number, v0: number, u1: number, v1: number) => {
     const U = (u: number) => u / ATLAS_W
@@ -938,13 +1058,22 @@ export interface FinishGeometry {
  * shoulders over the last BARRIER_M with a crowd behind them, and the flamme rouge gantry at
  * `flammeM` with its red triangle hanging over the road
  */
-export function finishGeometry(track: Track, finishM: number, flammeM: number, groundY: (x: number, z: number) => number): FinishGeometry {
+export function finishGeometry(
+  track: Track, finishM: number, flammeM: number,
+  groundY: (x: number, z: number) => number,
+  guests?: Guest[], stands?: StageStands, giro = false, summit = false,
+): FinishGeometry {
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
   const frame = (s: number) => {
-    const p = trackAt(track, s)
-    const [tx, tz] = tangentAt(track, s, 4)
+    // trackAt clamps at the line. Continue the rails along the same
+    // scenic run-out as the fans instead of stacking 14 panels at s=total.
+    const extra = stands && s > track.total
+    const road = extra ? stands.track : track
+    const at = extra ? stands.offset + s : s
+    const p = trackAt(road, at)
+    const [tx, tz] = tangentAt(road, at, 4)
     // Right of travel: (-tz, tx)
     return { p, tx, tz, rx: -tz, rz: tx }
   }
@@ -953,7 +1082,7 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
   /** A box with its own axes along the road (u), up, across (w), centred at c */
   const boxAt = (f: ReturnType<typeof frame>, c: THREE.Vector3, hu: number, hv: number, hw: number, col: THREE.Color) => {
     const m = new THREE.Matrix4().makeBasis(v(f.tx, 0, f.tz), v(0, 1, 0), v(f.rx, 0, f.rz)).setPosition(c)
-    k.add(new THREE.BoxGeometry(hu * 2, hv * 2, hw * 2), m, col)
+    k.solidBox(hu * 2, hv * 2, hw * 2, m, col)
   }
   const texQuad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, u0: number, v0: number, u1: number, v1: number) => {
     // a b c d counter-clockwise from the viewer, a bottom-left; u, v in atlas pixels (v down)
@@ -968,18 +1097,38 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
   // ---- the arch ----
   const f = frame(finishM)
   const road = f.p.y
+  // The climb sign hangs at 5.55 m. Give a summit finish enough
+  // clearance to show both the category and the finish lettering.
+  const beamY = road + ARCH_H + (summit ? 1 : 0)
+  const frameInk = stands ? C(giro ? '#511035' : '#102642') : FIN.archDark
+  const highlight = C(giro ? '#ff8cb4' : '#ffcc21')
   for (const side of [-1, 1]) {
     const foot = W(f, 0, side * ARCH_HALF, 0)
     const g = Math.min(road, groundY(foot.x, foot.z))
-    const h = road + ARCH_H - g
-    const m = new THREE.Matrix4().setPosition(foot.x, g + h / 2 - 0.4, foot.z)
-    k.add(new THREE.CylinderGeometry(0.42, 0.5, h + 0.8, 10), m, FIN.arch)
+    const h = beamY - g
+    if (stands) {
+      const column = (y: number, height: number, w: number, col: THREE.Color) =>
+        boxAt(f, v(foot.x, y, foot.z), w, height, w, col)
+      column(g + h / 2 - .4, h / 2 + .4, .44, frameInk)
+      column(beamY - 1.18, .64, .48, highlight)
+      column(road + .92, .74, .48, highlight)
+      if (stands.art) {
+        const panel = (dx: number, y: number) => W(f, -.455, side * ARCH_HALF + dx, road + y)
+        texQuad(panel(-.41, 2.26), panel(.41, 2.26), panel(.41, 2.76), panel(-.41, 2.76),
+          512 + 57, RAIL_Y + 8, 512 + 199, RAIL_Y + 88)
+      }
+      for (const offset of [1.97, 2.19, 2.41]) column(beamY - offset, .048, .46, highlight)
+      column(beamY + .15, .81, .59, frameInk)
+      column(beamY + .95, .09, .61, highlight)
+    } else {
+      const m = new THREE.Matrix4().setPosition(foot.x, g + h / 2 - .4, foot.z)
+      k.add(new THREE.CylinderGeometry(.42, .5, h + .8, 10), m, FIN.arch)
+    }
     boxAt(f, v(foot.x, g + 0.25, foot.z), 0.7, 0.35, 0.7, FIN.base)
   }
-  const beamY = road + ARCH_H
-  boxAt(f, v(f.p.x, beamY, f.p.z), 0.45, 0.6, ARCH_HALF + 0.4, FIN.archDark)
+  boxAt(f, v(f.p.x, beamY, f.p.z), 0.45, 0.6, ARCH_HALF + 0.4, frameInk)
   // The banner on both faces: facing the riders coming in (-u) and the other way
-  const hw = ARCH_HALF - 0.2
+  const hw = ARCH_HALF - (stands?.art ? .64 : .2)
   for (const face of [-1, 1]) {
     const o = face * 0.47
     const bl = W(f, o, face < 0 ? -hw : hw, beamY - 0.55)
@@ -998,14 +1147,23 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
   const callers: Caller[] = []
   // ---- barriers and the crowd, the last BARRIER_M (and 30 m past the line) ----
   for (let s0 = finishM - BARRIER_M; s0 < finishM + 30; s0 += BARRIER_LEN) {
+    // The approach joins the right bank of the avenue before lap one.
+    // Leave the opening free, including the feet of the first rail.
+    const junction = stands?.circuit
     const fb = frame(s0 + BARRIER_LEN / 2)
     for (const side of [-1, 1]) {
+      if (junction && side > 0 && finishM - s0 > junction.line - junction.merge - 6) continue
       const l = side * BARRIER_LANE
       const y0 = fb.p.y + roadProfileY(l, 3)
       const n = Math.round(s0 / BARRIER_LEN)
       // Frame, sponsor panel, feet
       boxAt(fb, W(fb, 0, l, y0 + 1.05), BARRIER_LEN / 2 - 0.05, 0.03, 0.03, FIN.barrier)
-      boxAt(fb, W(fb, 0, l, y0 + 0.62), BARRIER_LEN / 2 - 0.08, 0.36, 0.02, FIN.panels[n % FIN.panels.length])
+      if (stands) {
+        const edge = (along: number, height: number) => W(fb, along * side, l, y0 + height)
+        const tile = ((n % 8) + 8) % 8
+        const u = (stands.art ? [0, 1, 3, 2, 0, 0, 3, 2] : [0, 0, 1, 3, 3, 2, 0, 1])[tile] * 256
+        texQuad(edge(1.02, .26), edge(-1.02, .26), edge(-1.02, .98), edge(1.02, .98), u + 3, RAIL_Y + 3, u + 253, RAIL_Y + 93)
+      } else boxAt(fb, W(fb, 0, l, y0 + 0.62), BARRIER_LEN / 2 - 0.08, 0.36, 0.02, FIN.panels[n % FIN.panels.length])
       for (const e of [-1, 1]) boxAt(fb, W(fb, e * (BARRIER_LEN / 2 - 0.08), l, y0 + 0.52), 0.025, 0.52, 0.025, FIN.barrier)
       // Two rows of people behind, thinning away from the line
       const busy = 1 - (finishM - s0) / (BARRIER_M * 1.6)
@@ -1027,6 +1185,10 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
             callers.push({ s: station, x: pp.x, y: gy + 1.52 * tall, z: pp.z, index: Math.round(finishM / 37) + callers.length })
           }
           const shirt = FIN.shirts[Math.floor(hash(id + 13) * FIN.shirts.length)]
+          if (guests) {
+            guests.push(guest(s0 + BARRIER_LEN / 2 + along, lp, tall, shirt, id))
+            continue
+          }
           boxAt(fb, v(pp.x, gy + 0.42 * tall, pp.z), 0.11, 0.42 * tall, 0.16, FIN.legs[Math.floor(hash(id + 17) * FIN.legs.length)])
           boxAt(fb, v(pp.x, gy + 1.1 * tall, pp.z), 0.13, 0.28 * tall, 0.21, shirt)
           const skin = FIN.skin[Math.floor(hash(id + 19) * FIN.skin.length)]
@@ -1076,6 +1238,8 @@ export function finishGeometry(track: Track, finishM: number, flammeM: number, g
 
 type Vec = { x: number; y: number; z: number }
 export interface RacePropsScene {
+  /** Material layouts for the finish, intermediate sprints and climb banners. */
+  shaderSamples(): THREE.Mesh[]
   coast: RaceProps['coast']
   camera(s: number, rider: Vec, pos: Vec, look: Vec, drag: Parameters<typeof orbit>[3], aspect: number, still: boolean): ReturnType<typeof orbit> | null
   /** Once a frame: the props now (null: none), seconds since the last frame, reduced motion */
@@ -1261,7 +1425,12 @@ export function raceCoverage(
   }
 }
 
-export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, groundY: (x: number, z: number) => number = () => -Infinity, seg = 1, flags?: readonly string[]): RacePropsScene {
+export function buildRaceProps(
+  scene: THREE.Scene, track: Track, toon: Toon,
+  groundY: (x: number, z: number) => number = () => -Infinity,
+  seg = 1, flags?: readonly string[],
+  upload?: (texture: THREE.Texture) => void, stands?: StageStands, mount?: (group: THREE.Group) => void,
+): RacePropsScene {
   const group = new THREE.Group()
   group.visible = false
   scene.add(group)
@@ -1299,8 +1468,10 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   atlas.width = ATLAS_W
   atlas.height = ATLAS_H
   const actx = atlas.getContext('2d')
-  let giroAtlas = false
-  if (actx) drawBannerAtlas(actx)
+  let uploadedAtlas = -1
+  let lapAtlas = 0
+  let giroAtlas = stands?.art?.giro ?? false
+  if (actx) drawBannerAtlas(actx, giroAtlas, stands?.art)
   const atlasTex = new THREE.CanvasTexture(atlas)
   atlasTex.colorSpace = THREE.SRGBColorSpace
   atlasTex.anisotropy = 4
@@ -1314,6 +1485,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
   const chalkTex = new THREE.CanvasTexture(chalkCanvas)
   chalkTex.colorSpace = THREE.SRGBColorSpace
   chalkTex.anisotropy = 4
+  let uploadedChalk = false
   const chalkMat = toon({ map: chalkTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })
   const MAX_CARS = 3
   const carGeo = roadTeamCarGeometry()
@@ -1355,7 +1527,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       const box = (lane: number, height: number, width: number, h: number, colour: string) => {
         const m = new THREE.Matrix4().makeBasis(v(x,0,z),v(0,1,0),v(-z,0,x))
         m.setPosition(p.x-z*lane,p.y+height,p.z+x*lane)
-        kit.add(new THREE.BoxGeometry(1,h,width),m,C(colour))
+        kit.solidBox(1,h,width,m,C(colour))
       }
       if (start) for (const side of [-1,1]) box(side*ARCH_HALF,2.4,.75,6,'#f9fafb')
       const stripes = props.championshipNation ? NATIONAL_KITS[props.championshipNation].slice(1) : RAINBOW
@@ -1368,9 +1540,24 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     arches.userData.kind = 'race-props'
     scene.add(arches)
   }
-  let finish: { callers: Caller[]; key: string; solid: THREE.Mesh; tex: THREE.Mesh; centre: THREE.Vector3; finishM: number; flammeM: number } | null = null
+  function addStand(guests?: Guest[]) {
+    if (!stands || !guests?.length) return
+    const stand = stands.create(guests)
+    if (mount) mount(stand)
+    else scene.add(stand)
+    return stand
+  }
+  function dropStand(stand?: THREE.Group) {
+    if (!stand) return
+    stand.removeFromParent()
+    stand.traverse(o => {
+      if (o instanceof THREE.InstancedMesh) o.dispose()
+    })
+  }
+  let finish: { stand?: THREE.Group; callers: Caller[]; key: string; solid: THREE.Mesh; tex: THREE.Mesh; centre: THREE.Vector3; finishM: number; flammeM: number } | null = null
   const dropFinish = () => {
     if (!finish) return
+    dropStand(finish.stand)
     scene.remove(finish.solid, finish.tex)
     finish.solid.geometry.dispose()
     finish.tex.geometry.dispose()
@@ -1381,31 +1568,38 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       dropFinish()
       return
     }
-    const key = `${Math.round(props.finishM)}:${Math.round(props.flammeRougeM)}`
+    const giro = props.jerseyPalette === 'giro'
+    const summit = !!stands && !!props.lines?.some(line => line.kind === 'kom' && Math.abs(line.atM - props.finishM) < 8)
+    const key = `${Math.round(props.finishM)}:${Math.round(props.flammeRougeM)}:${giro}:${summit}`
     if (finish && finish.key !== key) dropFinish()
     if (!finish) {
       const p = trackAt(track, props.finishM)
       const q = trackAt(track, props.flammeRougeM)
       if (Math.min(Math.hypot(p.x - cam.x, p.z - cam.z), Math.hypot(q.x - cam.x, q.z - cam.z)) > 3000) return
-      const g = finishGeometry(track, props.finishM, props.flammeRougeM, groundY)
+      const guests: Guest[] | undefined = stands ? [] : undefined
+      const g = finishGeometry(track, props.finishM, props.flammeRougeM, groundY, guests, stands, giro, summit)
       const solid = new THREE.Mesh(g.solid, finishSolidMat)
       windowRaceStructure(solid)
       const tex = new THREE.Mesh(g.textured, finishTexMat)
+      // Let the opaque panels cover the lower rows before shading the fans.
+      if (stands) tex.renderOrder = -.25
       solid.userData.caster = true
       solid.userData.kind = 'race-props'
       tex.userData.kind = 'race-props'
       scene.add(solid, tex)
-      finish = { key, solid, tex, callers: g.callers, centre: g.centre, finishM: props.finishM, flammeM: props.flammeRougeM }
+      finish = { stand: addStand(guests), key, solid, tex, callers: g.callers, centre: g.centre, finishM: props.finishM, flammeM: props.flammeRougeM }
     }
     // Drawn within 3 km of the arch (the flamme rouge is 1 km out)
     const on = Math.hypot(finish.centre.x - cam.x, finish.centre.z - cam.z) < 3000
+    if (finish.stand) finish.stand.visible = on
     finish.solid.visible = on
     finish.tex.visible = on
   }
   // Sprint and KOM gantries: built for the race's lines, drawn within 1.5 km
-  let gantries: { key: string; items: Array<{ solid: THREE.Mesh; tex: THREE.Mesh; extraSolid?: THREE.Mesh; extraTex?: THREE.Mesh; centre: THREE.Vector3; dir: THREE.Vector3 }> } | null = null
+  let gantries: { key: string; items: Array<{ stand?: THREE.Group; solid: THREE.Mesh; tex: THREE.Mesh; extraSolid?: THREE.Mesh; extraTex?: THREE.Mesh; centre: THREE.Vector3; dir: THREE.Vector3 }> } | null = null
   const dropGantries = () => {
     for (const g of gantries?.items ?? []) {
+      dropStand(g.stand)
       scene.remove(g.solid, g.tex)
       g.solid.geometry.dispose()
       g.tex.geometry.dispose()
@@ -1420,23 +1614,32 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     }
     gantries = null
   }
-  const placeGantries = (props: RaceProps | null, cam: THREE.Vector3) => {
+  const placeGantries = (props: RaceProps | null, cam: THREE.Vector3, riderM?: number) => {
     // The sprint and KOM lines, and a time trial's checks
     const lines: GantryLine[] = [...(props?.lines ?? []), ...(props?.tt?.checkpoints ?? []).map((c) => ({ id: `check-${c.n}`, kind: 'check' as const, atM: c.atM, category: String(c.n) }))]
     const giro = props?.jerseyPalette === 'giro'
-    if (actx && props && giroAtlas !== giro) {
+    const laps = props ? lapsToGo(props.finishM, stands?.circuit?.lap, riderM) : 0
+    if (actx && props && (giroAtlas !== giro || lapAtlas !== laps)) {
       giroAtlas = giro
-      drawBannerAtlas(actx, giro)
+      lapAtlas = laps
+      drawBannerAtlas(actx, giro, stands?.art, laps)
       atlasTex.needsUpdate = true
     }
-    const key = (giro ? 'giro:' : '') + lines.map((l) => `${l.id}:${Math.round(l.atM)}:${l.kind}${l.category ?? ''}`).join(',')
+    // Settle the palette before uploading. Otherwise the first glimpse of
+    // a gantry forces two canvas transfers and mipmap builds mid-climb.
+    if (upload && props && uploadedAtlas !== atlasTex.version) {
+      upload(atlasTex)
+      uploadedAtlas = atlasTex.version
+    }
+    const key = (stands && props ? props.finishM + ':' : '') + (giro ? 'giro:' : '') + lines.map((l) => `${l.id}:${Math.round(l.atM)}:${l.kind}${l.category ?? ''}`).join(',')
     if (gantries && gantries.key !== key) dropGantries()
     if (!lines.length) return
     if (!gantries) {
       gantries = {
         key,
         items: lines.map((l) => {
-          const g = lineGeometry(track, l, groundY, giro, flags)
+          const guests: Guest[] | undefined = stands ? [] : undefined
+          const g = lineGeometry(track, l, groundY, giro, flags, guests)
           const solid = new THREE.Mesh(g.solid, finishSolidMat)
           windowRaceStructure(solid)
           const tex = new THREE.Mesh(g.textured, finishTexMat)
@@ -1447,7 +1650,11 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
           let extraSolid: THREE.Mesh | undefined
           let extraTex: THREE.Mesh | undefined
           if (l.kind === 'kom') {
-            const ks = komSummitGeometry(track, { id: l.id, kind: 'kom', atM: l.atM, ...(l.category ? { category: l.category } : {}) }, groundY)
+            if (upload && !uploadedChalk) {
+              upload(chalkTex)
+              uploadedChalk = true
+            }
+            const ks = komSummitGeometry(track, { id: l.id, kind: 'kom', atM: l.atM, ...(l.category ? { category: l.category } : {}) }, groundY, guests, props?.finishM)
             extraSolid = new THREE.Mesh(ks.solid, finishSolidMat)
             extraTex = new THREE.Mesh(ks.textured, chalkMat)
             extraSolid.userData.caster = true
@@ -1456,7 +1663,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
             scene.add(extraSolid, extraTex)
           }
           const [dx, dz] = tangentAt(track, Math.max(0, Math.min(track.total, l.atM)), 4)
-          return { solid, tex, extraSolid, extraTex, centre: g.centre, dir: v(dx, 0, dz) }
+          return { stand: addStand(guests), solid, tex, extraSolid, extraTex, centre: g.centre, dir: v(dx, 0, dz) }
         }),
       }
     }
@@ -1464,6 +1671,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       const on = Math.hypot(g.centre.x - cam.x, g.centre.z - cam.z) < 1500
       g.solid.visible = on
       g.tex.visible = on
+      if (g.stand) g.stand.visible = on
       if (g.extraSolid) g.extraSolid.visible = on
       if (g.extraTex) g.extraTex.visible = on
     }
@@ -1554,6 +1762,26 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
     x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k,
   })
   return {
+    // The gantries are built only as the rider approaches them. Queue
+    // their real materials with the matching vertex layouts at load time.
+    // These stand-ins borrow existing geometry and never enter the scene.
+    shaderSamples() {
+      // The motorbike and slate have animated morph targets. Borrow
+      // only the static attributes or Three will link a second program.
+      const layout = (g: THREE.BufferGeometry) => {
+        const sample = new THREE.BufferGeometry()
+        for (const name of ['position', 'normal', 'color', 'uv']) {
+          if (g.hasAttribute(name)) sample.setAttribute(name, g.getAttribute(name))
+        }
+        return sample
+      }
+      const textured = layout(board.geometry)
+      return [
+        new THREE.Mesh(layout(motoGeo), finishSolidMat),
+        new THREE.Mesh(textured, finishTexMat),
+        new THREE.Mesh(textured, chalkMat),
+      ]
+    },
     setWords(w) {
       words = w
       written = ''
@@ -1606,7 +1834,7 @@ export function buildRaceProps(scene: THREE.Scene, track: Track, toon: Toon, gro
       placeWorldArches(props)
       placeFinish(approaching ? props : null, cam)
       placePodium(props)
-      placeGantries(props, cam)
+      placeGantries(props, cam, riderM)
       placeCars(props, cam)
       const spot = props?.moto ?? null
       if (spot) write(slateText(spot.slate, words))

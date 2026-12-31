@@ -5,7 +5,7 @@ import { useFacingInstances } from './facing-instances'
 // World tiles and course sectors own their own animation, LOD and culling.
 // Once Three has accepted a stand, submit it together with the other visible
 // stands of the same model. Keep the unmodified sources for the light's view.
-const capacity = 1024
+const pageSize = 1024
 type Mesh = THREE.InstancedMesh
 type Geometry = THREE.BufferGeometry
 type Slot = { id: number; offset: number; count: number; matrices: number; colors: number; fade: number }
@@ -22,47 +22,96 @@ function compatible(source: Geometry, view: Geometry) {
   return n === Object.keys(view.attributes).length
 }
 
-// Large, overlapping tree crowns can cover the same pixel many times.
-// Write the closest canopy depth first. Both draws use identical vertex
-// code, including wind, and the same index and transform buffers. Only
-// the colour pass samples bark, needles, brush marks and moving shadows.
-function canopyDepth(draw: Mesh, leaves: THREE.MeshLambertMaterial, eye: THREE.Vector3) {
-  const geo = draw.geometry
-  const depth = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, colorWrite: false })
-  depth.customProgramCacheKey = () => 'canopy-depth-' + leaves.customProgramCacheKey()
+// Overlapping tree crowns and dense city blocks shade the same pixels
+// many times. Prime depth with the original vertex shader and transforms.
+// Only the colour pass samples bark, stone, paint and moving shadows.
+function depthMaterial(surface: THREE.MeshLambertMaterial) {
+  const depth = new THREE.MeshLambertMaterial({
+    vertexColors: surface.vertexColors,
+    flatShading: surface.flatShading,
+    colorWrite: false,
+  })
+  depth.customProgramCacheKey = () => 'scenery-depth-' + surface.customProgramCacheKey()
   depth.onBeforeCompile = (shader, renderer) => {
-    leaves.onBeforeCompile(shader, renderer)
+    surface.onBeforeCompile(shader, renderer)
     shader.fragmentShader = 'void main() { gl_FragColor = vec4(0.0); }'
   }
+  return depth
+}
+
+function sceneryDepth(
+  draw: Mesh,
+  surface: THREE.MeshLambertMaterial,
+  eye: THREE.Vector3,
+  shared?: THREE.MeshLambertMaterial,
+) {
+  const house = draw.geometry.hasAttribute('aPane')
+  const walls = !shared || house
+  const depth = shared ?? depthMaterial(surface)
+  const geo = draw.geometry
   const cover = new THREE.InstancedMesh(geo, depth, 0)
-  cover.name = 'Canopy depth'
+  // Shader preparation runs before the first sector has been clipped.
+  // Advertise the RGB instance layout even before the draw has a buffer.
+  cover.instanceColor = draw.instanceColor ?? new THREE.InstancedBufferAttribute(new Float32Array(0), 3)
+  cover.name = walls ? 'Facade depth' : 'Canopy depth'
   cover.matrixAutoUpdate = cover.matrixWorldAutoUpdate = false
-  cover.instanceMatrix = draw.instanceMatrix
-  cover.instanceColor = draw.instanceColor
   cover.matrixWorld = draw.matrixWorld
   cover.renderOrder = draw.renderOrder - 0.001
   cover.intersectsFrustum = () => {
-    // Thin or distant stands cost less to draw directly. This estimate
-    // affects only whether to prefill depth, never which trees are drawn.
-    if (draw.count < 24 || !Number.isFinite(eye.x) || draw.material !== leaves || leaves.wireframe) return false
-    // A lone tree beside the road does not justify another pass over a
-    // whole hillside. Look for a cluster within the first 65 metres.
-    let nearby = 0
-    const a = draw.instanceMatrix.array
-    for (let i = 12; i < draw.count * 16; i += 16) {
-      const dx = a[i] - eye.x,
-        dz = a[i + 2] - eye.z
-      if (dx * dx + dz * dz < 65 * 65 && ++nearby >= 16) {
-        cover.count = draw.count
-        cover.boundingSphere = draw.boundingSphere
-        return true
+    if (!Number.isFinite(eye.x) || draw.material !== surface || surface.wireframe) return false
+    if (walls) {
+      // Only solid walls on the camera pass. Each sector allocates its
+      // clipped instance buffer lazily, so borrow it after culling.
+      if (
+        draw.count < (house ? 1 : 768) ||
+        surface.transparent ||
+        surface.alphaTest ||
+        surface.alphaHash ||
+        !surface.visible ||
+        !surface.depthWrite ||
+        !surface.depthTest ||
+        surface.depthFunc !== THREE.LessEqualDepth ||
+        surface.polygonOffset ||
+        surface.side !== THREE.FrontSide ||
+        surface.clippingPlanes
+      )
+        return false
+      // At street level a single house can cover a quarter of the
+      // image. Test for a nearby wall before repeating the vertex pass.
+      if (house) {
+        const a = draw.instanceMatrix.array
+        let close = false
+        for (let i = 12; i < draw.count * 16; i += 16) {
+          const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
+          if (dx * dx + dz * dz < 45 * 45) {
+            close = true
+            break
+          }
+        }
+        if (!close) return false
       }
+    } else {
+      // A lone tree beside the road does not justify another pass over a
+      // whole hillside. Look for a cluster within the first 65 metres.
+      if (draw.count < 24) return false
+      let nearby = 0
+      const a = draw.instanceMatrix.array
+      for (let i = 12; i < draw.count * 16; i += 16) {
+        const dx = a[i] - eye.x,
+          dz = a[i + 2] - eye.z
+        if (dx * dx + dz * dz < 65 * 65 && ++nearby >= 16) break
+      }
+      if (nearby < 16) return false
     }
-    return false
+    cover.instanceMatrix = draw.instanceMatrix
+    cover.instanceColor = draw.instanceColor
+    cover.count = draw.count
+    cover.boundingSphere = draw.boundingSphere
+    return true
   }
   draw.add(cover)
   draw.addEventListener('dispose', () => {
-    depth.dispose()
+    if (!shared) depth.dispose()
     cover.dispose()
   })
 }
@@ -74,7 +123,7 @@ class DrawPage {
   private readonly slots: Slot[] = []
   private used = 0
 
-  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial) {
+  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial, capacity: number) {
     this.material = material
     const geo = new THREE.BufferGeometry()
     for (const [key, attribute] of Object.entries(mesh.geometry.attributes)) {
@@ -105,7 +154,7 @@ class DrawPage {
     const draw = this.draw
     const offset = draw.count
     const count = source.count
-    if (count + offset > capacity || this.material !== material || draw.renderOrder !== source.renderOrder) return false
+    if (count + offset > draw.instanceMatrix.count || this.material !== material || draw.renderOrder !== source.renderOrder) return false
     if (offset > 0) {
       if (draw.receiveShadow !== source.receiveShadow || !draw.matrixWorld.equals(source.matrixWorld)) return false
     } else {
@@ -154,11 +203,16 @@ export class SceneryDraws extends THREE.Group {
   private readonly tracked = new WeakSet<Mesh>()
   private readonly views = new WeakMap<Geometry, DrawPage[]>()
   private active = false
+  private readonly projection = new THREE.Vector4(0, 0, 0, 0)
   private readonly eye = new THREE.Vector3(NaN, 0, 0)
 
   private readonly light: THREE.Frustum
 
   private readonly prefill: boolean
+  private readonly depthSamples = new Map<
+    THREE.MeshLambertMaterial,
+    THREE.InstancedMesh<Geometry, THREE.MeshLambertMaterial>
+  >()
 
   constructor(light: THREE.Frustum, prefill = false) {
     super()
@@ -167,7 +221,15 @@ export class SceneryDraws extends THREE.Group {
     this.visible = false
   }
 
-  begin(camera?: THREE.Camera) {
+  begin(camera?: THREE.Camera, height = 0) {
+    // Scale view depth by the focal length in pixels. Re-evaluate for
+    // every camera, including telephoto and rotated broadcast views.
+    if (camera instanceof THREE.PerspectiveCamera && height > 0) {
+      const m = camera.matrixWorldInverse.elements
+      this.projection
+        .set(-m[2], -m[6], -m[10], -m[14])
+        .multiplyScalar(2 / (height * camera.projectionMatrix.elements[5]))
+    } else this.projection.set(0, 0, 0, 0)
     if (camera instanceof THREE.PerspectiveCamera && !(camera instanceof THREE.ArrayCamera))
       this.eye.setFromMatrixPosition(camera.matrixWorld)
     else this.eye.x = NaN
@@ -179,6 +241,23 @@ export class SceneryDraws extends THREE.Group {
     this.visible = this.active = false
   }
 
+  // Camera pages first appear during culling. Expose a zero-length sample
+  // with the exact instancing layout to the opening shader compilation.
+  // Never attach it to the scene or allocate a full page for an unseen model.
+  private sharedDepth(surface: THREE.MeshLambertMaterial, geometry: Geometry) {
+    let sample = this.depthSamples.get(surface)
+    if (!sample) {
+      sample = new THREE.InstancedMesh(geometry, depthMaterial(surface), 0)
+      sample.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(0), 3)
+      this.depthSamples.set(surface, sample)
+    }
+    return sample.material
+  }
+
+  shaderSamples() {
+    return Array.from(this.depthSamples.values())
+  }
+
   track(mesh: Mesh) {
     if (this.tracked.has(mesh) || !mesh.frustumCulled || mesh.morphTexture) return
     if (!mesh.geometry.hasAttribute('aFade') && !mesh.userData.sharedScenery) return
@@ -188,6 +267,29 @@ export class SceneryDraws extends THREE.Group {
     )
       return
     this.tracked.add(mesh)
+    const leaves = mesh.material
+    if (
+      this.prefill &&
+      leaves instanceof THREE.MeshLambertMaterial &&
+      leaves.userData.isFoliage &&
+      leaves.userData.fullCoverage instanceof THREE.MeshLambertMaterial &&
+      mesh.geometry.hasAttribute('aLeaf') &&
+      mesh.geometry.hasAttribute('aFade')
+    )
+      this.sharedDepth(leaves.userData.fullCoverage, mesh.geometry)
+    if (this.prefill && leaves instanceof THREE.MeshLambertMaterial && mesh.geometry.hasAttribute('aPane'))
+      this.sharedDepth(leaves, mesh.geometry)
+    // The camera-only wall batch uses BoxGeometry's six face groups and
+    // stays outside the merged pages. Its sibling handles sun shadows.
+    if (
+      this.prefill &&
+      mesh.name === 'box/view' &&
+      mesh.geometry instanceof THREE.BoxGeometry &&
+      mesh.parent instanceof THREE.InstancedMesh &&
+      mesh.parent.count >= 960 &&
+      mesh.material instanceof THREE.MeshLambertMaterial
+    )
+      sceneryDepth(mesh, mesh.material, this.eye)
     const accepts = mesh.intersectsFrustum
     mesh.intersectsFrustum = (view) => {
       if (!accepts.call(mesh, view)) return false
@@ -210,7 +312,7 @@ export class SceneryDraws extends THREE.Group {
       mesh.instanceMatrix.meshPerAttribute !== 1 ||
       mesh.layers.mask !== 1 ||
       !mesh.count ||
-      mesh.count > capacity
+      (mesh.count > pageSize && !mesh.geometry.userData.crowd)
     )
       return false
     const g = mesh.geometry
@@ -240,10 +342,16 @@ export class SceneryDraws extends THREE.Group {
     const solid = fade && fade.getX(0) === 1 && m.userData.fullCoverage
     const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
     for (const page of pages) if (page.append(mesh, material)) return true
-    const page = new DrawPage(mesh, material)
-    if (this.prefill && solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)
-      canopyDepth(page.draw, material, this.eye)
-    if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade) useFacingInstances(page.draw, this.eye)
+    // A long straight can bring more than one normal page of supporters
+    // into the same view. Keep the camera-facing meshes active through
+    // that threshold. Allocate for this stand only, including after a
+    // camera cut. Other scenery still uses the fixed-size pages.
+    const capacity = mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
+    const page = new DrawPage(mesh, material, capacity)
+    if (this.prefill && (g.hasAttribute('aPane') || (solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)))
+      sceneryDepth(page.draw, material, this.eye, this.sharedDepth(material, g))
+    if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade)
+      useFacingInstances(page.draw, this.eye, g.userData.frontRow, g.userData.backRow, this.projection)
     pages.push(page)
     this.add(page.draw)
     return page.append(mesh, material)
@@ -256,6 +364,11 @@ export class SceneryDraws extends THREE.Group {
         draw.geometry.dispose()
         draw.dispose()
       }
+    for (const sample of this.depthSamples.values()) {
+      sample.material.dispose()
+      sample.dispose()
+    }
+    this.depthSamples.clear()
     this.pages.clear()
     this.clear()
   }

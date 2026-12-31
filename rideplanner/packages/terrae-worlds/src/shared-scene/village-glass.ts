@@ -1,0 +1,67 @@
+import * as THREE from 'three'
+
+// Blender assigns one group to each pane. Work in the plane of the widest
+// horizontal axis, including windows on the narrow ends of the building.
+// Each corner costs two bytes. Sills, lamps and walls keep their materials.
+export function markWindows(g: THREE.BufferGeometry) {
+  const part = g.getAttribute('aPart')
+  if (!part) return
+  const p = g.getAttribute('position')
+  const bounds: THREE.Box3[] = []
+  const v = new THREE.Vector3()
+  for (let i = 0; i < p.count; i++) {
+    const id = part.getX(i)
+    if (id > 0 && id < 90) (bounds[id] ??= new THREE.Box3()).expandByPoint(v.fromBufferAttribute(p, i))
+  }
+  if (!bounds.length) return
+  const uv = new THREE.Uint8BufferAttribute(new Uint8Array(2 * p.count), 2, true)
+  for (let i = 0; i < p.count; i++) {
+    const box = bounds[part.getX(i)]
+    if (!box) continue
+    const { min, max } = box
+    const dx = max.x - min.x, dz = max.z - min.z
+    const u = dx > dz ? p.getX(i) - min.x : p.getZ(i) - min.z
+    uv.setXY(i, u / Math.max(dx, dz, 0.001), (p.getY(i) - min.y) / Math.max(max.y - min.y, 0.001))
+  }
+  g.setAttribute('aPane', uv)
+}
+
+// One existing opaque pass. Reflected light shifts with the eye. The
+// window frame stays fixed and the room lamp only shines through glass.
+export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms) {
+  const varying = 'varying vec3 vPane;\n'
+  shader.vertexShader = varying + 'attribute vec2 aPane;\n' + shader.vertexShader.replace(
+    '#include <project_vertex>',
+    `
+      float room = fract(dot(instanceMatrix[3].xz, vec2(.037,.117)) + aPart*.619);
+      vPane = vec3(aPane, aPart > .5 && aPart < 90. ? room : -1.);
+      #include <project_vertex>`,
+  )
+  shader.fragmentShader = varying + 'uniform float villageHour;\n' + shader.fragmentShader.replace(
+    '#include <emissivemap_fragment>',
+    `
+      #include <emissivemap_fragment>
+      vec3 roomLight = vLamp;
+      vec2 spread = max(fwidth(vPane.xy), vec2(.002));
+      if (vPane.z >= 0.) {
+        vec2 uv = vPane.xy;
+        vec2 margin = min(uv, 1.-uv);
+        vec2 bars = abs(uv - vec2(.5,.63));
+        vec2 frame = smoothstep(-spread*.52, spread*.52,
+          min(margin - vec2(.052,.044), bars - vec2(.021,.017)));
+        float focus = 1.-smoothstep(.078,.32,max(spread.x,spread.y));
+        float rail = (1.-frame.x*frame.y)*focus;
+        float glance = abs(dot(normal,normalize(vViewPosition)));
+        float glint = uv.x - uv.y*.48 + glance*.58;
+        float shine = (1.-smoothstep(.052,.11,abs(glint-.46)))*focus;
+        float blind = smoothstep(.72+.2*vPane.z,.81+.2*vPane.z,uv.y);
+        float sky = (.14+.86*uv.y)*(.74+.56*vPane.z) + shine*.36;
+        vec3 reflection = mix(vec3(.085,.18,.23),vec3(.17,.3,.39),1.-glance);
+        vec3 casing = mix(vec3(.21,.105,.054),vec3(.71,.61,.41),step(.28,vPane.z));
+        diffuseColor.rgb = mix(diffuseColor.rgb, casing, rail);
+        roomLight *= (.37+.48*uv.y)*(.74+.26*vPane.z)*(1.-blind*.65);
+        roomLight = (roomLight + reflection*sky*(1.-villageHour*.89))*(1.-rail);
+      }
+      totalEmissiveRadiance += roomLight;`,
+  )
+}

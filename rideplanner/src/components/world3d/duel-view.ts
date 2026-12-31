@@ -3,7 +3,9 @@ import { tangentAt, type Track } from '@terrae/engine/routes'
 import { racerPose, RACER_DRAW_M, type RaceRacerPosition } from '../../lib/world3d/ghost-riders'
 
 /** Both subjects must actually be on the rendered road. No second simulation or second WebGL context. */
-export function createDuelView(track: Track, renderer: WebGLRenderer, scene: Scene) {
+export function createDuelView(track: Track, renderer: WebGLRenderer, scene: Scene,
+  direct?: (camera: PerspectiveCamera, half: boolean) => void,
+) {
   const lens = new PerspectiveCamera(38, 1, 0.25, 125000)
   const viewport = new Vector4()
   const scissor = new Vector4()
@@ -35,7 +37,8 @@ export function createDuelView(track: Track, renderer: WebGLRenderer, scene: Sce
         const width = i ? size.x - x : half
         renderer.setViewport(x, 0, width, size.y)
         renderer.setScissor(x, 0, width, size.y)
-        renderer.render(scene, lens)
+        if (direct) direct(lens, true)
+        else renderer.render(scene, lens)
       })
     } finally {
       renderer.setViewport(viewport)

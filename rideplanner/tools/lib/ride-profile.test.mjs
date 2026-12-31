@@ -29,7 +29,9 @@ function harness() {
     info: { render: { calls: 0 } },
     render(world) {
       if (world === scene) {
-        gl.bufferSubData()
+        gl.bufferSubData(0, 0, new Uint32Array(128), 62, 4)
+        gl.bufferSubData(0, 0, new Uint16Array(32), 20, 0)
+        gl.bufferSubData(0, 0, new Uint8Array(64).subarray(5, 14))
         renderer.shadowMap.render([], world)
         renderer.info.render.calls += 20
       } else renderer.info.render.calls++
@@ -49,7 +51,7 @@ it('keeps elapsed queries separate, merges blur passes and releases the renderer
   const profile = await finish()
   expect(profile.samples).toHaveLength(1)
   expect(profile.samples[0]).toMatchObject({
-    gpuMs: 7.5, uploads: 1,
+    gpuMs: 7.5, uploads: 3, uploadBytes: 49, largestUpload: 24,
     passes: { shadows: { calls: 3 }, main: { calls: 20 }, blur: { calls: 2, gpuMs: 3 } },
   })
   expect([renderer.render, renderer.shadowMap.render, gl.bufferSubData]).toEqual(original)

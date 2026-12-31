@@ -65,9 +65,9 @@ def save(name, spacing=54):
     for tri, f in zip(mesh.polygons,faces):
         tri.material_index = f[3]
     if parts:
-        lamp = obj.vertex_groups.new(name='lamp')
-        for _,a,b in parts:
-            lamp.add(list(range(a,b)),1,'REPLACE')
+        for label,a,b in parts:
+            group = obj.vertex_groups.get(label) or obj.vertex_groups.new(name=label)
+            group.add(list(range(a,b)),1,'REPLACE')
     data = dict(p=[round(v,3) for p in points for v in p],
                 f=[v for f in faces for v in f],c=colours.copy())
     if parts:

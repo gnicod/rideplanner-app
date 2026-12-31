@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { clipBatch, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { supporter } from '../../packages/terrae-worlds/src/shared-scene/tour-roadside'
+import { detailedBuilding } from '../../packages/terrae-worlds/src/shared-scene/architecture'
+import { markWindows } from '../../packages/terrae-worlds/src/shared-scene/village-glass'
+import { rideModel } from '../../packages/terrae-worlds/src/shared-scene/world-model'
 
 function look(x: number) {
   const view = new THREE.OrthographicCamera(-12, 12, 12, -12, 1, 100)
@@ -10,6 +13,57 @@ function look(x: number) {
   return new THREE.Frustum().setFromProjectionMatrix(view.projectionMatrix.clone().multiply(view.matrixWorldInverse))
 }
 describe('Grand Tour rendering', () => {
+  it('restores every packed terrain band after another part of the course occupied its slots', () => {
+    const g = new THREE.PlaneGeometry(2304, 48, 768, 6)
+    const mesh = new THREE.Mesh(g)
+    const source = g.index!.array
+    const snapshot = source.slice()
+    clipRibbon(mesh)
+    const draw = (x: number) => {
+      mesh.intersectsFrustum(look(x))
+      return Array.from(g.index!.array.slice(g.drawRange.start, g.drawRange.start + g.drawRange.count))
+    }
+    const left = draw(-980)
+    expect(left.length).toBeGreaterThan(0)
+    const version = g.index!.version
+    expect(draw(-980)).toEqual(left)
+    expect(g.index!.version).toBe(version)
+    expect(draw(850)).not.toEqual(left)
+    expect(draw(8000)).toEqual([])
+    expect(draw(-980)).toEqual(left)
+    mesh.matrixWorld.makeTranslation(1960, 0, 0)
+    expect(draw(980)).toEqual(left)
+    expect(g.index!.array).not.toBe(source)
+    expect(source).toEqual(snapshot)
+  })
+
+  it('slides past the first terrain tile without re-uploading the rest of the hillside', () => {
+    const g = new THREE.PlaneGeometry(6, 2400, 6, 2400).rotateZ(Math.PI / 2)
+    const source = g.index!.array
+    const mesh = new THREE.Mesh(g)
+    clipRibbon(mesh, 7)
+    const draw = (x: number) => {
+      const view = new THREE.OrthographicCamera(x, 950, 12, -12, 1, 100)
+      view.position.z = 15
+      view.updateMatrixWorld()
+      mesh.intersectsFrustum(
+        new THREE.Frustum().setFromProjectionMatrix(view.projectionMatrix.clone().multiply(view.matrixWorldInverse)),
+      )
+      const { start, count } = g.drawRange
+      const rendered = g.index!.array.subarray(start, start + count)
+      const first = Math.floor((1200 + x) / 24) * 24 * 36
+      expect(count).toBe(Math.ceil(2150 / 24) * 24 * 36 - first)
+      expect(rendered.every((v, i) => v === source[first + i])).toBe(true)
+      return start
+    }
+    const start = draw(-990)
+    expect(draw(-964)).toBe(start + 24 * 36)
+    expect(g.index!.updateRanges.reduce((n, r) => n + r.count, 0)).toBeLessThan(g.drawRange.count / 4)
+    expect(draw(-990)).toBe(start)
+    draw(-1199)
+    draw(910)
+  })
+
   it('keeps offscreen shadow casters, full inventories, paint and transform changes after seeks', () => {
     const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 48)
     source.userData.caster = true
@@ -52,7 +106,7 @@ describe('Grand Tour rendering', () => {
       clipRibbon(mesh, columns)
       for (const x of [203, -205, 0, 203]) {
         expect(mesh.intersectsFrustum(look(x))).toBe(true)
-        const drawn = new Set(g.index!.array.slice(0, g.drawRange.count))
+        const drawn = new Set(g.index!.array.slice(g.drawRange.start, g.drawRange.start + g.drawRange.count))
         expect(g.drawRange.count).toBeLessThan(snapshot.length)
         for (let i = 0; i < g.attributes.position.count; i++) {
           if (Math.abs(g.attributes.position.getX(i) - x) <= 12) expect(drawn.has(i)).toBe(true)
@@ -84,6 +138,9 @@ describe('Grand Tour rendering', () => {
     const coords = depth.attributes.position
     const xyz = geo.attributes.position
     const keys = depth.index!.array
+    expect(
+      Array.from(keys).every((id, i) => depth.attributes.aPart.getX(id) < 0 === geo.attributes.aPart.getX(i) < 0),
+    ).toBe(true)
     expect(keys.length).toBe(count)
     expect(
       keys.every(
@@ -92,7 +149,112 @@ describe('Grand Tour rendering', () => {
       ),
     ).toBe(true)
     const parts = new Set(geo.attributes.aPart.array)
-    expect(parts).toEqual(new Set([-2, -1, 0, 2, 3]))
+    expect(parts).toEqual(new Set([-2, -1, 0, 1, 2, 3, 5]))
     geo.dispose()
   })
+})
+
+it.each([true, false])('keeps animated triangles on one hand at every detail level (clapping %s)', (clap) => {
+  const supporterMesh = supporter(clap)
+  indexStageModel(supporterMesh)
+  const { frontRow, backRow } = supporterMesh.userData
+  const rows: THREE.BufferGeometry[] = [frontRow, supporterMesh, backRow]
+  expect(rows[0].index!.count).toBeGreaterThan(rows[1].index!.count)
+  expect(rows[1].index!.count).toBeGreaterThan(rows[2].index!.count)
+  for (const row of rows) {
+    const { position, aPart } = row.attributes
+    expect(position.count).toBe(aPart.count)
+    const triangles = row.index!.array
+    let split = 0
+    for (let i = 0; i < triangles.length; i += 3) {
+      const k = triangles[i]
+      if (aPart.getX(k) >= 0) continue
+      const x = position.getX(k)
+      if (x * position.getX(triangles[i + 1]) <= 0 || x * position.getX(triangles[i + 2]) <= 0) split++
+    }
+    expect(split).toBe(0)
+  }
+  supporterMesh.dispose()
+})
+
+it('resolves bucket collisions without quantising nearby vertices or changing colours', () => {
+  const mesh = new THREE.BufferGeometry()
+  // All four corners occupy the same millimetre in model space.
+  const xyz = new Float32Array(60 * 3)
+  const inks = new Uint8Array(60)
+  for (let i = 0; i < 60; i++) {
+    xyz[i * 3] = 0.0001 * (i % 4)
+    inks[i] = i % 3
+  }
+  mesh.setAttribute('position', new THREE.BufferAttribute(xyz, 3))
+  mesh.setAttribute('ink', new THREE.BufferAttribute(inks, 1, true))
+  indexStageModel(mesh)
+  expect(Array.from(mesh.index!.array)).toEqual(Array.from({ length: 60 }, (_, i) => i % 12))
+  mesh.dispose()
+})
+
+it.each(['casa-blue', 'casa-red', 'casa-tall', 'house', 'cottage', 'locanda', 'casa_torre'] as const)(
+  'preserves existing lights and maps separate lit panes on the new elevations of %s',
+  (name) => {
+    const base = rideModel(name)
+    const result = detailedBuilding(name, base)
+    markWindows(result)
+    const original = base.getAttribute('aPart')
+    const part = result.getAttribute('aPart')
+    const uv = result.getAttribute('aPane')
+    expect(uv.count).toBe(part.count)
+    expect(uv.normalized).toBe(true)
+    expect(part.array.slice(0, original.count)).toEqual(original.array)
+    const old = new Set(original.array)
+    const added = new Map<number, Set<string>>()
+    for (let i = original.count; i < part.count; i++) {
+      const room = part.getX(i)
+      if (!room) continue
+      expect(old.has(room)).toBe(false)
+      expect(room).toBeLessThan(90)
+      if (!added.has(room)) added.set(room, new Set())
+      added.get(room)!.add([uv.getX(i), uv.getY(i)].join(','))
+    }
+    expect(added.size).toBeGreaterThan(0)
+    for (const corners of added.values()) expect([...corners].sort()).toEqual(['0,0', '0,1', '1,0', '1,1'])
+    indexStageModel(result)
+    expect(result.index!.count).toBe(part.count)
+    expect(base.hasAttribute('aPane')).toBe(false)
+    expect(base.index).toBe(null)
+    for (const a of Object.values(result.attributes)) {
+      const correct = result.index!.array.every((k, i) => {
+        for (let j = 0; j < a.itemSize; j++) if (a.array[k * a.itemSize + j] !== a.array[i * a.itemSize + j]) return false
+        return true
+      })
+      expect(correct).toBe(true)
+    }
+    base.dispose()
+    result.dispose()
+  },
+)
+
+it('keeps the raised hand at the edge of the sun pass under lean and nonuniform scaling', () => {
+  const geo = new THREE.BoxGeometry(.4, 1.8, .4).translate(0, .9, 0)
+  geo.userData.crowd = true
+  const stand = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), 12)
+  stand.name = 'summit-fans'
+  stand.userData.caster = true
+  const m = new THREE.Matrix4().makeRotationZ(-.5).scale(new THREE.Vector3(.6, 1.4, .7))
+  for (let i = 0; i < stand.count; i++) {
+    stand.setMatrixAt(i, m.clone().setPosition(-i, 0, 0))
+    stand.setColorAt(i, new THREE.Color('white'))
+  }
+  const sun = new THREE.Frustum()
+  for (const plane of sun.planes) plane.setComponents(1, 0, 0, 100)
+  clipBatch(stand, sun)
+  const depth = stand.children[1] as THREE.InstancedMesh
+  const reach = new THREE.Vector3(.4, 2, 0).applyMatrix4(m)
+  sun.planes[0].constant = -reach.x
+  expect(depth.intersectsFrustum(sun)).toBe(true)
+  expect(depth.count).toBe(4)
+  sun.planes[0].constant = -2
+  expect(depth.intersectsFrustum(sun)).toBe(false)
+  expect(stand.count).toBe(12)
+  stand.dispose()
+  geo.dispose()
 })

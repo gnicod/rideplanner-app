@@ -234,6 +234,12 @@ export function mixFor(s: AmbientState, set: SoundSettings): Mix {
       distant: crowd.roar,
       nearby: level * Math.max(audience.nearby, fans * .65, finish * .6) * (.83 + .17 * reaction),
       pan: audience.pan,
+      cue: audience.cue,
+      // Let the call straddle the pass even on a walking-speed ascent.
+      cueLeadM: Math.min(8, Math.max(1, s.speedKmh / 3.6)),
+      cueGain: s.riding && s.speedKmh > 0 && !s.supporter && audience.cue
+        ? level * (audience.cue.clip === 'clang' || audience.cue.clip === 'rattle' ? 0.48 * vol('cowbells') : 0.79)
+        : 0,
     }
     wind.gain *= 1 - .18 * crowd.roar
     bird.rate *= Math.max(0, 1 - 2 * crowd.roar)

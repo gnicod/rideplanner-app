@@ -1,0 +1,623 @@
+import * as THREE from 'three'
+
+type Point = [number, number, number]
+// Centre, half width, half depth and baked bounce light at each cross section.
+type Ring = [number, number, number, number, number, number]
+const ink = '#18243a',
+  sole = '#f5eedb',
+  skin = '#d79065',
+  cloth = '#efefef'
+
+// Keep the stance, joints and clothes exactly aligned between the two meshes.
+// The sign of aPart selects vertices that move with the arms. The magnitude
+// selects the fabric or pigment. Colour seams share vertices in the depth pass.
+export function supporter(clap = false) {
+  const g = makeSupporter(clap, 'main')
+  for (const row of ['frontRow', 'backRow'] as const) {
+    const model = makeSupporter(clap, row)
+    g.userData[row] = model
+    g.addEventListener('dispose', () => model.dispose())
+  }
+  return g
+}
+
+function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
+  const close = row === 'frontRow'
+  const distant = row === 'backRow'
+  // Only the main model becomes a shadow caster. The two camera models
+  // can share each ring vertex directly, with separate normals at the caps.
+  const triangles: number[] = []
+  const pos: number[] = [],
+    colors: number[] = [],
+    joints: number[] = [],
+    normals: number[] = []
+  const rgb = new THREE.Color()
+  // Beyond the front row, connect the same joints directly without
+  // intermediate bevels on the calves, shoes, waist or hands.
+  const sides = close ? 8 : 5
+  const head = close ? 12 : 5
+  const limb = close ? 7 : distant ? 3 : 4
+  function section(rings: Ring[], count: number, id: number, color: string, caps = 0, upright = true) {
+    rgb.set(color)
+    const first = rings[0],
+      last = rings[rings.length - 1]
+    const axis = upright
+      ? new THREE.Vector3(0, 1, 0)
+      : new THREE.Vector3(last[0] - first[0], last[1] - first[1], last[2] - first[2]).normalize()
+    const u = new THREE.Vector3()
+      .crossVectors(axis, Math.abs(axis.z) > 0.94 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1))
+      .normalize()
+    const v = new THREE.Vector3().crossVectors(axis, u)
+    const pts = rings.map(([x, y, z, rx, rz, a]) =>
+      Array.from({ length: count }, (_, i) => {
+        const angle = (Math.PI * 2 * (i + 0.5)) / count
+        const c = Math.cos(angle),
+          s = Math.sin(angle)
+        const normal = u
+          .clone()
+          .multiplyScalar(c / rx)
+          .addScaledVector(v, s / rz)
+          .normalize()
+        const p = new THREE.Vector3(x, y, z).addScaledVector(u, rx * c).addScaledVector(v, rz * s)
+        return { p, normal, a, wall: -1, cap: -1 }
+      }),
+    )
+    function vert(point: (typeof pts)[number][number], end = 0) {
+      if (row !== 'main') {
+        const face = end ? 'cap' : 'wall'
+        if (point[face] >= 0) {
+          triangles.push(point[face])
+          return
+        }
+        point[face] = joints.length
+        triangles.push(point[face])
+      }
+      const { p, normal, a } = point
+      pos.push(p.x, p.y, p.z)
+      const n = end ? axis : normal
+      normals.push(n.x * (end || 1), n.y * (end || 1), n.z * (end || 1))
+      colors.push(rgb.r * a, rgb.g * a, rgb.b * a)
+      joints.push(id)
+    }
+    for (let k = 1; k < pts.length; k++) {
+      const lo = pts[k - 1],
+        hi = pts[k]
+      for (let i = 0; i < count; i++) {
+        const next = (i + 1) % count
+        vert(lo[i])
+        vert(lo[next])
+        vert(hi[next])
+        vert(lo[i])
+        vert(hi[next])
+        vert(hi[i])
+      }
+    }
+    for (let i = 1; i < count - 1; i++) {
+      if (caps & 1) {
+        const lo = pts[0]
+        vert(lo[0], -1)
+        vert(lo[i + 1], -1)
+        vert(lo[i], -1)
+      }
+      if (caps & 2) {
+        const hi = pts[pts.length - 1]
+        vert(hi[0], 1)
+        vert(hi[i], 1)
+        vert(hi[i + 1], 1)
+      }
+    }
+  }
+  function link(a: Point, b: Point, w: number, r: number, id: number, color: string, caps = 0) {
+    section(
+      [
+        [...a, w, w, 0.76],
+        [...b, r, r, 1],
+      ],
+      limb,
+      id,
+      color,
+      caps,
+      false,
+    )
+  }
+  function round(x: number, y: number, z: number, w: number, h: number, d: number, id: number, color: string, n = 6) {
+    section(
+      [
+        [x, y - h, z, w * 0.58, d * 0.6, 0.64],
+        [x, y, z, w, d, 0.92],
+        [x, y + h, z, w * 0.63, d * 0.66, 1],
+      ],
+      n,
+      id,
+      color,
+      3,
+    )
+  }
+  const shift = clap ? -0.035 : 0.031
+  for (const sign of [-1, 1]) {
+    const x = sign * (clap ? 0.147 : 0.194)
+    const z = sign * (clap ? 0.11 : -0.068)
+    const knee: Point = [sign * 0.126 + shift, 0.488, z * 0.64 - 0.045]
+    const shin: Point = [x, 0.072, z]
+    const hip: Point = [sign * 0.091 + shift, 0.886, 0]
+    const hem: Point = [knee[0], 0.542, knee[2]]
+    // Separate the trainer's heel from the toe, with a bright sole and sock.
+    if (!close) {
+      section(
+        [
+          [x, 0.002, z - 0.052, 0.094, 0.175, 0.44],
+          [x, 0.13, z - 0.042, 0.078, 0.152, 0.93],
+        ],
+        4,
+        0,
+        sole,
+        2,
+      )
+    } else
+      section(
+        [
+          [x, 0.002, z - 0.052, 0.094, 0.175, 0.44],
+          [x, 0.076, z - 0.06, 0.092, 0.17, 0.89],
+          [x, 0.136, z, 0.067, 0.088, 0.93],
+        ],
+        sides,
+        0,
+        sole,
+        2,
+      )
+    if (close) {
+      section(
+        [
+          [x, 0.035, z - 0.053, 0.096, 0.178, 0.6],
+          [x, 0.077, z - 0.06, 0.095, 0.173, 0.9],
+        ],
+        8,
+        1,
+        cloth,
+      )
+      section(
+        [
+          [x, 0.095, z, 0.064, 0.071, 0.73],
+          [x, 0.206, z, 0.069, 0.076, 1],
+        ],
+        7,
+        0,
+        sole,
+      )
+      section(
+        [
+          [x, 0.178, z, 0.071, 0.077, 0.85],
+          [x, 0.19, z, 0.071, 0.077, 0.88],
+        ],
+        7,
+        0,
+        ink,
+      )
+    }
+    if (!close) {
+      link(shin, hem, 0.066, 0.079, 2, skin)
+    } else
+      section(
+        [
+          [...shin, 0.052, 0.059, 0.67],
+          [x, 0.328, z * 0.86, 0.072, 0.077, 0.91],
+          [...knee, 0.071, 0.072, 1],
+          [...hem, 0.078, 0.079, 0.53],
+        ],
+        limb,
+        2,
+        skin,
+      )
+    link(hem, hip, 0.1, 0.132, 5, ink, 1)
+  }
+  // At fewer than about 18 screen pixels in height, use continuous
+  // contours for the torso, head and hat. Keep the shoes, two legs, both
+  // independent arms, stable pigments and exactly the same gesture.
+  if (distant) {
+    section(
+      [
+        [shift, 0.78, 0, 0.24, 0.14, 0.57],
+        [shift, 0.91, 0, 0.25, 0.16, 0.8],
+      ],
+      4,
+      5,
+      ink,
+    )
+    section(
+      [
+        [shift, 0.87, 0, 0.27, 0.18, 0.65],
+        [0, 1.34, -0.024, 0.3, 0.18, 1],
+        [0, 1.43, -0.03, 0.12, 0.1, 0.76],
+      ],
+      4,
+      1,
+      cloth,
+      2,
+    )
+    section(
+      [
+        [0, 1.394, -0.05, 0.08, 0.105, 0.6],
+        [0, 1.637, -0.066, 0.15, 0.166, 1],
+      ],
+      4,
+      2,
+      skin,
+      1,
+    )
+    section(
+      [
+        [0, 1.624, -0.07, 0.157, 0.18, 0.77],
+        [0, 1.755, -0.045, 0.109, 0.115, 0.93],
+      ],
+      4,
+      clap ? 4 : 3,
+      clap ? '#472d28' : cloth,
+      2,
+    )
+    if (!clap)
+      section(
+        [
+          [0, 1.646, -0.16, 0.145, 0.143, 0.57],
+          [0, 1.669, -0.16, 0.144, 0.139, 0.95],
+        ],
+        4,
+        3,
+        cloth,
+        3,
+      )
+  } else {
+    // Weighted hips, relaxed waist, flared shoulder seam and a recessed collar.
+    section(
+      [
+        [shift, 0.776, 0, 0.207, 0.119, 0.45],
+        [shift, 0.94, 0, 0.226, 0.139, 0.82],
+      ],
+      sides,
+      5,
+      ink,
+      1,
+    )
+    if (!close) {
+      section(
+        [
+          [shift, 0.867, 0, 0.233, 0.15, 0.65],
+          [0, 1.31, -0.023, 0.257, 0.16, 1],
+          [0, 1.423, -0.03, 0.095, 0.094, 0.61],
+        ],
+        sides,
+        1,
+        cloth,
+        1,
+      )
+    } else
+      section(
+        [
+          [shift, 0.867, 0, 0.233, 0.15, 0.65],
+          [shift, 1.021, -0.007, 0.205, 0.135, 0.82],
+          [0, 1.283, -0.023, 0.257, 0.16, 1],
+          [0, 1.375, -0.024, 0.216, 0.122, 0.97],
+          [0, 1.423, -0.03, 0.095, 0.094, 0.61],
+        ],
+        sides,
+        1,
+        cloth,
+        1,
+      )
+    if (close) {
+      section(
+        [
+          [0.007, 1.19, -0.02, 0.246, 0.158, 0.93],
+          [0.003, 1.234, -0.022, 0.255, 0.163, 1],
+        ],
+        sides,
+        6,
+        sole,
+      )
+      section(
+        [
+          [shift, 0.886, 0, 0.238, 0.154, 0.71],
+          [shift, 0.906, 0, 0.235, 0.153, 0.76],
+        ],
+        sides,
+        6,
+        sole,
+      )
+      section(
+        [
+          [0, 1.4, -0.03, 0.136, 0.112, 0.68],
+          [0, 1.424, -0.03, 0.099, 0.098, 0.84],
+        ],
+        sides,
+        6,
+        sole,
+      )
+    }
+    section(
+      [
+        [0, 1.396, -0.03, 0.079, 0.076, 0.57],
+        [0, 1.56, -0.058, 0.078, 0.075, 0.49],
+      ],
+      limb,
+      2,
+      skin,
+    )
+    section(
+      [
+        [0, 1.465, -0.094, 0.073, 0.086, 0.63],
+        [0, 1.535, -0.061, 0.119, 0.127, 0.91],
+        [0, 1.635, -0.062, 0.122, 0.137, 1],
+        [0, 1.709, -0.059, 0.098, 0.102, 0.69],
+      ],
+      head,
+      2,
+      skin,
+      3,
+    )
+    section(
+      [
+        [0, 1.627, -0.052, 0.128, 0.139, 0.64],
+        [0, 1.711, -0.05, 0.125, 0.14, 0.95],
+        [0, 1.759, -0.046, 0.075, 0.079, 1],
+      ],
+      head,
+      clap ? 4 : 3,
+      clap ? '#472d28' : cloth,
+      2,
+    )
+    if (!clap)
+      section(
+        [
+          [0, 1.646, -0.165, 0.129, 0.124, 0.52],
+          [0, 1.665, -0.166, 0.126, 0.118, 0.98],
+        ],
+        sides,
+        3,
+        cloth,
+        3,
+      )
+    if (close) {
+      for (const sign of [-1, 1]) {
+        round(sign * 0.119, 1.564, -0.032, 0.023, 0.04, 0.025, 2, skin)
+        // Tinted lenses with a narrow sky reflection and a wraparound temple.
+        round(sign * 0.053, 1.596, -0.183, 0.055, 0.033, 0.024, 7, ink)
+        round(sign * 0.052, 1.611, -0.205, 0.038, 0.007, 0.004, 8, '#5489a4', 4)
+        link([sign * 0.092, 1.603, -0.186], [sign * 0.128, 1.611, -0.02], 0.011, 0.008, 9, ink)
+      }
+      round(0, 1.562, -0.188, 0.02, 0.026, 0.027, 2, skin)
+      round(0, 1.514, -0.181, 0.037, 0.015, 0.008, 0, '#602e2a')
+      round(0, 1.52, -0.186, 0.027, 0.005, 0.006, 0, sole)
+      if (clap) round(0, 1.594, 0.079, 0.093, 0.106, 0.08, 4, '#472d28')
+    } else
+      section(
+        [
+          [0, 1.57, -0.077, 0.127, 0.136, 0.9],
+          [0, 1.62, -0.078, 0.129, 0.142, 1],
+        ],
+        6,
+        0,
+        ink,
+      )
+  }
+  for (const side of [-1, 1]) {
+    const shoulder: Point = [side * 0.187, 1.321, -0.03]
+    const elbow: Point = clap ? [side * 0.281, 1.109, -0.197] : [side * 0.355, 1.557, -0.125]
+    const hand: Point = clap ? [side * 0.058, 1.33, -0.377] : [side * 0.468, 1.854, -0.192]
+    const end = shoulder.map((x, i) => x * 0.41 + elbow[i] * 0.59) as Point
+    link(shoulder, end, 0.105, 0.087, -1, cloth, distant ? 2 : 3)
+    link(end, elbow, 0.07, 0.058, -2, skin, 2)
+    link(elbow, hand, 0.067, 0.039, -2, skin, 1)
+    if (close) {
+      const band = hand.map((x, i) => x * 0.8 + elbow[i] * 0.2) as Point
+      link(band, hand.map((x, i) => x * 0.87 + elbow[i] * 0.13) as Point, 0.049, 0.048, -6, sole, 3)
+      link(shoulder.map((x, i) => x * 0.5 + elbow[i] * 0.5) as Point, end, 0.096, 0.09, -6, sole, 2)
+      round(hand[0] - side * (clap ? 0.016 : 0.044), hand[1] + 0.01, hand[2] - 0.028, 0.026, 0.051, 0.026, -2, skin)
+    }
+    if (close) round(hand[0], hand[1] + 0.04, hand[2], 0.053, clap ? 0.089 : 0.076, 0.047, -2, skin, limb)
+    else link([hand[0], hand[1] - 0.026, hand[2]], [hand[0], hand[1] + 0.112, hand[2]], 0.056, 0.045, -2, skin, 3)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(joints, 1))
+  if (triangles.length) g.setIndex(triangles)
+  if (close) {
+    g.userData.crowdPose = poseCorner
+    g.userData.clapping = clap
+  }
+  g.userData.crowd = true
+  return g
+}
+
+// Camera index construction only. Bound the exact vertex motions used by
+// gesture() and palette below. Each clapping corner of an arm translates
+// by reach times a vector in [-.013,.145] × [-.044,.044], mirrored at x=0.
+function poseCorner(p: THREE.Vector3, band: number, pose: number) {
+  const side = Math.sign(p.x)
+  if (band < 0) {
+    const reach = THREE.MathUtils.clamp((-.197 - p.z) / .18, 0, 1)
+    p.x += side * reach * (pose > 2 ? .145 : -.013)
+    p.y += reach * (pose % 2 ? .044 : -.044)
+  } else {
+    const x = side * .052
+    if (band === 7) p.set(x + (p.x - x) * .29, 1.596 + (p.y - 1.596) * .39, -.184 + (p.z + .184) * .44)
+    if (band === 8) p.set(x + (p.x - x) * .83, 1.605 + (p.y - 1.596) * .94, -.184 + (p.z + .184) * .46)
+  }
+}
+
+// Controller shared with hand-held signs and bells, including the sun pass.
+export const cheerGLSL = `
+      uniform float villageTime, villageMotion;
+      vec2 turnPart(vec2 p, vec2 o, float a) {
+        float c=cos(a), s=sin(a);
+        return o + mat2(c,s,-s,c)*(p-o);
+      }
+
+  vec3 cheer(vec3 transformed, float side, float phase, float beats) {
+     float pose = fract(phase*.327 + side*.241);
+     float lift = -.46 + .48*sin(phase+side) + .36*step(.81,pose);
+     float wave = villageMotion*.31*sin(beats+side*.8);
+     transformed.xy = turnPart(transformed.xy,vec2(.187*side,1.321),side*lift + wave);
+     transformed.yz = turnPart(transformed.yz,vec2(1.321,-.03),step(.64,pose)*(1.12+1.36*step(.83,pose)));
+    return transformed;
+  }
+`
+// Both the camera and the light use these shoulder pivots. A shadow can't
+// depend on the light's camera position. Drive the gestures from world time.
+function gesture(clap: boolean) {
+  return `
+ float phase = dot(instanceMatrix[3].xz, vec2(.691,.123));
+ float band = abs(aPart);
+ if(aPart < -.5){
+   float side = sign(position.x);
+   float beats = villageTime * (4.8 + 2.7 * fract(phase * .462)) + phase;
+   ${
+     clap
+       ? `
+     float reach = clamp((-.197-position.z)/.18,0.,1.);
+     transformed.x += side*reach*(.066 + villageMotion*.079*sin(beats*1.83));
+     transformed.y += reach*.044*sin(phase);
+   `
+       : `
+     transformed = cheer(transformed,side,phase,beats);
+   `
+   }
+ }
+ `
+}
+const palette = `
+  // Stable features, including when a person moves to another draw page.
+  float shade = fract(phase * 2.317);
+  float style = fract(phase * 1.113);
+  #ifdef USE_INSTANCING_COLOR
+    vec3 dye = instanceColor.rgb;
+  #else
+    vec3 dye = vec3(1.0);
+  #endif
+  vColor.rgb = color;
+  if (band==1.) vColor.rgb *= dye*1.08;
+  if (band==2.) vColor.rgb *= mix(vec3(.29,.19,.19),vec3(1.5,1.77,1.99),smoothstep(-.05,1.14,shade));
+  if (band==3.) vColor.rgb *= style<.32 ? vec3(.02,.04,.08) : style<.65 ? dye : vec3(1.,.96,.89);
+  if (band==4.) vColor.rgb *= mix(vec3(.23,.25,.32),vec3(5.,4.7,3.8),smoothstep(.2,1.,style));
+  if (band==5.) vColor.rgb *= mix(vec3(.57),vec3(2.2,2.4,2.4),fract(phase*.83));
+  // Bare eyes and brows use the same vertices as shades and glints.
+  if (style < .42 && band >= 7.) {
+    vec3 anchor = vec3(sign(position.x)*.052,1.596,-.184);
+    if (band==7.) transformed = anchor + (position-anchor)*vec3(.29,.39,.44);
+    if (band==8.) {
+      transformed = anchor + (position-anchor)*vec3(.83,.94,.46) + vec3(0.,.009,0.);
+      vColor.rgb = vec3(.044,.026,.023);
+    }
+    if (band==9.) transformed = anchor;
+  }
+  if (band==6.) vColor.rgb *= style<.23 ? vec3(.027,.047,.09) : style<.54 ? dye : vec3(1.);
+`
+
+// The cheering stand borrows two panels of the stage flag sheet. It
+// does not own the texture, and never needs an extra draw or UV buffer.
+const prints = new WeakMap<THREE.Material, { map: THREE.Texture; panels: THREE.Vector4 }>()
+export function printSupporters(stand: THREE.Material, map: THREE.Texture, home: number, visitors: number) {
+  const centre = (panel: number) => [((panel % 4) + 0.5) / 4, 1 - (Math.floor(panel / 4) + 0.5) / 4] as const
+  const panels = new THREE.Vector4(...centre(home), ...centre(visitors))
+  prints.set(stand, { map, panels })
+}
+
+// A torso faces local -Z. Turn the front print towards the viewer
+// and fade the ink into the cloth at the side seams. Derivatives are
+// taken before branching so moving sleeves do not affect atlas mip levels.
+const clubPrint = `
+      vec2 jacobian = vec2(shirt.w < -.02 ? -2.07 : 2.07, 2.52);
+      vec2 dx = .25 * jacobian * dFdx(shirt.xy);
+      vec2 dy = .25 * jacobian * dFdy(shirt.xy);
+      if (shirt.z >= .57 && shirt.z < .90 && weave > 0.) {
+        vec2 centre = shirt.z < .78 ? jerseyPanels.xy : jerseyPanels.zw;
+        vec2 stitch = (shirt.xy - vec2(.003,1.141))*jacobian;
+        vec2 uv = centre + .25*clamp(stitch,vec2(-.42),vec2(.42));
+        vec3 crest = textureGrad(jerseySheet,uv,dx,dy).rgb;
+        float border = 1.-smoothstep(.413,.455,max(abs(stitch.x),abs(stitch.y)));
+        float seam = smoothstep(.015,.065,abs(shirt.w+.02));
+        diffuseColor.rgb = mix(diffuseColor.rgb,crest, border*weave*seam*.93);
+      }
+`
+
+export function standMaterial(
+  base: THREE.MeshLambertMaterial,
+  clap: boolean,
+  clock: THREE.IUniform,
+  motion: THREE.IUniform,
+) {
+  const paint = base.clone()
+  const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
+  const key = base.customProgramCacheKey() + (clap ? '|clapping' : '|cheering')
+  paint.customProgramCacheKey = () => (prints.has(paint) ? key + '|club' : key)
+  depth.customProgramCacheKey = () => key + '|sun'
+  paint.userData.rigidParts = true
+  paint.userData.crowdDepth = depth
+  paint.userData.cheerClock = { villageTime: clock, villageMotion: motion }
+  const joint = gesture(clap)
+  function animate(sh: THREE.WebGLProgramParametersWithUniforms, tint: boolean) {
+    Object.assign(sh.uniforms, { villageTime: clock, villageMotion: motion })
+    sh.vertexShader =
+      `
+      attribute float aPart;
+      ${cheerGLSL}
+    ` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + joint + (tint ? palette : ''))
+  }
+  paint.onBeforeCompile = (sh, r) => {
+    base.onBeforeCompile.call(paint, sh, r)
+    animate(sh, true)
+    const print = prints.get(paint)
+    if (print) {
+      sh.uniforms.jerseySheet = { value: print.map }
+      sh.uniforms.jerseyPanels = { value: print.panels }
+      sh.fragmentShader = 'uniform sampler2D jerseySheet; uniform vec4 jerseyPanels;\n' + sh.fragmentShader
+    }
+    // Print the jersey in garment coordinates. A derivative-based fade
+    // removes subpixel pattern flicker on distant shirts and during cuts.
+    sh.vertexShader =
+      'varying vec4 shirt;\n' +
+      sh.vertexShader.replace(
+        '#include <project_vertex>',
+        `
+      float cut = fract(phase*.713);
+      bool top = aPart == 1. && position.y > .7;
+      ${print ? 'top = top || (cut >= .57 && cut < .90 && aPart == 6. && position.y > 1. && position.y < 1.3);' : ''}
+      shirt = vec4(position.xy, top ? cut : -1., position.z);
+      #include <project_vertex>`,
+      )
+    sh.fragmentShader =
+      'varying vec4 shirt;\n' +
+      sh.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      #include <color_fragment>
+      vec2 thread = fwidth(shirt.xy);
+      float weave = 1.-smoothstep(.012,.049,max(thread.x,thread.y));
+      ${print ? clubPrint : ''}
+      if(shirt.z >= 0. && weave > 0.) {
+        if(shirt.z < .095){
+          vec2 cloth = shirt.xy*10.;
+          cloth.x += .5*mod(floor(cloth.y),2.);
+          vec2 q=fract(cloth)-.5;
+          float dots = 1.-smoothstep(.044,.109,dot(q,q));
+          vec3 polka = mix(vec3(.92,.9,.82),vec3(.84,.018,.024),dots);
+          diffuseColor.rgb = mix(diffuseColor.rgb,polka,weave);
+        } else if (shirt.z < .36) {
+          float hoop = abs(shirt.y - 1.134 + .17*abs(shirt.x));
+          float edge = max(.002,thread.y*.6);
+          float tape = 1.-smoothstep(.064-edge,.064+edge,hoop);
+          vec3 ink = mix(vec3(.95,.94,.86),vec3(.013,.052,.17),1.-smoothstep(.034-edge,.034+edge,hoop));
+          diffuseColor.rgb = mix(diffuseColor.rgb,ink,tape*weave);
+        } else if (shirt.z < .57) {
+          float d = abs(shirt.y - 1.108 + .64*shirt.x);
+          float edge = max(.003,thread.y*.6);
+          vec3 trim = mix(vec3(.055,.107,.232),vec3(.96,.91,.74),step(.022,d));
+          diffuseColor.rgb = mix(diffuseColor.rgb,trim,weave*(1.-smoothstep(.045-edge,.045+edge,d)));
+        }
+      }`,
+      )
+  }
+  depth.onBeforeCompile = (sh) => animate(sh, false)
+  paint.addEventListener('dispose', () => depth.dispose())
+  return paint
+}

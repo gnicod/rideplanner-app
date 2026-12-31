@@ -1,0 +1,271 @@
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
+import * as THREE from 'three'
+import { describe, expect, it, vi } from 'vitest'
+import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene'
+import { RIDE_THEME } from './ride-theme'
+import { deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay } from './ride-post'
+import { directView } from './direct-view'
+import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
+import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
+
+describe('Ride display', () => {
+  it('uses the same FXAA samples on edges and rejects flat pixels before sampling the diagonals', () => {
+    const original = FXAAShader.fragmentShader
+    const source = deferDiagonals(original)
+    const skip = source.indexOf('if ( ShouldSkipPixel( luminance ) )')
+    const blend = source.indexOf('float pixelBlend = DeterminePixelBlendFactor( luminance );')
+    expect(skip).toBeGreaterThan(0)
+    expect(source).toContain('return textureLod( tex2D, uv, 0.0 );')
+    for (const key of ['ne', 'nw', 'se', 'sw']) {
+      const tap = 'luminance.' + key + ' = SampleLuminance('
+      expect(source).not.toContain('l.' + key + ' = SampleLuminance(')
+      expect(source.indexOf(tap)).toBeGreaterThan(skip)
+      expect(source.lastIndexOf(tap)).toBeLessThan(blend)
+    }
+    for (const key of ['m', 'n', 'e', 's', 'w']) {
+      expect(source.slice(0, skip)).toContain('l.' + key + ' = SampleLuminance(')
+    }
+    const changed = original.replace('l.contrast < threshold', 'l.ne < threshold')
+    expect(deferDiagonals(changed)).toBe(changed)
+    expect(deferDiagonals(source)).toBe(source)
+  })
+
+  function mockRenderer(parallel = true) {
+    const start = new THREE.WebGLRenderTarget(17, 15)
+    let target: THREE.WebGLRenderTarget | null = start
+    const render = vi.fn(),
+      flush = vi.fn()
+    const compile = vi.fn()
+    const renderer = {
+      getRenderTarget: () => target,
+      setRenderTarget: (next: THREE.WebGLRenderTarget | null) => {
+        target = next
+      },
+      getContext: () => ({ flush }),
+      extensions: { has: () => parallel },
+      render,
+      compile,
+      capabilities: { maxSamples: 4 },
+      domElement: { width: 1408, height: 792 },
+      outputColorSpace: THREE.SRGBColorSpace,
+    } as unknown as THREE.WebGLRenderer
+    return { start, renderer, render, flush, compile }
+  }
+
+  it.each([true, false])('uses the real theme during preparation, with parallel shader support %s', (parallel) => {
+    const { start, renderer, render, flush, compile } = mockRenderer(parallel)
+    const scene = new THREE.Scene(),
+      camera = new THREE.PerspectiveCamera()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    post.setTheme(RIDE_THEME)
+    const refresh = prepareRidePost(renderer, post, scene, camera, new THREE.Vector3(0, 1, 0))
+    expect(refresh).toBeDefined()
+    expect(renderer.render).toBe(render)
+    expect(render).not.toHaveBeenCalled()
+    expect(renderer.getRenderTarget()).toBe(start)
+    expect(compile.mock.calls.length).toBe(parallel ? 5 : 0)
+    expect(flush).toHaveBeenCalledTimes(parallel ? 1 : 0)
+    const programs: string[] = []
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.uThemeMode) programs.push(m.fragmentShader)
+    })
+    for (const theme of [RIDE_THEME, 'facets', RIDE_THEME] as const) {
+      post.setTheme(theme)
+      refresh!()
+      post.render(scene, camera, new THREE.Vector3(0, 1, 0), 0, 0)
+    }
+    expect(programs[0]).toContain('const float uThemeMode = 6.0;')
+    expect(programs[1]).toContain('const float uThemeMode = 0.0;')
+    expect(programs[0]).toContain('if (dist > 90. || cap.x > 0. || deck.x > 0. || sky > .5)')
+    expect(programs[0]).toContain('if (dist > 90.) {')
+    expect(programs[1]).not.toContain('if (dist > 90.')
+    expect(programs[2]).toBe(programs[0])
+    post.dispose()
+    start.dispose()
+  })
+
+  it('leaves unrecognised atmosphere curves, Alpine Light and incomplete shader variants alone', () => {
+    const { renderer, render, start } = mockRenderer(false)
+    const scene = new THREE.Scene()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    post.setTheme(RIDE_THEME)
+    let original = ''
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.uThemeMode) original = m.fragmentShader
+    })
+    post.render(scene, new THREE.PerspectiveCamera(), new THREE.Vector3(0, 1, 0), 0, 0)
+    expect(original).toContain('uniform float uThemeMode;')
+    for (const source of [
+      '#define ALPINE_LIGHT\n' + original,
+      original.replace('max(dist - 900.0, 0.0)', 'max(dist - 3.0, 0.0)'),
+      original.replace('float distant =', 'float distant='),
+      original.replace('if (rayAmt > 0.0)', 'if (rayAmt != 0.0)'),
+    ]) {
+      const m = new THREE.ShaderMaterial({ fragmentShader: source, uniforms: { uThemeMode: { value: 6 } } })
+      specializeGrade(m)
+      expect(m.fragmentShader).toEqual(source.replace('uniform float uThemeMode;', 'const float uThemeMode = 6.0;'))
+      m.dispose()
+    }
+    post.dispose()
+    start.dispose()
+  })
+
+  it('holds the presentation canvas through automatic scene changes, including recovery', () => {
+    const { renderer } = mockRenderer()
+    const post = { setSize: vi.fn(), sceneTarget: () => ({}) } as unknown as PostPipeline
+    let ratio = 1
+    renderer.getPixelRatio = () => ratio
+    const resize = vi.fn((_w: number, _h: number, r: number) => { ratio = r })
+    renderer.setDrawingBufferSize = resize
+    const display = rideDisplay('Intel HD Graphics 620', renderer)
+    const apply = () => display.resize(780, 360, 3, true, true, post)
+    apply()
+    apply()
+    const ceiling = Math.sqrt(1_440_000 / (780 * 360))
+    expect(resize).toHaveBeenCalledWith(780, 360, ceiling)
+    for (let i = 0; i < 80; i++) if (display.resolution.step(40)) apply()
+    expect(post.setSize).toHaveBeenLastCalledWith(780, 360, ceiling * 0.88)
+    expect(display.sceneHeight).toBe(717)
+    for (let i = 0; i < 500; i++) if (display.resolution.step(16)) apply()
+    expect(post.setSize).toHaveBeenLastCalledWith(780, 360, ceiling)
+    expect(resize).toHaveBeenCalledOnce()
+    display.resize(360, 780, 3, true, true, post)
+    expect(resize).toHaveBeenLastCalledWith(360, 780, ceiling)
+    display.resize(360, 780, 3, false, true, post)
+    expect(resize).toHaveBeenLastCalledWith(360, 780, 3)
+    expect(post.setSize).toHaveBeenLastCalledWith(360, 780, 3)
+  })
+
+  it('keeps canvas and scene matched for direct rendering and respects detail caps', () => {
+    const { renderer } = mockRenderer()
+    const post = { setSize: vi.fn(), sceneTarget: () => null } as unknown as PostPipeline
+    const resize = vi.fn()
+    renderer.setDrawingBufferSize = resize
+    renderer.getPixelRatio = () => 1
+    const display = rideDisplay('Adreno', renderer)
+    for (let i = 0; i < 80; i++) display.resolution.step(40)
+    display.resize(780, 360, 2, true, true, post)
+    expect(resize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
+    expect(post.setSize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
+  })
+
+  it('uses a single half-float channel only for ambient occlusion', () => {
+    const { renderer, compile, start } = mockRenderer()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    const targets: THREE.Texture[] = []
+    compile.mockImplementation((pass: THREE.Scene) => {
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      const target = renderer.getRenderTarget()
+      if (!target || target === start) return
+      if (m.uniforms.aoTaps) targets.push(target.texture)
+      else expect(target.texture.format).not.toBe(THREE.RedFormat)
+    })
+    prepareRidePost(renderer, post, new THREE.Scene(), new THREE.PerspectiveCamera(), new THREE.Vector3())
+    expect(targets).toHaveLength(1)
+    expect(targets[0]).toMatchObject({ format: THREE.RedFormat, type: THREE.HalfFloatType })
+    post.dispose()
+    start.dispose()
+  })
+
+  it('restores the original pass and target on preparation failure', () => {
+    const { renderer, render, compile, start } = mockRenderer()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    compile.mockImplementation(() => {
+      throw Error('driver')
+    })
+    expect(() =>
+      prepareRidePost(renderer, post, new THREE.Scene(), new THREE.PerspectiveCamera(), new THREE.Vector3()),
+    ).toThrow('driver')
+    expect(renderer.render).toBe(render)
+    expect(renderer.getRenderTarget()).toBe(start)
+    expect(specializeGrade(new THREE.ShaderMaterial())).toBeUndefined()
+    post.dispose()
+    start.dispose()
+  })
+
+  it('preserves geometric multisampling if a ride switches to a direct camera', () => {
+    const { renderer, render, start } = mockRenderer()
+    const scene = new THREE.Scene(),
+      camera = new THREE.PerspectiveCamera()
+    const output = directView(renderer, scene, true)
+    const targets: (THREE.WebGLRenderTarget | null)[] = []
+    render.mockImplementation(() => targets.push(renderer.getRenderTarget()))
+    output.draw(camera)
+    output.draw(camera, true)
+    expect(targets[0]).toBe(targets[2])
+    expect(targets[1]).toBeNull()
+    expect(targets[3]).toBeNull()
+    expect(targets[0]).toMatchObject({ width: 704, height: 792, samples: 4, depthBuffer: true })
+    const dispose = vi.spyOn(targets[0]!, 'dispose')
+    output.release()
+    output.release()
+    expect(dispose).toHaveBeenCalledTimes(1)
+    directView(renderer, scene, false).draw(camera)
+    expect(targets.slice(4)).toEqual([null])
+    start.dispose()
+  })
+
+  it('retains the local sky in all 42 stages without changing other light settings', () => {
+    const keys = Object.keys(tourSites) as (keyof typeof tourSites)[]
+    expect(keys.length).toBe(42)
+    for (const key of keys) {
+      const air = tourAtmosphere(key)
+      const noon = air.light(lightForSpec('midday'), 'midday')
+      const theme = tuneThemeLight(noon, RIDE_THEME)
+      const distance = theme.mid.clone().sub(noon.mid).toArray().map(Math.abs)
+      const result = air.finish(theme, noon, 'midday')
+      expect(
+        result.mid
+          .clone()
+          .sub(noon.mid)
+          .toArray()
+          .map(Math.abs)
+          .every((x, i) => x <= distance[i]),
+      ).toBe(true)
+      expect(result.az).toBe(noon.az)
+      const morning = lightForSpec('morning')
+      expect(air.finish(morning, noon, 'morning')).toEqual(lightForSpec('morning'))
+    }
+  })
+})
+
+it('ignores a single GPU stall and still handles sustained overload', () => {
+  expect(pacingSample(1300, true, false)).toBe(0)
+  expect(pacingSample(18.9, true, true)).toBe(18.9)
+  expect(pacingSample(90, true, false)).toBe(66)
+  expect(pacingSample(350, true, true)).toBe(66)
+  expect(pacingSample(380, false, true)).toBe(100)
+  expect(pacingSample(NaN, false, true)).toBe(0)
+})
+
+it('reselects the grade when heat or full effects change just before a draw', () => {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uThemeMode: { value: 6 }, heat: { value: 0 }, useAO: { value: 1 }, useWide: { value: 1 } },
+    fragmentShader: 'uniform float uThemeMode; uniform float heat; uniform float useAO; uniform float useWide;',
+  })
+  const before = vi.fn()
+  m.onBeforeRender = before
+  const refresh = specializeGrade(m)!
+  const first = m.fragmentShader
+  expect(first).toContain('const float heat = 0.0;')
+  expect(first).toContain('const float useAO = 1.0;')
+  const version = m.version
+  refresh()
+  expect(m.version).toBe(version)
+  m.uniforms.heat.value = 0.23
+  m.uniforms.useWide.value = 0
+  m.onBeforeRender(...([] as unknown as Parameters<typeof m.onBeforeRender>))
+  expect(before).toHaveBeenCalledOnce()
+  expect(m.fragmentShader).toContain('uniform float heat;')
+  expect(m.fragmentShader).toContain('uniform float useAO;')
+  expect(m.fragmentShader).toContain('uniform float useWide;')
+  m.uniforms.heat.value = 0
+  m.uniforms.useWide.value = 1
+  refresh()
+  expect(m.fragmentShader).toBe(first)
+  m.dispose()
+})

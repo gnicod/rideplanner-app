@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
+import { shopWindows } from './shop-windows'
 import { landmarkModel, type Landmark } from './landmark-models'
 import { GALETTE_M, PARVIS_M, GATE_SCALE } from './french-approaches'
 import type { RoadsideProp } from './tour-roadside'
@@ -30,6 +31,7 @@ export function frenchStreets(track: Track, sight: number, paris: boolean, mater
     ? ['#ecdcbd', '#e7c596', '#fff4d8', '#ce9682', '#e1b8a2']
     : ['#eacf9b', '#e2c896', '#f8e9c2', '#f1dbac']
   const shop = ['#275349', '#922c2a', '#244566', '#734531']
+  const windows = typeof document === 'undefined' ? undefined : shopWindows(paris)
   const textures: THREE.MeshBasicMaterial[] = []
   const origin = trackAt(track, sight)
   const at = (u: number, d: number) => {
@@ -49,7 +51,9 @@ export function frenchStreets(track: Track, sight: number, paris: boolean, mater
   }
   function prop(k: RoadsideProp, u: number, d: number, h = 0, size = 1, ink: string | number = '#ffffff', a = 0) {
     const p = at(u, d)
-    place(k, p.x, p.y + h, p.z, size, size, size, ink, p.yaw + (d > 0 ? Math.PI : 0) + a)
+    const person = k === 'fan' || k === 'walker'
+    const turn = person ? d < 0 : d > 0
+    place(k, p.x, p.y + h, p.z, size, size, size, ink, p.yaw + (turn ? Math.PI : 0) + a)
   }
   function model(group: THREE.Group, k: Landmark, x: number, y: number, z: number, yaw: number, size = 1) {
     const m = new THREE.Mesh(landmarkModel(k), material)
@@ -132,6 +136,7 @@ export function frenchStreets(track: Track, sight: number, paris: boolean, mater
     face(0, 0.04, 1.5, width - 0.34, 3.8, 0.29, paint)
     for (const x of [-0.32, 0, 0.32]) {
       const col = x * width
+      windows?.add(sign, n % 8, at(u, sign * (front - 0.278)), col, width * 0.267)
       face(col, 0.21, 1.39, width * 0.27, 2.77, 0.12, pane)
       face(col, 0.32, 2.28, width * 0.27, 0.084, 0.08, cream)
       for (let f = 0; f < floors; f++) {
@@ -326,10 +331,12 @@ export function frenchStreets(track: Track, sight: number, paris: boolean, mater
         streetFront(u, sign, Math.round((u - low) / step) + (sign > 0 ? 1 : 0))
       }
     }
+    windows?.flush(group)
   }
   return {
     render,
     dispose() {
+      windows?.dispose()
       for (const mat of textures) {
         mat.map?.dispose()
         mat.dispose()

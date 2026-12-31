@@ -13,7 +13,7 @@ export function tourLine(site: string) {
   if (Object.hasOwn(giroTrace, site)) return giroTrace[site as keyof typeof giroTrace]
   return Object.hasOwn(trace, site) ? trace[site as keyof typeof trace] : undefined
 }
-export function sequence(site: string, length: number) {
+export function sequence(site: string, length: number, circuit?: ReturnType<typeof import('./paris-circuit').parisCircuit>) {
   const line = tourLine(site)
   if (!line) return []
   const giro = Object.hasOwn(giroTrace, site)
@@ -21,6 +21,17 @@ export function sequence(site: string, length: number) {
   if (!giro && line.day === 14)
     stops.splice(2, 0, { at: 0.31643, name: 'Cirque de Navacelles', scene: 'cliff', side: 1 })
   if (!giro && line.day === 21) stops.splice(1, 0, { at: 0.31212, name: 'Tour Eiffel', scene: 'river', side: 1 })
+  if (circuit && site === 'gt-sacre-coeur') {
+    // The compressed double circuit has its own plaza geometry. Keep
+    // the station list in riding order for reviews and route previews.
+    const [palace, tower, concorde, etoile] = stops
+    stops.length = 0
+    stops.push({ ...palace, at: .054 }, { ...tower, at: circuit.tower / length })
+    for (const crossing of [circuit.line, circuit.line + circuit.lap]) {
+      const arc = crossing + circuit.ahead + circuit.turn / 2
+      stops.push({ ...etoile, at: arc / length }, { ...concorde, at: (arc + circuit.lap / 2) / length })
+    }
+  }
   return stops.map((p, j) => {
     // The D713 descent is enlarged on either side of the Vis crossing.
     const nav = p.name === 'Cirque de Navacelles'

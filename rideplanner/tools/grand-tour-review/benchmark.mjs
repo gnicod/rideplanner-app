@@ -9,6 +9,16 @@ const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
 // Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
 const gpuProfile = process.env.GPU_PROFILE === '1'
 const audio = process.env.RIDE_AUDIO === '1'
+const detail = process.env.DETAIL ?? 'auto'
+const post = process.env.POST ?? 'auto'
+const deviceScaleFactor = Number(process.env.DPR ?? 1)
+const touch = process.env.TOUCH === '1'
+const dimensions = /^(\d+)x(\d+)$/.exec(process.env.VIEWPORT ?? '1280x720')
+if (!['auto', 'low', 'medium', 'high', 'ultra', 'epic'].includes(detail) || !['auto', 'full', 'light', 'off'].includes(post))
+  throw Error('Unknown DETAIL or POST setting')
+if (!dimensions || !+dimensions[1] || !+dimensions[2] || !(deviceScaleFactor > 0 && Number.isFinite(deviceScaleFactor)))
+  throw Error('Use VIEWPORT=1280x720 and a positive DPR')
+const viewport = { width: +dimensions[1], height: +dimensions[2] }
 const approaches = [
   0.551, 0.356, 0.935, 0.678, 0.825, 0.856, 0.747, 0.161, 0.756, 0.649, 0.259, 0.798, 0.12, 0.868, 0.632, 0.534, 0.752,
   0.756, 0.656, 0.734, 0.645, 0.24, 0.161, 0.533, 0.536, 0.46, 0.565, 0.618, 0.675, 0.775, 0.694, 0.888, 0.315, 0.448,
@@ -40,7 +50,7 @@ try {
     if (j && restMs) await new Promise(resolve => setTimeout(resolve, restMs))
     if (j === 0 || (!mixed && j % 7 === 0)) {
       await page?.close()
-      page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+      page = await browser.newPage({ viewport, deviceScaleFactor, isMobile: touch, hasTouch: touch })
       page.on('pageerror', (e) => console.error(e.message))
       const url = new URL('/tools/grand-tour-review/chase.html', origin)
       if (mixed) url.searchParams.set('w3dintro', '0')
@@ -52,7 +62,7 @@ try {
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
-        benchmark: { warmMs, durationMs, gpuProfile, audio, settleFrames: mixed ? 6 : 2 },
+        benchmark: { detail, post, viewport, warmMs, durationMs, gpuProfile, audio, settleFrames: mixed ? 6 : 2 },
         ride: true,
         bunch: race,
         raceLines: race,
@@ -72,8 +82,11 @@ try {
       const samples = info.profile.samples
       const median = f => samples.map(f).sort((a,b) => a-b)[Math.floor(samples.length/2)].toFixed(2)
       console.log(index, info.name, samples.length, 'frames · median GPU ms', median(r=>r.gpuMs),
-        '· buffer updates', median(r=>r.uploads), Object.keys(samples[0].passes).map(k=>[k,median(r=>r.passes[k]?.gpuMs ?? 0)]))
-    } else console.log(index, info.name, result.fps, result.p95, info.triangles, info.sizes)
+        '· buffer updates', median(r=>r.uploads),
+        '· KiB/frame', (samples.reduce((n, r) => n + r.uploadBytes, 0) / samples.length / 1024).toFixed(1),
+        '· largest update (KiB)', (samples.reduce((n, r) => Math.max(n, r.largestUpload), 0) / 1024).toFixed(1),
+        Object.keys(samples[0].passes).map(k=>[k,median(r=>r.passes[k]?.gpuMs ?? 0)]))
+    } else console.log(index, info.name, result.fps, result.p95, info.triangles, info.sizes, info.outputSizes, info.graphics)
   }
 } finally {
   await browser.close()

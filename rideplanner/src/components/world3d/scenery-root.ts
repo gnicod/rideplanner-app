@@ -7,6 +7,13 @@ import * as THREE from 'three'
 function updateBranch(node: THREE.Object3D) {
   if (!node.visible) return
   const children = node.children
+  if (
+    !node.matrixWorldAutoUpdate &&
+    !node.matrixAutoUpdate &&
+    !children.length &&
+    node.updateMatrixWorld === THREE.Object3D.prototype.updateMatrixWorld
+  )
+    return
   if (!children.length || node.updateMatrixWorld !== THREE.Object3D.prototype.updateMatrixWorld) {
     node.updateMatrixWorld(true)
     return

@@ -1,3 +1,5 @@
+import { printSupporters } from './spectator'
+import { handhelds } from './tour-handhelds'
 import { stageAudience } from './stage-audience'
 import * as THREE from 'three'
 import { seeded } from '@terrae/engine/scene-kit'
@@ -25,7 +27,7 @@ interface Roadside {
   open: (s: number, d: number) => boolean
   turnout: (s: number, d: number, p: Point) => boolean
   place: Place
-  lit: THREE.Material
+  lit: THREE.MeshLambertMaterial
   painted: THREE.Material
   fan: THREE.BufferGeometry
   shirts: THREE.Material
@@ -36,11 +38,12 @@ const clamp = THREE.MathUtils.clamp
 export function tourClimbs(road: Roadside) {
   const { key, root, track, start, finish, surface, open, place } = road
   const total = finish - start
-  const audience = stageAudience(total)
   const [, colour, type] = banks[key]
   const pass = type === 'pass'
   const hill = type === 'hill'
   const pink = colour === 'pink'
+  const props = handhelds(key, road.lit, road.shirts)
+  const audience = stageAudience(total, { pass, giro: pink })
   const running = pass || hill
   const regional = tourSites[key].flags
   const accent = silk[colour]
@@ -58,9 +61,11 @@ export function tourClimbs(road: Roadside) {
   ]
   const basque = key === 'gt-laruns' || key === 'gt-portet' || key === 'gt-pau'
   const savoy = key === 'gt-saisies' || key === 'gt-sallanches' || key === 'gt-colombier'
-  const flags = [0, 0, 1, 5, 0, 1, pink ? 5 : 4, basque ? 2 : savoy ? 3 : 6, basque ? 2 : pink ? 0 : 7]
+  const flags = [0, 5, 1, 5, 0, 1, pink ? 6 : 4, basque ? 2 : savoy ? 3 : 6, basque ? 2 : pink ? 0 : 7]
   const vans = pass ? camper() : undefined
   const art = fanArt(key, track, road.floor)
+  const { map, home, visitors } = art.fabric
+  printSupporters(road.shirts, map, home, basque ? 2 : savoy ? 3 : visitors)
   const chase = running ? runners(root, track, road.lit) : undefined
   const batches: { mid: number; mesh: THREE.InstancedMesh }[] = []
   const matrix = new THREE.Object3D()
@@ -149,6 +154,7 @@ export function tourClimbs(road: Roadside) {
       // the entire mountain on mobile.
       for (let edge = Math.max(lo, a); edge < Math.min(hi, b); edge += 80) {
         const people: Instance[] = []
+        const supporters: [number, number, number, number][] = []
         const end = Math.min(edge + 80, b, hi)
         for (const dir of sides) {
           for (let s = edge + rand() * 0.63; s < end; s += 0.71 + rand() * 0.31) {
@@ -170,13 +176,19 @@ export function tourClimbs(road: Roadside) {
               const size = (rand() < 0.11 ? 0.71 : 0.884) + 0.197 * rand()
               audience.add(u - start, dir)
               const tee = pick(palette)
-              if (!j && rand() < 0.36) place('walker', p.x, p.y + 0.065, p.z, size, size, size, tee, yaw)
-              else people.push(model(p, yaw, tee, size, (rand() - 0.5) * 0.216))
+              if (!j && rand() < 0.36) place('walker', p.x, p.y, p.z, size, size, size, tee, yaw)
+              else {
+                if (!j || pass) supporters.push([people.length, dir, u - start, j])
+                people.push(model(p, yaw, tee, size, (rand() - 0.5) * 0.216))
+              }
             }
           }
         }
-        if (people.length)
-          batches.push({ mid: (edge + end) / 2, mesh: batch(group, 'summit-fans', road.fan, road.shirts, people) })
+        if (people.length) {
+          const mesh = batch(group, 'summit-fans', road.fan, road.shirts, people)
+          batches.push({ mid: (edge + end) / 2, mesh })
+          for (const [index, side, at, row] of supporters) props.register(mesh, index, side, at, row)
+        }
       }
       function along(spacing: number, offset: number, fn: (s: number, j: number) => void) {
         const anchor = peak + offset
@@ -212,7 +224,14 @@ export function tourClimbs(road: Roadside) {
   }
   return {
     dress,
+    banners: { drape: art.drape, flush: art.flush },
+    finish: () =>
+      props.finish(
+        audience,
+        gatherings.map((bank) => bank.centre),
+      ),
     audienceAt: audience.at,
+    mountAudience: audience.mount,
     reserved,
     update(m: number, dt: number) {
       art.update(dt)
@@ -221,6 +240,7 @@ export function tourClimbs(road: Roadside) {
     },
     dispose() {
       art.dispose()
+      props.dispose()
       vans?.dispose()
       chase?.dispose()
     },

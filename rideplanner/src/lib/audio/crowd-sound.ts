@@ -1,3 +1,4 @@
+import { roadsideAccents } from './roadside-accents'
 import type { StageAudience } from '../../../packages/terrae-worlds'
 
 const bank = new URL('./stands/pass.mp3', import.meta.url).href
@@ -92,16 +93,19 @@ function layer(ctx: AudioContext, bus: AudioNode, url: string, close: boolean) {
 }
 
 export function crowdSound(ctx: AudioContext, bus: AudioNode) {
+  const accents = roadsideAccents(ctx, bus)
   const stands = layer(ctx, bus, bank, false)
   const palms = layer(ctx, bus, verge, true)
   return {
     drive(people: StageAudience | undefined, now: number) {
       // One crowd even where the finish, a climb and a sprint overlap.
-      stands.drive((people?.distant ?? 0) * 1.42, 0, people?.distance ?? 0, now)
+      accents.drive(people, now)
+      stands.drive((people?.distant ?? 0) * (accents.voices() ? 1.08 : 1.42), 0, people?.distance ?? 0, now)
       palms.drive((people?.nearby ?? 0) * 1.12, people?.pan ?? 0, people?.distance ?? 0, now)
     },
-    voices: () => stands.voices() + palms.voices(),
+    voices: () => stands.voices() + palms.voices() + accents.voices(),
     dispose() {
+      accents.dispose()
       stands.dispose()
       palms.dispose()
     },

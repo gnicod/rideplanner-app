@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { banks, type Stage } from './tour-banks'
-import { tourSites } from './tour-sites'
+import { supporterFlag } from './tour-flags'
 
 const white = '#fff9e8',
   red = '#ee243a',
@@ -16,7 +16,8 @@ function artwork(key: Stage) {
   const [shout, colour] = banks[key]
   const italy = colour === 'pink'
   const main = silk[colour]
-  const local = tourSites[key].flags
+  const british = key === 'gt-carlisle' || key === 'gt-mersey' || key === 'gt-cardiff'
+  const abroad = british || key === 'gt-koper'
   const stripes = [italy ? green : blue, white, red]
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1536
@@ -37,13 +38,19 @@ function artwork(key: Stage) {
     c.clip()
     c.fillStyle = i === 1 ? main : i === 2 || i === 3 ? red : white
     if (i < 8) c.fillRect(0, 0, w, w)
-    if (i === 0 || i === 5 || i === 6 || i === 7) {
-      const inks = i === 0 ? stripes : i === 5 ? local : i === 6 ? [red, white, blue] : [blue, white, red]
+    if (i === (abroad ? 0 : 5)) {
+      supporterFlag(c, key, w)
+    } else if (i === 0 || i === 5 || i === 7) {
+      // Travelling fans alongside the home colours at the foreign starts.
+      const inks = i === 7 ? [blue, white, red] : stripes
       for (let j = 0; j < 3; j++) {
         c.fillStyle = inks[j]
-        if (i === 0 || i === 7) c.fillRect(128 * j, 0, 128, w)
-        else c.fillRect(0, 128 * j, w, 128)
+        c.fillRect(128 * j, 0, 128, w)
       }
+    } else if (i === 6) {
+      c.fillStyle = main
+      c.fillRect(0, 0, w, w)
+      for (const x of [44, 181]) line(white, 47, x, -12, x + 116, 192, x, 396)
     }
     if (i === 2 || i === 3) {
       if (i === 2) {
@@ -52,6 +59,35 @@ function artwork(key: Stage) {
       }
       line(white, 50, 0, 192, w, 192)
       line(white, i === 2 ? 34 : 52, 192, 0, 192, w)
+    }
+    // The race-colour pennant gets a climbing cyclist. Compensate for
+    // the 1.68:1 cloth so the wheels stay round when the flag unrolls.
+    if (i === 1) {
+      c.save()
+      c.scale(1 / 1.68, 1)
+      c.lineCap = c.lineJoin = 'round'
+      const navy = '#182444'
+      for (const [x, y] of [[213, 252], [441, 210]]) {
+        c.beginPath()
+        c.arc(x, y, 80, 0, Math.PI * 2)
+        c.lineWidth = 19
+        c.strokeStyle = navy
+        c.stroke()
+      }
+      line(white, 15, 213, 252, 268, 162, 419, 133, 316, 233, 213, 252)
+      line(white, 15, 316, 233, 258, 135)
+      line(white, 15, 441, 210, 405, 102, 447, 94)
+      line(navy, 29, 294, 127, 343, 64, 386, 113, 419, 103)
+      line(navy, 29, 338, 67, 254, 128, 331, 161, 303, 252)
+      c.beginPath()
+      c.arc(389, 55, 27, 0, Math.PI * 2)
+      c.fillStyle = navy
+      c.fill()
+      for (const x of [25, 532]) {
+        line(white, 9, x, 159, x + 89, 143)
+        line(white, 9, x + 14, 184, x + 75, 173)
+      }
+      c.restore()
     }
     if (i === 4) {
       c.fillStyle = dots
@@ -62,11 +98,31 @@ function artwork(key: Stage) {
           c.fill()
         }
     }
+    if (i < 8) {
+      // Reinforced hoist, turned hem and a pair of rows of stitching. Bake
+      // the fabric into the flag panels, leaving the road paint untouched.
+      c.fillStyle = 'rgba(255,244,218,.26)'
+      c.fillRect(6, 0, 15, w)
+      line('rgba(42,19,45,.28)', 3, 21, 0, 21, w)
+      line('rgba(49,25,48,.22)', 3, 0, 15, 369, 15, 369, 369, 0, 369)
+      for (let j = 0; j < w; j += 5) line('rgba(70,23,55,.048)', 1, 0, j, w, j)
+      c.setLineDash([4, 3])
+      for (const d of [11, 19]) line('rgba(255,249,224,.43)', 1.5, 0, d, w - d, d, w - d, w - d, 0, w - d)
+    }
     if (i >= 8) {
       c.translate(192, 192)
       c.rotate(Math.sin(i * 12) * 0.067)
       c.lineJoin = c.lineCap = 'round'
-      const home = key === 'gt-laruns' || key === 'gt-portet' ? 'AUPA!' : italy ? 'VAI!' : 'ALLEZ!'
+      const home =
+        key === 'gt-laruns' || key === 'gt-portet'
+          ? 'AUPA!'
+          : key === 'gt-koper'
+            ? 'GREMO!'
+            : british
+              ? 'COME ON!'
+              : italy
+                ? 'VAI!'
+                : 'ALLEZ!'
       const text = [home, shout, italy ? 'FORZA!' : 'ALLEZ!', '', '', italy ? 'DAI!' : 'GO!', '', ''][i - 8]
       if (text) {
         c.font = 'italic 1000 140px sans-serif'
@@ -111,26 +167,39 @@ function artwork(key: Stage) {
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = 8
-  return map
+  // The travelling tricolour and the host club change places at
+  // foreign starts. Return the actual tiles painted on this sheet.
+  return { map, home: abroad ? 0 : 5, visitors: abroad ? 5 : 0 }
 }
 
 type Floor = (x: number, z: number, y: number) => number | undefined
 export function fanArt(key: Stage, track: Track, floor: Floor) {
-  const map = artwork(key)
+  const fabric = artwork(key)
+  const { map } = fabric
   const time = { value: 0 }
   const cloth = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide })
-  cloth.onBeforeCompile = (shader) => {
+  const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
+  // Both passes share the same wind. Modulate reflected light per vertex
+  // so the troughs darken as the fabric curves away from the sky.
+  cloth.onBeforeCompile = depth.onBeforeCompile = (shader) => {
     shader.uniforms.seconds = time
     shader.vertexShader =
-      'uniform float seconds; attribute vec2 fly;\n' +
+      'uniform float seconds; attribute vec4 fly; varying float vFold;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
       float ripple = fly.y - seconds * 5.3 + fly.x * 8.;
-      transformed.x += fly.x * (.18 * sin(ripple) + .07 * cos(ripple*1.7));
-      transformed.y += fly.x * .105 * sin(ripple + .3);
+      // Each flag billows normal to its own span, even on a hairpin.
+      // Both coordinates stay pinned to the pole at the hoist.
+      float curl = ripple*1.76 + fly.y*.23;
+      transformed.xz += fly.zw * (fly.x * (.22 * sin(ripple) + .079 * cos(curl)));
+      transformed.y += fly.x * (.116 * sin(ripple + .3) + .042 * sin(curl));
+      vFold = .76 + .27 * cos(ripple + .35) - .16 * sin(curl) + .075 * fly.x;
     `,
       )
+    shader.fragmentShader =
+      'varying float vFold;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= vFold;')
   }
   const chalk = new THREE.MeshBasicMaterial({
     map,
@@ -154,9 +223,9 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
           const u = i / n,
             v = j / m,
             k = xyz.length / 3
-          const [x, y, z, phase] = point(u, v)
+          const [x, y, z, phase, tx, tz, free = u] = point(u, v)
           xyz.push(x, y, z)
-          if (material === cloth) fly.push(u, phase)
+          if (material === cloth) fly.push(free, phase, tx, tz)
           uv.push(((panel % 4) + 0.018 + 0.964 * u) / 4, 1 - (Math.floor(panel / 4) + 0.018 + 0.964 * v) / 4)
           if (i < n && j < m) faces.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1)
         }
@@ -166,10 +235,14 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-      if (fly.length) g.setAttribute('fly', new THREE.Float32BufferAttribute(fly, 2))
+      if (fly.length) g.setAttribute('fly', new THREE.Float32BufferAttribute(fly, 4))
       g.setIndex(faces.slice())
       const mesh = new THREE.Mesh(g, material)
       mesh.name = material === cloth ? 'summit-flags' : 'road-chalk'
+      if (material === cloth) {
+        mesh.customDepthMaterial = depth
+        mesh.userData.caster = true
+      }
       group.add(mesh)
       xyz.length = uv.length = faces.length = fly.length = 0
     }
@@ -178,16 +251,35 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
   const flags = strip(cloth),
     paint = strip(chalk)
   return {
+    fabric,
+    // The hoist runs along the top of a hanging banner. Keep the
+    // tricolour vertical and pin the whole top row to the crossbar.
+    drape(x: number, top: number, z: number, width: number, height: number) {
+      const phase = (x * 0.19 + z * 0.13) % (2 * Math.PI)
+      const scale = Math.min(3, height / 3.32)
+      flags.grid(7, scale > 1 ? 24 : 9, scale > 1 ? 12 : 6, (u, v) => {
+        const fold = u * 11 + phase + 0.85 * v
+        return [
+          x + scale * v * (0.13 * Math.sin(fold) + 0.06),
+          top - height * v,
+          z + width * u,
+          phase + u * 2.8 + 0.44 * Math.sin(fold),
+          scale, 0, v,
+        ]
+      })
+    },
     flag(s: number, x: number, y: number, z: number, dir: number, size: number, panel: number) {
       const [tx, tz] = tangentAt(track, s)
-      flags.grid(panel, 10, 3, (u, v) => {
+      flags.grid(panel, 14, 4, (u, v) => {
         const d = dir * u * 1.68 * size
-        const a = size * (0.35 * u + 0.09 * Math.sin(u * 11 + s + v * 0.45))
+        const a = size * (0.35 * u + 0.09 * u * Math.sin(u * 11 + s + v * 0.45))
         return [
           x + tx * a - tz * d,
-          y - size * (v + 0.24 * u + 0.047 * Math.sin(10 * u + s)),
+          y - size * (v + 0.24 * u + 0.047 * u * Math.sin(10 * u + s)),
           z + tz * a + tx * d,
-          s + v * 0.65,
+          s + v * 1.1 + 0.26 * Math.sin(s + v * 3),
+          tx,
+          tz,
         ]
       })
     },
@@ -211,6 +303,7 @@ export function fanArt(key: Stage, track: Track, floor: Floor) {
       paint.flush(group)
     },
     dispose() {
+      depth.dispose()
       cloth.dispose()
       chalk.dispose()
       map.dispose()

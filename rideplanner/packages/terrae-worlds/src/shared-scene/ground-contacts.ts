@@ -154,7 +154,8 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
     const square = homes.has(mesh.name) || lantern
     const grazing = stock.has(mesh.name)
     const vine = mesh.name === 'savagnin'
-    if (!tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
+    const person = mesh.geometry.userData.crowd === true
+    if (!person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
     const geo = mesh.geometry
     if (!geo.boundingBox) geo.computeBoundingBox()
     const { min, max } = geo.boundingBox!
@@ -171,12 +172,12 @@ export function groundContacts(land: THREE.MeshLambertMaterial) {
       const foot = {
         x: m[i + 12],
         z: m[i + 14],
-        a: Math.min(12, width * sx * scale + tail),
-        b: Math.min(12, depth * sz * scale + tail),
+        a: person ? 0.78 * sx + 0.14 : Math.min(12, width * sx * scale + tail),
+        b: person ? 0.66 * sz + 0.14 : Math.min(12, depth * sz * scale + tail),
         cos: m[i] / sx,
         sin: m[i + 2] / sx,
         lantern,
-        strength: lantern ? 0 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
+        strength: lantern ? 0 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
         square,
       }
       owned.push(foot)

@@ -65,7 +65,7 @@ describe('Tour roadbook', () => {
     expect(aPart.count).toBe(position.count)
     let waving = 0
     for (let i = 0; i < position.count; i++) {
-      if (aPart.getX(i) === 0) continue
+      if (aPart.getX(i) >= 0) continue
       expect(position.getY(i)).toBeGreaterThan(1)
       waving++
     }

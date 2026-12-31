@@ -54,11 +54,24 @@ function boundsFor(mesh: THREE.InstancedMesh) {
   const runs: Run[] = []
   // Runs are in the original order, including coplanar architectural details.
   // Never combine two buildings on opposite sides of the street.
-  const limit = mesh.name === 'box' ? 32 : mesh.name === 'summit-fans' ? 12 : 4
+  const crowd = geo.userData.crowd === true
+  const limit = mesh.name === 'box' ? 32 : 4
   let run: Run | undefined
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix)
-    box.copy(geo.boundingBox!).applyMatrix4(matrix)
+    if (crowd) {
+      // The instantaneous mesh box misses waving hands, but uniform
+      // padding on every side also sweeps the next row into the sun
+      // pass. Project the same animated sphere as FrontRowView through
+      // the full instance transform (including lean and nonuniform size).
+      const m = matrix.elements
+      const x = m[12] + m[4], y = m[13] + m[5], z = m[14] + m[6]
+      const dx = 1.25 * Math.sqrt(m[0] ** 2 + m[4] ** 2 + m[8] ** 2)
+      const dy = 1.25 * Math.sqrt(m[1] ** 2 + m[5] ** 2 + m[9] ** 2)
+      const dz = 1.25 * Math.sqrt(m[2] ** 2 + m[6] ** 2 + m[10] ** 2)
+      box.min.set(x - dx, y - dy, z - dz)
+      box.max.set(x + dx, y + dy, z + dz)
+    } else box.copy(geo.boundingBox!).applyMatrix4(matrix)
     if (!run || i - run.first >= limit || run.bounds.distanceToPoint(box.getCenter(vertex)) > 18) {
       run = { first: i, end: i + 1, bounds: box.clone() }
       runs.push(run)
@@ -68,7 +81,7 @@ function boundsFor(mesh: THREE.InstancedMesh) {
     }
   }
   // Allow for the moving branches, sleeves, hats and feet in the vertex shaders.
-  for (const r of runs) r.bounds.expandByScalar(1.6)
+  if (!crowd) for (const r of runs) r.bounds.expandByScalar(1.6)
   return runs
 }
 
@@ -77,7 +90,13 @@ export function clipBatch(
   shadow: THREE.Frustum,
   casters?: Pick<THREE.Frustum, 'intersectsBox'>,
 ) {
-  if (source.count < 12 || !source.instanceColor || source.morphTexture) return
+  if (!source.instanceColor || source.morphTexture) return
+  // Small props don't need a second instance buffer, but repeat across
+  // many sectors. Let their visible instances join the same camera page.
+  if (source.count < 12) {
+    source.userData.sharedScenery = true
+    return
+  }
   const caster = !!source.userData.caster
   const colors = source.instanceColor
   let runs: Run[] | undefined
@@ -94,7 +113,10 @@ export function clipBatch(
     draw.name = source.name + (depth ? '/depth' : '/view')
     draw.userData.caster = depth
     draw.userData.sharedScenery = !depth
-    draw.matrixAutoUpdate = false
+    // Both passes are identity children of the same stand. Keep their
+    // transform in sync even when a hidden sector returns after a seek.
+    draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
+    draw.matrixWorld = source.matrixWorld
     draw.renderOrder = source.renderOrder
     source.add(draw)
     let visible: Uint8Array | undefined
@@ -194,33 +216,90 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
   const bands = groupBounds(runs)
   const clipped = new THREE.BufferAttribute(source.slice(), 1).setUsage(THREE.DynamicDrawUsage)
   g.setIndex(clipped)
-  const visible = new Uint8Array(runs.length)
+  // A tile entering at the near end used to shift the entire visible
+  // index buffer. Slide the draw range instead. Keep the longest stretch
+  // of unchanged bands at its existing address, without reordering faces.
+  const groups = Math.ceil(runs.length / bandSize)
+  const masks = new Uint16Array(groups)
+  const sizes = new Uint32Array(groups)
+  g.setDrawRange(0, 0)
   mesh.intersectsFrustum = (frustum) => {
     const world = mesh.matrixWorld.equals(identity) ? null : mesh.matrixWorld
     let count = 0,
-      band = 0,
-      changed = false,
-      from = 0
-    for (let i = 0; i < runs.length; i++) {
-      const run = runs[i]
-      if (bands && !world && i % bandSize === 0) band = classify(frustum, bands[i / bandSize])
-      const show = band > 0 || (band === 0 && inside(frustum, run.bounds, world)) ? 1 : 0
-      if (visible[i] !== show) {
-        visible[i] = show
-        if (!changed) from = count
-        changed = true
+      previous = g.drawRange.start
+    let unchanged = 0,
+      keep = 0,
+      start = previous,
+      prefix = 0
+    let changed = false
+    for (let b = 0; b < groups; b++) {
+      const first = b * bandSize
+      const end = Math.min(first + bandSize, runs.length)
+      const band = bands && !world ? classify(frustum, bands[b]) : 0
+      const all = (1 << (end - first)) - 1
+      let mask = band > 0 ? all : 0
+      if (!band) {
+        for (let i = first; i < end; i++) if (inside(frustum, runs[i].bounds, world)) mask |= 1 << (i - first)
       }
-      if (!show) continue
-      if (changed) clipped.array.set(ordered.subarray(run.first, run.end), count)
-      count += run.end - run.first
+      previous += sizes[b]
+      if (masks[b] === mask) {
+        count += sizes[b]
+        unchanged += sizes[b]
+        if (unchanged > keep) {
+          keep = unchanged
+          prefix = count - keep
+          start = previous - count
+        }
+        continue
+      }
+      changed = true
+      unchanged = 0
+      masks[b] = mask
+      let size = 0
+      if (mask === all) size = runs[end - 1].end - runs[first].first
+      else if (mask) {
+        for (let i = first; i < end; i++) if (mask & (1 << (i - first))) size += runs[i].end - runs[i].first
+      }
+      sizes[b] = size
+      count += size
     }
-    if (changed && count > from) {
-      clipped.clearUpdateRanges()
-      clipped.addUpdateRange(from, count - from)
-      clipped.needsUpdate = true
+    if (!changed) return count > 0
+    // First view, a jump, or a full buffer. Leave triangle-aligned
+    // headroom at both ends for the next movements of the camera.
+    if (!keep || start < 0 || start + count > source.length) {
+      start = Math.floor((source.length - count) / 6) * 3
+      prefix = count
+      keep = 0
     }
-    g.setDrawRange(0, count)
-    return count > 0
+    g.setDrawRange(start, count)
+    if (keep === count) return count > 0
+    let at = 0
+    for (let b = 0; b < groups; b++) {
+      const mask = masks[b]
+      if (!mask) continue
+      if (at >= prefix && at < prefix + keep) {
+        at += sizes[b]
+        continue
+      }
+      const first = b * bandSize
+      const end = Math.min(first + bandSize, runs.length)
+      if (mask === (1 << (end - first)) - 1) {
+        clipped.array.set(ordered.subarray(runs[first].first, runs[end - 1].end), start + at)
+        at += sizes[b]
+      } else {
+        for (let i = first; i < end; i++) {
+          if (!(mask & (1 << (i - first)))) continue
+          const run = runs[i]
+          clipped.array.set(ordered.subarray(run.first, run.end), start + at)
+          at += run.end - run.first
+        }
+      }
+    }
+    clipped.clearUpdateRanges()
+    if (prefix) clipped.addUpdateRange(start, prefix)
+    if (count > prefix + keep) clipped.addUpdateRange(start + prefix + keep, count - prefix - keep)
+    clipped.needsUpdate = true
+    return true
   }
 }
 
@@ -230,39 +309,59 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
 const depthModels = new WeakMap<THREE.BufferGeometry['attributes'][string], THREE.BufferGeometry>()
 export function indexStageModel(g: THREE.BufferGeometry) {
   if (g.index || g.attributes.position.count < 48) return
-  const attributes = Object.values(g.attributes)
   const pos = g.attributes.position
-  const byPosition = new Map<string, number>()
-  const xyz: number[] = [],
-    depthIndex: number[] = []
-  const indices: number[] = []
-  const table = new Map<string, number>()
-  for (let i = 0; i < g.attributes.position.count; i++) {
-    const x = pos.getX(i),
-      y = pos.getY(i),
-      z = pos.getZ(i)
-    const location = x + ',' + y + ',' + z
-    let corner = byPosition.get(location)
-    if (corner === undefined) {
+  const attributes = Object.values(g.attributes).filter((a) => a !== pos)
+  // Only process the per-vertex, tightly packed arrays from the model kit.
+  if (attributes.some((a) => a instanceof THREE.InterleavedBufferAttribute || a.count !== pos.count)) return
+  const count = pos.count
+  const crowd = g.userData.crowd
+  const xyz: number[] = [], depthPose: number[] = []
+  const indices = new Array<number>(count)
+  const depthIndex = new Array<number>(count)
+
+  // A bucket only narrows the search. Check exact XYZ, arm pose and
+  // attributes before sharing a corner. Link only distinct vertices so
+  // repeated faces can't make a long chain. Preserve first occurrence order.
+  const buckets = new Int32Array(2 ** Math.ceil(Math.log2(count))).fill(-1)
+  const links = new Int32Array(count)
+  let distinct = 0
+  for (let i = 0; i < count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
+    const pose = crowd && g.attributes.aPart.getX(i) < 0 ? -1 : 0
+    const key = Math.imul(x * 1000, 73856093) ^ Math.imul(y * 1000, 19349663) ^ Math.imul(z * 1000, 83492791)
+    const slot = key & (buckets.length - 1)
+    let corner = -1, match = -1
+    search: for (let k = buckets[slot]; k !== -1; k = links[k]) {
+      if (pos.getX(k) !== x || pos.getY(k) !== y || pos.getZ(k) !== z) continue
+      if (crowd && depthPose[depthIndex[k]] !== pose) continue
+      corner = depthIndex[k]
+      for (const { array, itemSize } of attributes) {
+        for (let j = 0; j < itemSize; j++)
+          if (array[k * itemSize + j] !== array[i * itemSize + j]) continue search
+      }
+      match = k
+      break
+    }
+    if (corner === -1) {
       corner = xyz.length / 3
-      byPosition.set(location, corner)
       xyz.push(x, y, z)
+      if (crowd) depthPose.push(pose)
     }
-    depthIndex.push(corner)
-    let key = ''
-    for (const attr of attributes) {
-      for (let j = 0; j < attr.itemSize; j++) key += attr.array[i * attr.itemSize + j] + ','
+    depthIndex[i] = corner
+    if (match === -1) {
+      distinct++
+      links[i] = buckets[slot]
+      buckets[slot] = match = i
     }
-    const match = table.get(key)
-    if (match === undefined) table.set(key, i)
-    indices.push(match ?? i)
+    indices[i] = match
   }
-  if (table.size < 0.95 * indices.length) g.setIndex(indices)
+  if (distinct < 0.95 * count) g.setIndex(indices)
   // Trees have per-stand fade attributes, but share the same position
   // attribute and can all use one depth buffer throughout the stage.
-  if (byPosition.size < table.size) {
+  if (xyz.length / 3 < distinct) {
     const depth = new THREE.BufferGeometry()
     depth.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+    if (g.userData.crowd) depth.setAttribute('aPart', new THREE.Float32BufferAttribute(depthPose, 1))
     depth.setIndex(depthIndex)
     depthModels.set(pos, depth)
     g.addEventListener('dispose', () => {
