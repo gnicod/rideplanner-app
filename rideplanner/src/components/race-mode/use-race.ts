@@ -179,7 +179,7 @@ export function useRace(
   const national = useRef<WorldTitle[]>([])
   const titles = useRef<WorldTitle[]>([])
   const previousRef = useRef<string[]>([])
-  const ucrRanksRef = useRef<Record<string, number>>({})
+  const [ucrRanks, setUcrRanks] = useState<Record<string, number>>({})
   useEffect(() => {
     if (!enabled) return
     let live = true
@@ -188,7 +188,7 @@ export function useRace(
       titles.current = championships(races).titles
       national.current = nationalChampionships(races).allTitles
       previousRef.current = previousOpponents(races)
-      ucrRanksRef.current = computeUcrStandings(races, { userName: t('raceMode.you') }).rankByRosterId
+      setUcrRanks(computeUcrStandings(races, { userName: t('raceMode.you') }).rankByRosterId)
     }).catch(() => {})
     return () => { live = false }
   }, [enabled, t])
@@ -443,7 +443,7 @@ export function useRace(
     // The road's headings, curvature, weather and live UCR ranks ride with this race only (the saved config stays small)
     const withWorld = (c: RaceConfig): RaceConfig => {
       const sprint = world?.grandSprint
-      const ranks = ucrRanksRef.current
+      const ranks = ucrRanks
       const hasRanks = Object.keys(ranks).length > 0
       return {
         ...c,
@@ -489,7 +489,7 @@ export function useRace(
     }
     setHud(initial)
     setRace(r)
-  }, [t, history, directorRadio])
+  }, [t, history, directorRadio, ucrRanks])
 
   // The ramp countdown: one a second, then the go shown for a moment
   useEffect(() => {
@@ -520,7 +520,8 @@ export function useRace(
 
   return {
     enabled,
-    stage,
+    stage: stage?.total === 1 && stage.config.format === 'itt'
+      ? { ...stage, config: { ...stage.config, ucrRanks } } : stage,
     setup,
     setSetup: (p) => setSetupState((s) => ({ ...s, ...p })),
     user,

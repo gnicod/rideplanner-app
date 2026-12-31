@@ -55,7 +55,7 @@ function TTSlot({ config }: { config: RaceConfig }) {
   const order = ttStartOrder(riders, config)
   const at = order.findIndex((id) => riders[id]?.isUser)
   if (at < 0) return null
-  return <p className="text-[14px] text-text-muted" data-testid="race-tt-slot">{t(config.standing ? 'raceMode.ttGcSlot' : 'raceMode.ttSlot', { n: at + 1, total: order.length })}</p>
+  return <p className="text-[14px] text-text-muted" data-testid="race-tt-slot">{t(config.standing ? 'raceMode.ttGcSlot' : config.ucrRanks ? 'raceMode.ttUcrSlot' : 'raceMode.ttSlot', { n: at + 1, total: order.length })}</p>
 }
 
 /** Clearable per-race FTP input used in both Get Ready (RaceSetup) and New Race (RaceNewScreen) */
@@ -125,7 +125,7 @@ export function RaceSetup({ race }: { race: RaceMode }) {
       <div className="flex flex-col gap-1 rounded-xl border border-border bg-bg-card px-3 py-3" data-testid="race-stage-note">
         <p className="text-[13px] uppercase tracking-[0.06em] text-text-muted font-semibold">{t('raceMode.stageOf', { n: race.stage.n, total: race.stage.total })}</p>
         <p className="flex items-center gap-2 text-[16px] font-semibold">{race.stage.raceName}<DifficultyChip difficulty={race.difficulty} testId="race-stage-difficulty" /></p>
-        {race.stage.config.format === 'itt' && <p className="text-[15px] font-semibold" data-testid="race-stage-itt">{race.stage.n === 1 ? t('raceMode.prologue') : t('raceMode.stageItt')}</p>}
+        {race.stage.config.format === 'itt' && <p className="text-[15px] font-semibold" data-testid="race-stage-itt">{race.stage.total === 1 ? t('raceMode.itt') : race.stage.n === 1 ? t('raceMode.prologue') : t('raceMode.stageItt')}</p>}
         {race.stage.config.format === 'itt' && <TTSlot config={race.stage.config} />}
         {race.stage.config.adaptive && (
           <p className="text-[14px] text-text-muted" data-testid="race-stage-adaptive">{t('raceMode.stageAdaptive')}</p>
@@ -141,6 +141,7 @@ export function RaceSetup({ race }: { race: RaceMode }) {
       {s.kind === 'race' && (
         <>
           <Choice label={t('raceMode.format')} value={s.format} options={['road', 'itt'] as const} text={(v) => t(`raceMode.${v}`)} onPick={(format) => race.setSetup({ format })} testId="race-format" />
+          {s.format === 'itt' && <p className="text-sm text-text-muted">{t('raceMode.ttUcrOrder')}</p>}
           <Choice label={t('raceMode.riders')} value={s.size} options={FIELD_SIZES} text={(v) => String(v)} onPick={(size) => race.setSetup({ size })} testId="race-size" />
           <DifficultyChoice value={s.difficulty} onPick={(difficulty) => race.setSetup({ difficulty })} testId="race-difficulty" />
           <Choice label={t('raceMode.field')} value={s.mix} options={MIXES} text={(v) => t(`raceMode.${v}`)} onPick={(mix) => race.setSetup({ mix })} testId="race-mix" />

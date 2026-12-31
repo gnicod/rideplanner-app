@@ -489,7 +489,7 @@ export function resultLines(race: Race): ResultLine[] {
   const res = results(race)
   const data = race.data
   const user = data.riders[data.userId]
-  const fasterLater = data.tt && user.finished ? res.rows.filter(row =>
+  const fasterLater = data.tt && user?.finished ? res.rows.filter(row =>
     row.finished && data.riders[row.id].finishT > user.finishT && row.time < user.finishT - data.tt!.startT[user.id]
   ).length : 0
   return res.rows.map((row, i) => {
