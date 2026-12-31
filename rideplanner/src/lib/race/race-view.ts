@@ -470,6 +470,7 @@ export interface ResultLine {
   finished: boolean
   /** A time trial: the rider's time at each check ('' when not through) */
   splits?: string[]
+  fasterLater?: number
   rosterId?: string
   nationality?: string
   ucrRank?: number
@@ -487,8 +488,14 @@ export function clockText(s: number): string {
 export function resultLines(race: Race): ResultLine[] {
   const res = results(race)
   const data = race.data
+  const user = data.riders[data.userId]
+  const fasterLater = data.tt && user.finished ? res.rows.filter(row =>
+    row.finished && data.riders[row.id].finishT > user.finishT && row.time < user.finishT - data.tt!.startT[user.id]
+  ).length : 0
   return res.rows.map((row, i) => {
-    const gap = row.finished && i > 0 ? (row.gap > 0 ? `+${clockText(row.gap)}` : 's.t.') : ''
+    const gap = data.tt && row.finished && row.gap > 0 && row.gap < 1
+      ? '+' + (row.gap < 0.01 ? '<0.01' : row.gap.toFixed(2)) + ' s'
+      : row.finished && i > 0 ? (row.gap > 0 ? `+${clockText(row.gap)}` : 's.t.') : ''
     const p = data.field.riders[row.id]
     const rosterId = row.id === data.userId ? USER_ROSTER_ID : p.rosterId
     const normRid = rosterId ? normalizeRosterId(rosterId) : undefined
@@ -507,6 +514,7 @@ export function resultLines(race: Race): ResultLine[] {
       ...(row.id === data.userId && data.director ? { report: debrief(race, res.rows.filter(x => x.finished).map(x => x.id)) } : {}),
       ...(row.id === data.userId ? { goals: raceGoals(race, res) } : {}),
       finished: row.finished,
+      ...(fasterLater && row.id === data.userId ? { fasterLater } : {}),
       ...(data.tt ? { splits: ttSplitTimes(race, row.id).map((t) => (t === null ? '' : clockText(t))) } : {}),
       ...(rosterId ? { rosterId } : {}),
       ...(p.nationality ? { nationality: p.nationality } : {}),

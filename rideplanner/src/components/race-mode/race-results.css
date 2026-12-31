@@ -84,3 +84,15 @@
   .finish-broadcast :is(th, td) { font-size: 13px; }
   .finish-broadcast footer { padding-block: 0; }
 }
+
+@media (min-width: 1024px) and (min-height: 640px) {
+  .finish-broadcast > section[data-tt] {
+    width: min(68vw, 48rem);
+    max-width: none;
+    font-size: 18px;
+  }
+  .finish-broadcast [data-tt] h2 { font-size: 26px; }
+  .finish-broadcast [data-tt] :is(th, button, header p) { font-size: 16px; }
+  .finish-broadcast [data-tt] td { font-size: 18px; }
+  .finish-broadcast [data-tt] [data-testid="race-your-place"] { font-size: 22px; }
+}

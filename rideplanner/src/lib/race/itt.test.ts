@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createRace, fastForwardToUserStart, ttUserStart } from './race'
-import { ttHud } from './race-view'
+import { resultLines, ttHud } from './race-view'
 import { syntheticProfile } from './profiles'
 import { createStageRace, standings } from './stage'
 import { nextStageRef } from './stage-race'
@@ -103,4 +103,18 @@ it('uses full precision prior GC gaps and configured bonuses for virtual GC', ()
   race.data.config.ttBonuses = true
   const after = ttHud(race)!.live
   expect(after[a.id]).toMatchObject({ stage: { place: 2 }, gc: { place: 2, gapS: 1.75 } })
+})
+
+it('explains a later starter winning by a fraction of a second', () => {
+  const race = createRace({ ...config, format: 'itt' }, profile, 42)
+  const { lines, riders, tt, userId } = race.data
+  const rival = riders.find(r => r.id !== userId)!
+  tt!.startT[userId] = 0
+  tt!.startT[rival.id] = 60
+  for (const [id, t] of [[userId, 900], [rival.id, 959.75]]) {
+    riders[id].finished = true
+    riders[id].finishT = t
+    lines.find(l => l.kind === 'finish')!.crossed.push({ id, t })
+  }
+  expect(resultLines(race).find(r => r.isUser)).toMatchObject({ position: 2, fasterLater: 1, gap: '+0.25 s' })
 })

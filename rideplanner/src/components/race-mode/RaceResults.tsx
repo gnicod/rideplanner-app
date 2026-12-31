@@ -79,9 +79,10 @@ export function RaceResults({
     return () => document.removeEventListener('keydown', onKey, true)
   }, [onClose, selectedRider, saving, failed])
   const me = lines.find((l) => l.isUser)
+  const isTT = !!me?.splits
   return (
     <div className="race-results finish-broadcast absolute inset-0 z-20 flex items-end justify-center sm:items-center sm:justify-start">
-      <section role="dialog" aria-modal="true" aria-labelledby="race-results-title" data-testid="race-results" className="relative flex flex-col overflow-hidden w-full max-w-[520px] rounded-xl shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-labelledby="race-results-title" data-testid="race-results" data-tt={isTT || undefined} className="relative flex flex-col overflow-hidden w-full max-w-[520px] rounded-xl shadow-2xl">
         <header className="flex items-center gap-3 bg-[#ffdc36] text-[#111923] pl-4 pr-1 py-1">
           <Flag size={21} fill="currentColor" aria-hidden="true" />
           <div className="flex-1 min-w-0">
@@ -90,7 +91,7 @@ export function RaceResults({
             </p>
             <h2 id="race-results-title" ref={titleRef} tabIndex={-1} className="font-display text-xl font-bold outline-none">{t(board === 'stage' ? 'raceMode.finishOrder' : `raceMode.tv.${board}`)}</h2>
           </div>
-          <span className="rounded bg-[#bd1733] text-white px-2 py-1 text-xs font-bold uppercase">{t('raceMode.live')}</span>
+          <span className="rounded bg-[#bd1733] text-white px-2 py-1 text-xs font-bold uppercase">{t(isTT ? 'raceMode.ttFinal' : 'raceMode.live')}</span>
           <button type="button" disabled={saving || failed} onClick={onClose} aria-label={t('raceMode.close')} className="size-11 grid place-items-center rounded-lg hover:bg-black/10">
             <X size={20} aria-hidden="true" />
           </button>
@@ -111,6 +112,10 @@ export function RaceResults({
                 {me?.finished && <p className="font-semibold text-[#ffdc36]" data-testid="race-your-place">{t('raceMode.yourPlace', { position: me.position, field: lines.length })}</p>}
                 {difficulty && <p className="text-sm text-text-muted" data-testid="race-results-difficulty">{t('raceMode.difficultyIs', { name: t(`raceMode.${difficulty}`) })}</p>}
               </div>
+              {isTT && me.finished && <div className="px-2 py-1 tabular-nums" data-testid="tt-result">
+                <p>{t('raceMode.ttResult')} <b>{me.elapsed}</b> {me.gap && <b className="ml-2 text-[#ffdc36]">{me.gap}</b>}</p>
+                {!!me.fasterLater && <p className="text-text-muted">{t('raceMode.ttLater', { count: me.fasterLater })}</p>}
+              </div>}
               <ResultsTable lines={finishRows(lines)} onSelectRider={setSelectedRider} />
               <div className="px-2"><RaceGoals goals={me?.goals} /></div>
               {me?.finished && recording && <FtpPrompt key={recording.id} ride={recording} race />}

@@ -1781,7 +1781,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
       {status.kind === 'ready' && !cleanMode && !broadcastShown && (
         // The bottom column: the notes before the ride, the Controls tray when open, and the strip
         // with the numbers (RideStrip.tsx). Everything above it is the world
-        <div ref={bottomRef} className={`absolute inset-x-0 bottom-0 flex flex-col items-center pointer-events-none transition-opacity duration-500 ${tvShot ? 'opacity-[0.78]' : ''}`} data-testid="world3d-bottom">
+        <div ref={bottomRef} className={`absolute inset-x-0 bottom-0 flex flex-col items-center pointer-events-none transition-opacity duration-500 ${tvShot && !ttBoard ? 'opacity-[0.78]' : ''}`} data-testid="world3d-bottom">
           {hudHidden ? (
             <div className="pb-[max(0.5rem,env(safe-area-inset-bottom))]">
               <CreditLine open={sourcesOpen} onOpen={() => { setLightOpen(false); setSourcesOpen(true) }} />
