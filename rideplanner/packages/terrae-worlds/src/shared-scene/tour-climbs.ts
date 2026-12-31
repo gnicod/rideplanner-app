@@ -1,12 +1,14 @@
 import { printSupporters } from './spectator'
-import { handhelds } from './tour-handhelds'
+import { supporterGroup, flagPosition, RoadsideSpace } from './supporter-groups'
+import { handhelds, highHand } from './tour-handhelds'
 import { stageAudience } from './stage-audience'
 import * as THREE from 'three'
 import { seeded } from '@terrae/engine/scene-kit'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { banks, crowdBanks, type Stage } from './tour-banks'
 import { camper } from './tour-camper'
-import { fanArt, silk } from './tour-paint'
+import { climbPaint, fanArt, silk } from './tour-paint'
+import { flagHeight, flagStaff, plantFlag } from './tour-wind'
 import { runners } from './tour-runners'
 import { tourSites } from './tour-sites'
 import type { Place } from './tour-roadside'
@@ -23,7 +25,9 @@ interface Roadside {
   start: number
   finish: number
   floor: (x: number, z: number, y: number) => number | undefined
+  space?: RoadsideSpace
   surface: (s: number, d: number) => Point
+  settle?: (mesh: THREE.InstancedMesh, hand: typeof highHand) => void
   open: (s: number, d: number) => boolean
   turnout: (s: number, d: number, p: Point) => boolean
   place: Place
@@ -63,7 +67,8 @@ export function tourClimbs(road: Roadside) {
   const savoy = key === 'gt-saisies' || key === 'gt-sallanches' || key === 'gt-colombier'
   const flags = [0, 5, 1, 5, 0, 1, pink ? 6 : 4, basque ? 2 : savoy ? 3 : 6, basque ? 2 : pink ? 0 : 7]
   const vans = pass ? camper() : undefined
-  const art = fanArt(key, track, road.floor)
+  const markings = climbPaint(key, total)
+  const art = fanArt(key, track, road.floor, markings)
   const { map, home, visitors } = art.fabric
   printSupporters(road.shirts, map, home, basque ? 2 : savoy ? 3 : visitors)
   const chase = running ? runners(root, track, road.lit) : undefined
@@ -79,10 +84,10 @@ export function tourClimbs(road: Roadside) {
     const [tx, tz] = tangentAt(track, s)
     return { ...surface(s, d), yaw: -Math.atan2(tz, tx) }
   }
-  function model(p: Point, yaw: number, colour: string, size = 1, lean = 0) {
+  function model(p: Point, yaw: number, colour: string, size = 1, lean = 0, breadth = 1) {
     matrix.position.set(p.x, p.y, p.z)
     matrix.rotation.set(0, yaw, lean)
-    matrix.scale.setScalar(size)
+    matrix.scale.set(size * breadth, size, size)
     matrix.updateMatrix()
     return { matrix: matrix.matrix.clone(), colour }
   }
@@ -99,15 +104,22 @@ export function tourClimbs(road: Roadside) {
   }
   function post(s: number, dir: number, dist: number, height: number, size: number, panel: number) {
     const p = at(s, dir * dist)
-    place('box', p.x, p.y + height * 0.5, p.z, 0.056, height, 0.056, '#494457', p.yaw)
-    art.flag(s, p.x, p.y + height, p.z, -dir, size, panel)
+    const lean = .078 * Math.sin(s * .57 + dir)
+    const staff = flagStaff(p.x, p.y, p.z, p.yaw, flagHeight(height, size, lean), lean)
+    plantFlag(place, staff, size)
+    art.flag(staff, s, -dir, size, panel)
   }
   // Reserve the pitch before the generic scatter, including the awning.
   const pitches: { s: number; side: number; p: ReturnType<typeof at>; grade: number }[] = []
+  // Busy multi-pass stages reserve much of the shoulder for summit
+  // buildings. Look for smaller clearings between the usual pitches.
+  const crowded = markings.signs.length > 3 || key === 'gt-aprica'
+  const spacing = crowded ? 35 : 52
+  const limit = crowded ? 5 : 3
   if (vans)
     for (const { from, centre, to } of gatherings) {
-      for (let i = -3; i <= 3; i++) {
-        const s = start + centre + 52 * i + 25
+      for (let i = -limit; i <= limit; i++) {
+        const s = start + centre + spacing * i + 25
         if (s < start + from + 6 || s > start + to - 6) continue
         const first = rand() < 0.83 ? 1 : -1
         for (const dir of [first, -first]) {
@@ -128,6 +140,7 @@ export function tourClimbs(road: Roadside) {
   }
   function dress(group: THREE.Group, lo: number, hi: number) {
     const vehicles: Instance[] = []
+    const neighbours = road.space ?? new RoadsideSpace()
     for (const { s, p, side, grade } of pitches) {
       if (s < lo || s >= hi) continue
       const colour = pick([accent, ...regional, '#2c7ca4', '#f67539'])
@@ -169,23 +182,43 @@ export function tourClimbs(road: Roadside) {
               if (j && !open(s, d)) continue
               if (pass && pitches.some((q) => q.side === dir && s > q.s - 13 && s < q.s + 4) && (j || rand() < 0.78))
                 continue
-              const u = s + j * 0.31,
-                p = at(u, d)
-              if (Math.abs(p.y - trackAt(track, u).y) > 1.04 || (j === 2 && reserved(p.x, p.z))) continue
-              const yaw = p.yaw + (dir < 0 ? Math.PI : 0) + dir * (0.18 + rand() * 0.72)
+              const u = s + j * 0.31
+              let p = at(u, d)
+              const roadY = trackAt(track, u).y
+              if (Math.abs(p.y - roadY) > 1.04 || (j === 2 && reserved(p.x, p.z))) continue
+              // Keep the accepted people and random sequence. Only vary the
+              // depth of each group where the verge is open and walkable.
+              const group = supporterGroup(u, dir, peak)
+              const yaw = p.yaw + (dir < 0 ? Math.PI : 0) + dir * (0.18 + rand() * 0.72 + group.turn)
               const size = (rand() < 0.11 ? 0.71 : 0.884) + 0.197 * rand()
               audience.add(u - start, dir)
               const tee = pick(palette)
-              if (!j && rand() < 0.36) place('walker', p.x, p.y, p.z, size, size, size, tee, yaw)
+              const clapping = !j && rand() < 0.36
+              const carrier = !clapping && (!j || pass)
+              const hand = carrier && highHand(Math.fround(p.x), Math.fround(p.z))
+              const lane = key === 'gt-sacre-coeur' ? d : neighbours.lane(
+                u, d, group.setback, pass ? 3.72 : 4.04, offset => {
+                  if (!open(u, offset)) return false
+                  const q = surface(u, offset)
+                  // Props follow a raised hand selected by the shader from
+                  // the Float32 world position. Preserve eligibility and side.
+                  return Math.abs(q.y - roadY) <= 1.04 && Math.abs(q.y - p.y) < 0.26 &&
+                    (j !== 2 || !reserved(q.x, q.z)) &&
+                    (!carrier || highHand(Math.fround(q.x), Math.fround(q.z)) === hand)
+                })
+              if (lane !== d) p = { ...surface(u, lane), yaw: p.yaw }
+              neighbours.occupy(u, lane)
+              if (clapping) place('walker', p.x, p.y, p.z, size * group.breadth, size, size, tee, yaw)
               else {
-                if (!j || pass) supporters.push([people.length, dir, u - start, j])
-                people.push(model(p, yaw, tee, size, (rand() - 0.5) * 0.216))
+                if (carrier) supporters.push([people.length, dir, u - start, j])
+                people.push(model(p, yaw, tee, size, (rand() - 0.5) * 0.216, group.breadth))
               }
             }
           }
         }
         if (people.length) {
           const mesh = batch(group, 'summit-fans', road.fan, road.shirts, people)
+          road.settle?.(mesh, highHand)
           batches.push({ mid: (edge + end) / 2, mesh })
           for (const [index, side, at, row] of supporters) props.register(mesh, index, side, at, row)
         }
@@ -195,20 +228,29 @@ export function tourClimbs(road: Roadside) {
         for (let i = Math.ceil((Math.max(a, lo) - anchor) / spacing); anchor + i * spacing < Math.min(b, hi); i++)
           fn(anchor + i * spacing, i)
       }
-      along(pass ? 8.25 : 14, 3, (s, i) => {
-        const dir = i % 2 === 0 ? 1 : -1
-        if (open(s, dir * 4.29))
-          post(
-            s,
-            dir,
-            4.29,
-            3.94 + rand() * 1.43,
-            0.88 + rand() * 0.47,
-            i % 4 === 0 ? 0 : basque && i % 3 === 0 ? 2 : savoy && i % 3 === 0 ? 3 : pick(flags),
-          )
+      const stride = pass ? 8.25 : 14
+      along(stride, 3, (s, i) => {
+        // Keep the cloth clear of the summit sign on the approach.
+        const panelAt = (u: number) => markings.signs.find(p => u - start > p.s - 19 && u - start < p.s + 3)
+        const panel = panelAt(s)
+        const side = panel ? -panel.side : i % 2 === 0 ? 1 : -1
+        if (!open(s, side * 4.29)) return
+        const pair = !panel && Math.sin(s * 0.39) > 0.52 && open(s, -side * 4.29)
+        const dir = pair ? -side : side
+        const pole = flagPosition(s, dir, stride, Math.max(a, lo), Math.min(b, hi), neighbours,
+          (u, d) => panelAt(u)?.side !== dir && open(u, d))
+        neighbours.occupy(pole.s, pole.d)
+        post(
+          pole.s,
+          dir,
+          Math.abs(pole.d),
+          3.94 + rand() * 1.43,
+          0.88 + rand() * 0.47,
+          i % 4 === 0 ? 0 : basque && i % 3 === 0 ? 2 : savoy && i % 3 === 0 ? 3 : pick(flags),
+        )
       })
       along(pass ? 21 : 34, 9, (s, i) => {
-        if (open(s, 0)) art.stencil(s, ((i % 8) + 8) % 8)
+        if (open(s, 0)) art.stencil(s, markings.stencil(s - start, ((i % 8) + 8) % 8))
       })
       if (chase)
         along(pass ? 26 : 45, -3, (s, i) => {
@@ -224,7 +266,7 @@ export function tourClimbs(road: Roadside) {
   }
   return {
     dress,
-    banners: { drape: art.drape, flush: art.flush },
+    banners: { drape: art.drape, pennant: art.pennant, flush: art.flush },
     finish: () =>
       props.finish(
         audience,

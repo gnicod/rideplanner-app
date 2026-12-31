@@ -195,6 +195,59 @@ review page to inspect a particular approach. The optional roadside totals count
 instanced fans, motorhomes, articulated runner parts and the flag and chalk meshes
 for the whole stage, including hidden sectors.
 
+### Summit signs and finish approaches
+
+Regenerate the short curves from the 42 numbered tracks listed in `passages.json`.
+Place the two tours in a single directory, from `00.gpx` through `41.gpx`.
+
+```sh
+node tools/grand-tour-review/trace-approaches.mjs /path/to/tracks
+npx vitest run src/ride/grand-summits.test.ts src/ride/grand-tours.test.ts
+```
+
+The generator checks the length of every track and samples the local heading every
+10 m through the final 180 m of 40 stages and 100 m either side of 36 intermediate
+climbs. Paris, Chambord and the Tourmalet keep their dedicated road geometry.
+The GPX tracks are reconstructions. The game smooths sharp corners and limits
+the sweep to keep both sides of the road moving forward through the terrain grid.
+
+`sequence()` retains the source kilometre in `km`. Use `station` for the actual
+rider position in metres. A sign, summit model, road paint and the start of the
+descent share one timed sector boundary, except at the Serreyrède junction
+where the road continues up Mont Aigoual. On very short Portet rides the gallery
+moves down the slope to leave space for the Hourquette. Routes saved before
+the `-cols` revision retain their original sector grades. The later `-crests`
+revision covers Piani di Bobbio, Aprica, Sallanches, Les Saisies and Laruns.
+Older `-cols` links for those stages still resolve to the original gradients.
+The scenery uses the current layout. A sign on a saved ride can therefore differ
+from the older profile.
+
+The [Giro route announcement](https://www.giroditalia.it/en/news/from-trieste-to-rome-giro-ditalia-2027-route-unveiled/)
+specifies two Mortirolo crossings around Gavia. The timed route uses the same
+summit furniture for both, at the two distinct GPX stations. The climb before
+the Roselend dam and the final Bisanne descent follow the
+[Les Saisies stage description](https://www.letour.fr/fr/actus/2027/etape-11/cluses-les-saisies/1356697).
+The two passes through Domancy, the five climbs on stage 11 and Marie Blanque
+use the [2027 climb list](https://www.ledicodutour.com/cols/cols_par_annees/cols_2027.html).
+The timing arch carries an elevation plate at eleven high finishes. For the
+eight Italian sites it uses the GPX endpoint elevation rounded to 5 m. These
+are place references, independent of trainer power and simulated elevation.
+The panel occupies the sprint tile of the unused race palette, with no change
+to the time check, kilometre sign or size of the texture.
+
+On the chase page, use the same camera and kit at both ends of a climb.
+For example, the following captures the Mortirolo immediately before the sign
+and on the descent. Use stage indices 0 through 20 for Italy and 21 through 41
+for the Tour des Régions. For a finish, pass the desired fractions of total
+ride distance in `fractions` instead of `relativeTo` and `metres`.
+
+```js
+await window.snap(15, {
+  ride: true, high: true, minutes: 20, jersey: 'pink',
+  relativeTo: 'Passo del Mortirolo', metres: [-31, -14, 40],
+})
+```
+
 ## Frame rate and image comparisons
 
 Run the app and e2e packages as above. With a quiet GPU, repeat the same course positions on the
@@ -220,7 +273,12 @@ record of real frame intervals, p95 and worst frame time in milliseconds, frames
 average draw calls and triangles including the shadow pass, dynamic buffer sizes, distance
 ridden and the full-stage inventory of fans, walkers and camper vans. The camera, 445 W power
 input, race updates and graphics are from the game. Time trials run solo. Road stages use
-12 racers. No React dashboard is mounted. A sample is a short test of a particular approach.
+40 racers by default, including the player. Set `FIELD_SIZE=20` to match the normal
+race menu default, `10` for the smallest field or `12` to reproduce older runs.
+Films keep their original group of twelve. The JSON `field` records the size from the
+simulation and the number of opponents in the draw window at both endpoints. These
+counts can include racers behind the camera. No React dashboard is mounted.
+A sample is a short test of a particular approach.
 Keep isolated hitches visible and rerun affected stages to see if they recur.
 
 
@@ -293,7 +351,7 @@ Use `POST=auto` for the adaptive settings used during a normal ride. The output 
 
 The JSON records the active theme, scene setup time, time to the first submitted draw and warmup intervals separately from the timed section. Setup starts at world construction, after routes and model packs are available. The first draw does not include monitor scanout. Compare the first course with another first course because the browser can reuse shader and audio caches.
 
-For physical Android timings, keep the lab server running and use `adb reverse tcp:5173 tcp:5173` on a connected test handset. Open `http://localhost:5173/tools/grand-tour-review/ultra.html` on the handset. The test runs three 30-second rides with five seconds of warmup each. Its JSON export stays on the device.
+For physical Android timings, keep the lab server running and use `adb reverse tcp:5173 tcp:5173` on a connected test handset. Open `http://localhost:5173/tools/grand-tour-review/ultra.html` on the handset. The test runs three 30-second rides with five seconds of warmup each. Choose **Adaptive** for the game governor or **Fixed** to hold full post effects and the initial Ultra pixel ratio. Select 10, 20 or 40 racers. The default field has 40. The file name includes the settings and its JSON stays on the device.
 
 For a single file with the same three courses, models and sound, run
 

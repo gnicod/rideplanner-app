@@ -48,8 +48,27 @@ export const finishNames: Record<Stage, string> = {
   'gt-sacre-coeur': 'Paris',
 }
 
-export function finishArt(stage: Stage, onAvenue = false) {
+// High finishes on the miniature route. The Giro values are the
+// endpoint elevations of the reference tracks, rounded to five metres.
+// The French passes use their published race elevations.
+const finishAltitude: Partial<Record<Stage, number>> = {
+  'gt-sibillini': 1445,
+  'gt-campo': 1070,
+  'gt-livata': 1350,
+  'gt-due-santi': 1390,
+  'gt-bobbio': 1675,
+  'gt-aprica': 1175,
+  'gt-campiglio': 1515,
+  'gt-zoncolan': 1735,
+  'gt-colombier': 1501,
+  'gt-saisies': 1650,
+  'gt-portet': 2215,
+}
+
+export function finishArt(stage: Stage, onAvenue = false, profile?: number[]) {
   return {
+    profile,
+    altitude: finishAltitude[stage],
     name: onAvenue ? 'CHAMPS-ÉLYSÉES' : finishNames[stage].toUpperCase(),
     giro: banks[stage][1] === 'pink',
     // Clip the flying design to the print area. Some flags have stripes

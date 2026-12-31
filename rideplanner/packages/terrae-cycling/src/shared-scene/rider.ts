@@ -378,7 +378,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   const outline = inkMat('#1b1f2b', 0.009)
   const stitching = inkMat('#1b1f2b', 0.004)
   // A soft contact shadow under the wheels: the rider sits on the road at every light (phones too)
-  const contact = contactShadow()
+  const contact = contactShadow(WR.x, WF.x)
   g.add(contact)
   const geos = [frame, wheel, cranks, body, thigh, shin, shoe, spokes, contact.geometry]
   const add = (geo: THREE.BufferGeometry, parent: THREE.Object3D = g) => {
@@ -396,7 +396,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   head.name = 'road-helmet'
   const joints = arms.map(a=>({ side:a.side, upper:add(a.upper,roadFrame), lower:add(a.lower,roadFrame) }))
   geos.push(head.geometry,bottle.geometry,...arms.flatMap(a=>[a.upper,a.lower]))
-  for (const part of [frame, wheel, cranks, spokes, thigh, shin, shoe, bottle.geometry, ...arms.map(a => a.lower)]) {
+  for (const part of [frame, wheel, cranks, spokes, thigh, shin, shoe, headGeo, bottle.geometry, ...arms.map(a => a.lower)]) {
     indexRigidPart(part)
   }
   const idle = new RiderMotion()
@@ -693,24 +693,31 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   }
 }
 
-/** A dark soft ellipse on the ground, along the bike (1.8 m × 0.55 m), multiplied into the road */
-function contactShadow(): THREE.Mesh {
-  const cv = document.createElement('canvas')
-  cv.width = 64
-  cv.height = 64
-  const c = cv.getContext('2d')
-  if (c) {
-    const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32)
-    gr.addColorStop(0, 'rgba(0,0,0,0.55)')
-    gr.addColorStop(0.55, 'rgba(0,0,0,0.3)')
-    gr.addColorStop(1, 'rgba(0,0,0,0)')
-    c.fillStyle = gr
-    c.fillRect(0, 0, 64, 64)
+// Keep the original 4096 texels and draw. Spend more samples along the
+// wheelbase. The dark tyre contacts sit inside the soft chassis shadow.
+function contactShadow(rear: number, front: number): THREE.Mesh {
+  const width = 128, height = 32, centre = (rear + front) / 2
+  const pixels = new Uint8Array(width * height * 4).fill(255)
+  for (let j = 0; j < height; j++) {
+    const z = ((j + .5) / height - .5) * .55
+    for (let i = 0; i < width; i++) {
+      const dx = ((i + .5) / width - .5) * 1.8
+      const wheel = Math.abs(dx) - (front - rear) / 2
+      const chassis = Math.max(0, 1 - (dx / .9) ** 2 - (z / .275) ** 2) ** 1.6
+      const rim = Math.max(0, 1 - (wheel / .345) ** 2 - (z / .13) ** 2) ** 2
+      const rubber = Math.max(0, 1 - (wheel / .128) ** 2 - (z / .037) ** 2)
+      const opacity = 1 - (1 - .5 * chassis) * (1 - .35 * rim) * (1 - .8 * rubber)
+      pixels[4 * (j * width + i) + 3] = Math.round(255 * opacity)
+    }
   }
-  const tex = new THREE.CanvasTexture(cv)
+  const tex = new THREE.DataTexture(pixels, width, height)
+  tex.magFilter = THREE.LinearFilter
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.generateMipmaps = true
+  tex.needsUpdate = true
   const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: '#1a2030', polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.55).rotateX(-Math.PI / 2), m)
-  mesh.position.set(0.09, 0.012, 0)
+  mesh.position.set(centre, 0.012, 0)
   mesh.renderOrder = 1
   return mesh
 }

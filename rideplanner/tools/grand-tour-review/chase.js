@@ -149,16 +149,19 @@ window.snap = async (index, options = {}) => {
     userJersey: options.jersey, jerseyPalette: jerseyPalette(stage.id),
     tt: stage.format === 'itt' && options.raceLines ? { checkpoints:gates.map((l,i)=>({n:i+1,atM:l.at})), car: null, countdown: null, rampM:0, waiting:[], waitingKits:[] } : null,
   }))
+  // Keep the twelve-rider film layout. Timed runs can use the full field.
+  let fieldSize = 1
   // For a short film start a fresh bunch around the rider on the run-in,
   // then let the normal race engine handle attacks, drafting and positions.
   if (options.ride && options.bunch && stage.format !== 'itt') {
     const race = createRace({
-      size: 12, difficulty: 'amateur', user: { ftpW: 280, weightKg: 70 },
+      size: options.benchmark?.fieldSize ?? 12, difficulty: 'amateur', user: { ftpW: 280, weightKg: 70 },
       jerseyPalette: jerseyPalette(stage.id),
       course: { sprintsAt: gates.map(g => g.at) },
     }, points, index + 2027)
     // Put the last row one real wheel gap ahead. A fixed four metres
     // overlapped bib 9 with the player and hid the leader's jersey.
+    fieldSize = race.data.riders.length
     const back = Math.min(...race.data.riders.map(r => r.d))
     for (const rider of race.data.riders) {
       rider.d = sights[0] + (rider.id === race.data.userId ? 0 : rider.d - back + race.rowM)
@@ -213,6 +216,9 @@ window.snap = async (index, options = {}) => {
         if (m.isInstancedMesh && m.name === 'race-supporters') railFans += m.count
         if (m.isInstancedMesh && Object.hasOwn(held, m.name)) held[m.name] += m.count
       })
+      const roadside = options.benchmark.audit
+        ? (await import('./roadside-audit.mjs')).roadsideAudit(root)
+        : undefined
       const sizes = new Set(), outputSizes = new Set(), intervals = []
       world.setPower(options.watts ?? 445)
       world.setPaused(false)
@@ -228,6 +234,8 @@ window.snap = async (index, options = {}) => {
       // Include the effect in force at the end of warmup and every subsequent change.
       if (effects.length > 1) effects.splice(0, effects.length - 1)
       let last = start, calls = 0, triangles = 0, frameId = renderer.info.render.frame
+      const opponents = () => Number(renderer.domElement.dataset.racers ?? 0)
+      const opponentsAtStart = opponents()
       audioProbe?.begin()
       const finish = profiler?.profileRide(renderer, root)
       let profile, endM
@@ -258,13 +266,15 @@ window.snap = async (index, options = {}) => {
         crowdBuffers.slots += m.instanceMatrix.count
         crowdBuffers.bytes += m.instanceMatrix.array.byteLength + m.instanceColor.array.byteLength
       })
-      return { photo, inventory, held, railFans, crowdBuffers, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
+      return { photo, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
+        field: { size: fieldSize, opponentsAtStart, opponentsAtEnd: opponents() },
         startup: { setupMs, firstDrawMs, warmup },
         graphics: {
           theme: renderer.domElement.dataset.theme,
           requested: options.benchmark.detail ?? 'auto', tier: detail.tier, post, effects,
           viewport: [document.body.clientWidth, document.body.clientHeight], dpr: devicePixelRatio,
           touch: navigator.maxTouchPoints > 0, shadowSize,
+          canvasDepth: renderer.getContext().getContextAttributes()?.depth,
         },
         ...(audioProbe && { audio: audioProbe.result() }),
         gpu: gpu.renderer, warmMs, durationMs, calls: Math.round(calls / intervals.length), triangles: Math.round(triangles / intervals.length) }

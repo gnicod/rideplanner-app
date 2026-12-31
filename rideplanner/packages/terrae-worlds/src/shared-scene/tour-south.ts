@@ -167,6 +167,7 @@ export const south: Record<number, Passage[]> = {
     { at: 0.33242, name: 'Col de Bagargui', scene: 'pass', side: -1, build: iraty }, // 53.11 km
     { at: 0.5948, name: 'Col de Soudet', scene: 'pass', side: -1, build: soudet }, // 95.05 km
     { at: 0.73222, name: 'Arette', build: details.pelota, side: -1, scene: 'village', wall: '#f3eddd', roof: slate }, // 116.98 km
+    { at: 0.8846, name: 'Col de Marie Blanque', scene: 'forest', side: 1, build: marieBlanque }, // 141.33 km
   ],
   // https://tourdefranceparcours.fr/tour-de-france-2027/etape-20-2027/
   20: [
@@ -488,13 +489,14 @@ function tourmalet({ box, prop }: PassageKit) {
 
   // Original faceted climber, enlarged for the short course. All segments
   // share one local tangent to keep the wheels round on the ramp.
+  const pedestal = -12.15
   const steel = '#f7fbff',
     glint = '#fffce7',
     frame = '#899da7'
   const bar = (x: number, y: number, x2: number, y2: number, t: number, c: string, z = 0) =>
     box(
-      11 + z,
-      -13 + (x + x2) / 2,
+      z,
+      pedestal + (x + x2) / 2,
       (y + y2) / 2,
       Math.hypot(x2 - x, y2 - y) + 0.04,
       t,
@@ -504,8 +506,10 @@ function tourmalet({ box, prop }: PassageKit) {
       -Math.PI / 2,
       'alloy',
     )
-  box(11, -13, 0.46, 2.5, 1.22, 6.6, granite)
-  box(11, -13, 1.11, 2.7, 0.19, 6.83, '#ded5bd')
+  box(0, pedestal, 0.26, 2.5, 1.62, 6.6, granite)
+  box(0, pedestal, 1.11, 2.7, 0.19, 6.83, '#ded5bd')
+  box(0, pedestal, 0.97, 2.6, 0.11, 6.7, '#64666a')
+  box(-1.26, pedestal, 0.48, 0.07, 0.53, 1.26, '#644733')
   for (const x of [-1.46, 1.46]) {
     for (let i = 0; i < 20; i++) {
       const t = (i * Math.PI) / 10,
@@ -538,7 +542,7 @@ function tourmalet({ box, prop }: PassageKit) {
   bar(0.71, 5.05, 1.14, 5.31, 0.37, steel)
   bar(1.02, 5.41, 1.35, 5.2, 0.53, steel)
   bar(0.79, 5.71, 1.55, 5.55, 0.27, glint)
-  for (const u of [-9, -7, 18, 20, 25]) prop('fan', u, -8, 1, u > 0 ? '#c24a34' : '#3078bc')
+  for (const u of [-12, -9, 18, 20, 25]) prop('fan', u, u < 0 ? -15.5 : -8, 1, u > 0 ? '#c24a34' : '#3078bc')
 }
 
 // Small farm just beyond the north saddle, on the left going towards
@@ -676,4 +680,23 @@ function soudet({ box, prop }: PassageKit) {
   }
   prop('fan', -2, -6, 1, '#e4ae3a')
   prop('walker', 1, -7)
+}
+
+// A small stone memorial in the wooded clearing on the D294.
+// https://flocar-sudouest.fr/spip.php?article488
+function marieBlanque({ box, prop }: PassageKit) {
+  const granite = '#847e73'
+  box(2, 12, 0.02, 4.2, 0.8, 3.9, granite)
+  box(2, 12, 0.56, 3.35, 0.35, 3.16, '#b7b2a1')
+  for (let i = 0; i < 6; i++)
+    box(2, 12 + i * 0.07, 0.94 + i * 0.48, 1.14, 0.51, 2.45 - 0.19 * i, i % 2 ? granite : '#888379')
+  box(1.39, 12.1, 1.89, 0.12, 1.04, 1.38, '#394341')
+  for (let i = 0; i < 5; i++)
+    box(1.31, 12.1, 2.19 - i * 0.15, 0.06, 0.051, i % 2 ? 0.77 : 1, '#d6cba8')
+  for (const u of [-12, 11, 24, 35, 54]) {
+    prop('broadleaf', u, 15 + Math.cos(u) * 3, 1.15, 1, u)
+    prop('shrub', u + 2, 9.5, 1.2, 1, u)
+  }
+  prop('blooms', 1, 10.1, 1.12)
+  prop('bench', 8, 10.5)
 }

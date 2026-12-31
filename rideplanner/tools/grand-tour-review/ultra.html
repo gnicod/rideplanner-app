@@ -13,13 +13,25 @@ button:disabled{opacity:.55}a{margin-top:16px;background:#bedccc}
 [hidden]{display:none}section{font-variant-numeric:tabular-nums;padding:14px 0;border-bottom:1px solid #394247}
 section b{display:block}#status{position:fixed;z-index:5;top:8px;left:8px;background:#101416db;padding:6px 12px;border-radius:4px;font-size:13px}
 canvas{display:block}body:has(#status:not([hidden])){overflow:hidden}
+.options{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+label{display:grid;gap:4px;font-size:12px;font-weight:650;color:#bdc7c9}
+select{font:600 16px system-ui;color:#f6f7ed;background:#212a2e;border:1px solid #49595f;padding:11px 9px;border-radius:8px;min-height:48px}
+button{min-height:48px}
+#message:empty{display:none}
+@media (orientation:landscape) and (max-height:430px){
+  main{padding:16px 24px}h1{font-size:36px;margin:6px 0}main>p{margin:8px 0 14px;font-size:14px}
+}
 </style>
 <body>
 <main>
 <strong>RIDE LAB &nbsp; / &nbsp; ULTRA</strong>
 <h1>Climbs and cobbles</h1>
-<p>Ride Mende, Zoncolan and Paris with the full bunch and sound. Keep this tab visible in landscape for three 30-second samples. The test uses this device’s display and normal adaptive settings.</p>
-<button id="start" disabled>Loading the renderer…</button>
+<p>Ride Mende, Zoncolan and Paris with race audio. Stay in landscape for three 30-second runs. Adaptive follows the game. Fixed keeps full effects and the starting resolution throughout.</p>
+<div class="options">
+<label>Ultra mode<select id="quality"><option value="auto">Adaptive</option><option value="full">Fixed</option></select></label>
+<label>Race field<select id="field"><option value="40">40 riders</option><option value="20">20 riders</option><option value="10">10 riders</option></select></label>
+<button id="start" type="button" disabled>Loading the renderer…</button>
+</div>
 <p id="message" aria-live="polite"></p>
 <div id="results"></div>
 <a id="export" hidden download="ride-ultra.json">Save measurements</a>
@@ -40,6 +52,8 @@ for (const event of ['resize','visibilitychange']) {
 start.disabled = false
 start.textContent = 'Start Ultra test'
 start.onclick = async () => {
+  const fieldSize = Number(get('field').value), post = get('quality').value
+  const mode = post === 'full' ? 'Fixed' : 'Adaptive'
   const viewport = { width: innerWidth, height: innerHeight }
   if (innerHeight > innerWidth) {
     get('message').textContent = 'Turn the device to landscape before starting.'
@@ -55,21 +69,24 @@ start.onclick = async () => {
   const records = []
   try {
     for (const [index, fraction, name] of courses) {
-      status.textContent = 'ULTRA   ·   ' + name + '   ·   ' + (records.length + 1) + ' / 3'
+      status.textContent = 'ULTRA   ·   ' + mode + '   ·   ' + fieldSize + ' riders   ·   ' + name + '   ·   ' + (records.length + 1) + ' / 3'
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       const { photo, intervals, ...info } = await window.snap(index, {
-        benchmark: { detail: 'ultra', post: 'auto', viewport, audio: true, warmMs: 5000,
+        benchmark: { fieldSize, detail: 'ultra', post, viewport, audio: true, warmMs: 5000,
           durationMs: 30000, settleFrames: 6, skipPhoto: true },
         high:true, ride:true, bunch:true, raceLines:true, jersey:'yellow',
         watts:445, minutes:20, fractions:[fraction],
       })
       if (invalid) throw Error('Display changed during the test. Keep the tab visible and the device in landscape.')
       if (info.endM <= info.startM || info.graphics.tier !== 'ultra') throw Error('Ultra ride did not start.')
+      if (info.field.size !== fieldSize || info.field.opponentsAtStart !== fieldSize - 1) throw Error('Race field did not load.')
+      if (post === 'full' && (info.sizes.length !== 1 || info.outputSizes.length !== 1 ||
+        info.graphics.effects.some(tier => tier !== 'full'))) throw Error('Quality changed during a fixed test.')
       const metrics = summarize(intervals)
       const row = document.createElement('section')
       const title = document.createElement('b'), details = document.createElement('small')
       title.textContent = name + '   ·   ' + metrics.fps + ' fps   ·   ' + metrics.p95 + ' ms p95'
-      details.textContent = 'Scene ' + info.sizes.join(' / ') + '   ·   Canvas ' + info.outputSizes.join(' / ') +
+      details.textContent = mode + ' Ultra   ·   Scene ' + info.sizes.join(' / ') + '   ·   Canvas ' + info.outputSizes.join(' / ') +
         '   ·   ' + info.graphics.effects.join(' / ') +
         '   ·   ' + metrics.stalls + ' frames over 100 ms'
       const startup = document.createElement('small')
@@ -80,13 +97,14 @@ start.onclick = async () => {
       const crowd = document.createElement('small')
       crowd.style.display = 'block'
       const people = ['summit-fans','walker','fan'].reduce((n,k) => n + (info.inventory[k] ?? 0), 0)
-      crowd.textContent = people.toLocaleString() + ' route spectators   ·   ' + info.railFans + ' at loaded race gates   ·   Crowd view buffers ' +
+      crowd.textContent = info.field.size + ' racers   ·   ' + people.toLocaleString() + ' route spectators   ·   ' + info.railFans + ' at loaded race gates   ·   Crowd view buffers ' +
         Math.ceil(info.crowdBuffers.bytes / 1024) + ' KiB'
       row.append(title,details,startup,crowd)
       get('results').append(row)
       records.push({ index, fraction, ...info, ...metrics, intervals })
     }
     get('message').textContent = records[0].gpu
+    save.download = 'ride-ultra-' + mode.toLowerCase() + '-' + fieldSize + '.json'
     save.href = URL.createObjectURL(new Blob([JSON.stringify({ records, browser: navigator.userAgent })], {type:'application/json'}))
     save.hidden = false
   } catch(e) {

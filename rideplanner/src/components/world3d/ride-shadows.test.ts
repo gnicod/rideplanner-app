@@ -130,3 +130,41 @@ it('only skips clearing unused colour on this sun’s PCF target and restores th
   expect(renderer.clear).toBe(clear)
   sun.dispose()
 })
+
+it('prepares one shader per animated prop shadow without mounting any sample', () => {
+  const cache = new RideShadows()
+  const lit = new THREE.MeshLambertMaterial()
+  const geometry = new THREE.BoxGeometry()
+  const atlas = new THREE.Texture()
+  const card = new THREE.MeshDepthMaterial({ side: THREE.BackSide, map: atlas })
+  const bell = new THREE.MeshDepthMaterial({ side: THREE.BackSide })
+  const other = new THREE.MeshDepthMaterial()
+  card.userData.warmShadow = bell.userData.warmShadow = true
+  const mesh = new THREE.InstancedMesh(geometry, lit, 4)
+  mesh.customDepthMaterial = card
+  const scene = new THREE.Scene()
+  const fog = (scene.fog = new THREE.Fog('white', 8, 100))
+  const prepare = vi.fn()
+  cache.prepare(mesh)
+  cache.warmOpening(scene, prepare)
+  expect(prepare).not.toHaveBeenCalled()
+  mesh.castShadow = true
+  for (const depth of [card, bell, card, other]) {
+    mesh.customDepthMaterial = depth
+    cache.prepare(mesh)
+    expect(mesh.customDepthMaterial).toBe(depth)
+  }
+  cache.warmOpening(scene, (samples) => {
+    expect(scene.fog).toBeNull()
+    expect(samples.map((s) => s.material)).toEqual([card, bell])
+    expect(samples.every((s) => s.count === 0 && !s.parent && s.geometry === geometry)).toBe(true)
+  })
+  expect(scene.fog).toBe(fog)
+  expect(() => cache.warmOpening(scene, () => { throw Error('compile') })).toThrow('compile')
+  expect(scene.fog).toBe(fog)
+  expect(mesh.children).toHaveLength(0)
+  cache.dispose()
+  cache.warmOpening(scene, prepare)
+  expect(prepare).not.toHaveBeenCalled()
+  for (const part of [mesh, lit, geometry, atlas, card, bell, other]) part.dispose()
+})

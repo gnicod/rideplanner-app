@@ -149,6 +149,40 @@ describe('Scenery draw sharing', () => {
     solid.dispose()
   })
 
+  it('trims just the depth pass beyond the last close tree and restores it as the rider moves', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(7, 1, 160)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    trees.geometry.setAttribute(
+      'aLeaf',
+      new THREE.BufferAttribute(new Uint8Array(trees.geometry.attributes.position.count), 1),
+    )
+    // A bend brings an out-of-order tree back to the road.
+    trees.setMatrixAt(100, new THREE.Matrix4().makeTranslation(0, 0, 90))
+    const lens = new THREE.PerspectiveCamera()
+    function prefix(x: number) {
+      lens.position.x = x
+      lens.updateMatrixWorld()
+      queue.begin(lens)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh
+      const depth = page.children[0] as THREE.InstancedMesh
+      expect(depth.intersectsFrustum(camera)).toBe(true)
+      expect(page.count).toBe(160)
+      expect(depth.instanceMatrix).toBe(page.instanceMatrix)
+      queue.end()
+      return depth.count
+    }
+    expect(prefix(0)).toBe(101)
+    expect(prefix(55)).toBe(145)
+    expect(prefix(80)).toBe(160)
+    expect(prefix(0)).toBe(101)
+    queue.dispose()
+    solid.dispose()
+  })
+
   it('copies every transform, colour and complementary fade, leaving the sun view alone', () => {
     const { queue, make, camera, light } = stands()
     const a = make(2, 0.25),

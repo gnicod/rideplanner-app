@@ -30,7 +30,10 @@ export function paintCrown(g: THREE.BufferGeometry) {
 // are perpendicular even for unequal scales. Project wind onto each axis
 // instead of inverting a general 3x3 matrix for every leaf every frame.
 export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolean, atlas?: THREE.Texture) {
-  const m = toon({ vertexColors: true }, true)
+  // The regional meshes have crown normals baked in model space. Use
+  // those gradients for the leaf clusters. A second white rim on smooth
+  // normals can wash out entire branches on the shady side of the road.
+  const m = toon({ vertexColors: true, flatShading: !atlas }, !atlas)
   m.userData.isFoliage = true
   const before = m.onBeforeCompile,
     key = m.customProgramCacheKey()
@@ -47,7 +50,7 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
         sh.vertexShader.replace(
           '#include <project_vertex>',
           `
-          vBranch = vec3(position.x*.27 + position.z*.14, position.y*.25 - position.z*.16, aLeaf);
+          vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf);
           #include <project_vertex>`,
         )
       sh.fragmentShader =
@@ -59,7 +62,7 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
         {
           vec4 brush = texture2D(leafMarks, vBranch.xy);
           float pad = .46*brush.r + .25*brush.g + .29*brush.a;
-          vec3 tips = mix(vec3(.48,.64,.84),vec3(1.74,1.42,1.08),smoothstep(.24,.76,pad));
+          vec3 tips = mix(vec3(.32,.54,.79),vec3(2.07,1.68,1.14),smoothstep(.26,.77,pad));
           diffuseColor.rgb *= mix(vec3(1.),tips,vBranch.z);
         }`,
         )
@@ -115,31 +118,42 @@ export function tintStand(c: THREE.Color, matrix: THREE.Matrix4, biome: string |
   c.b *= (cool ? 1.07 : 0.98) - 0.22 * tone
 }
 
-// Keep the trunk, peak and all the original branch faces. Sweep the
-// outer boughs unevenly about their whorls to break up regular skirts.
+// The exported evergreens are stacked sprays of boughs. Each upper
+// fan has a matching underside wound in reverse. Work from the axis of
+// each fan so wind-bent larches keep their lean and their original tip.
 export function weatherSpruce(g: THREE.BufferGeometry) {
-  const { position: p, aCrown: crown } = g.attributes
-  if (!crown) return
+  const { position: p, aCrown: crown, normal } = g.attributes
+  const index = g.index
+  if (!crown || !index) return
   g.computeBoundingBox()
   const top = g.boundingBox!.max.y
-  for (let i = 0; i < p.count; i++) {
-    if (!crown.getX(i)) continue
-    const x = p.getX(i),
-      y = p.getY(i),
-      z = p.getZ(i)
+  let axis = -1, ring = 0, spoke = 0
+  for (let j = 0; j + 5 < index.count; j += 6) {
+    const hub = index.getX(j), i = index.getX(j + 1)
+    if (!crown.getX(hub) || index.getX(j + 5) !== i || index.getX(j + 4) !== index.getX(j + 2)) continue
+    if (hub !== axis) {
+      axis = hub
+      spoke = 0
+      ring++
+    }
+    const tip = spoke++ % 2 === 0
+    const bx = p.getX(hub), by = p.getY(hub), bz = p.getZ(hub)
+    const x = p.getX(i) - bx, y = p.getY(i), z = p.getZ(i) - bz
     const r = Math.hypot(x, z)
-    if (r < 0.2) continue
     const angle = Math.atan2(z, x)
-    const wind = Math.sin(3 * angle + y * 0.94) * 0.5 + Math.cos(7 * angle - y * 1.7) * 0.5
-    const length = 0.98 + 0.18 * wind
-    const turn = 0.125 * Math.cos(angle * 5 + y * 1.6)
-    const sweep = r * length
-    p.setXYZ(
-      i,
-      sweep * Math.cos(angle + turn),
-      THREE.MathUtils.clamp(y + r * (0.19 * wind - 0.07), 0.08, top),
-      sweep * Math.sin(angle + turn),
-    )
+    const gust = Math.cos(3 * angle + ring * 3.82) * .6 + Math.sin(7 * angle + ring * 1.94) * .4
+    const fork = Math.sin(spoke * 17.39 + 5.57 * ring)
+    const reach = tip ? .944 + .17 * gust : .865 + .145 * fork
+    const turn = angle + .105 * fork + .045 * gust
+    const dy = tip ? .145 + .111 * fork + .125 * gust : .106 * gust + .035
+    p.setXYZ(i, bx + r * reach * Math.cos(turn),
+      THREE.MathUtils.clamp(y + (by - y) * dy, .12, top),
+      bz + r * reach * Math.sin(turn))
+    // The soft outer needles catch the light, with deeper shade toward
+    // the fork. Retain the baked normal of the original upward shoot.
+    const slope = tip ? .53 + .35 * gust : .09 + .165 * fork
+    const inv = 1 / Math.hypot(1, slope)
+    normal.setXYZ(i, Math.cos(turn) * inv, slope * inv, Math.sin(turn) * inv)
   }
   g.computeBoundingBox()
   g.computeBoundingSphere()

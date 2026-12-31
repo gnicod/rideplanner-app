@@ -5,7 +5,7 @@ import { RaceNumbers } from './race-numbers'
 afterEach(() => vi.unstubAllGlobals())
 
 it('prints one sheet per field and changes numbers only when the riders exchange slots', () => {
-  const ctx = { fillRect: vi.fn(), fillText: vi.fn() }
+  const ctx = { fillRect: vi.fn(), fillText: vi.fn(), strokeText: vi.fn() }
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) })
   const field = new RaceNumbers()
   const base = new THREE.MeshLambertMaterial()
@@ -26,6 +26,7 @@ it('prints one sheet per field and changes numbers only when the riders exchange
   const lifted = new THREE.InstancedMesh(new THREE.BoxGeometry(), base, 12)
   field.attach(lifted, hip, shoulder)
   expect(ctx.fillText).toHaveBeenCalledTimes(64)
+  expect(ctx.strokeText.mock.calls).toEqual(ctx.fillText.mock.calls)
   expect(ctx.fillText.mock.calls[59][0]).toBe('60')
   expect(lifted.geometry.getAttribute('aDossard')).not.toBe(index)
   const drop = vi.fn()
@@ -45,4 +46,33 @@ it('preserves the original kit if the browser has no canvas context', () => {
   expect(body.material).toBe(base)
   expect(body.geometry.hasAttribute('aDossard')).toBe(false)
   field.dispose()
+})
+
+it('shares one sheet across poses and reprints the event strip only on a tour change', () => {
+  const ctx = { fillRect: vi.fn(), fillText: vi.fn(), strokeText: vi.fn() }
+  const createElement = vi.fn(() => ({ getContext: () => ctx }))
+  vi.stubGlobal('document', { createElement })
+  const field = new RaceNumbers()
+  const kit = new THREE.MeshLambertMaterial()
+  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(), kit, 2)
+  const hip = new THREE.Vector3()
+  const shoulder = new THREE.Vector3(0.6, 0.3, 0)
+  field.setPalette('tour')
+  expect(createElement).not.toHaveBeenCalled()
+  field.attach(body, hip, shoulder)
+  const standing = new THREE.InstancedMesh(body.geometry.clone(), kit, 2)
+  field.attach(standing, hip, shoulder)
+  field.setPalette('tour')
+  expect(ctx.fillText.mock.calls[0][0]).toBe('RÉGIONS')
+  expect(ctx.strokeText).toHaveBeenCalledTimes(64)
+  field.setPalette('giro')
+  expect(ctx.fillText.mock.calls.at(-2)?.[0]).toBe('TERRE')
+  expect(ctx.fillText.mock.calls.at(-1)?.[0]).toBe('64')
+  field.setPalette('giro')
+  expect(ctx.strokeText).toHaveBeenCalledTimes(128)
+  expect(createElement).toHaveBeenCalledTimes(1)
+  field.dispose()
+  standing.geometry.dispose()
+  body.geometry.dispose()
+  kit.dispose()
 })

@@ -28,6 +28,10 @@ export const giroFinale: Record<number, Passage[]> = {
   14: [
     { at: 0.1412, name: 'Madonna del Ghisallo', scene: 'village', side: 1, build: ghisallo }, // 26.37 km
     { at: 0.289928, name: 'Lecco', scene: 'bridge', side: -1, build: lecco }, // 54.15 km
+    { at: 0.43442, name: 'Culmine di San Pietro', scene: 'pass', side: -1, build: culmine },
+    { at: 0.53837, name: 'Forcella di Bura', scene: 'forest', side: 1, build: bura },
+    { at: 0.69542, name: 'Miragolo San Salvatore', scene: 'pass', side: 1, build: miragolo },
+    { at: 0.80467, name: 'Alino', scene: 'pass', side: -1, build: alino },
   ],
   15: [
     { at: 0.137001, name: 'Monza · Parabolica', scene: 'park', side: 1, build: parabolica }, // 5.36 km
@@ -36,6 +40,7 @@ export const giroFinale: Record<number, Passage[]> = {
   16: [
     { at: 0.232992, name: 'Passo del Mortirolo', scene: 'pass', side: -1, build: mortirolo }, // 44.81 km
     { at: 0.479236, name: 'Passo di Gavia', scene: 'pass', side: -1, build: bonetta }, // 92.16 km
+    { at: 0.83147, name: 'Passo del Mortirolo (2)', scene: 'pass', side: -1, build: mortirolo }, // 159.90 km
   ],
   17: [
     { at: 0.40003, name: 'Ponte Visconteo', scene: 'bridge', side: -1, build: visconteo }, // 77.41 km
@@ -907,5 +912,48 @@ function ostia({ box, prop }: PassageKit) {
   for (const x of [-1.99, 1.99]) {
     for (let j = 0; j < 9; j++) box(x, 14 + j * 4.32, -0.88, 0.21, 4.73, 0.21, cream)
     box(x, 31, 1.48, 0.21, 0.17, 38.52, cream)
+  }
+}
+
+// Small groups specific to the four intervening saddles of the
+// Bergamasque Prealps. Reuse the local building and foliage batches.
+function culmine({ prop, box }: PassageKit) {
+  prop('alpage-chapel', 4, -18, 1.1)
+  prop('chalet', -19, -20, 1.19)
+  tricolore(box, -6, -10, 5.4)
+  for (const u of [-30, -14, 9, 18, 26]) {
+    prop('spruce', u, -15.5, 1.3, 1, u)
+    prop('shrub', u, -8.7, 1.2, 1, u)
+  }
+}
+
+function bura({ prop, box }: PassageKit) {
+  for (let j = 0; j < 20; j++) {
+    const u = -46 + 4.7 * j
+    prop('rock', u, 10.3, 1.57 + 0.8 * Math.cos(j), '#918779', j, -0.46)
+    prop('broadleaf', u, 13 + 1.1 * Math.sin(j), 1.04, 1, j)
+    box(u, 7.3, 0.39, 4.83, 1.29, 1.05, j % 3 ? '#968371' : stone)
+    box(u, 7.3, 1.08, 4.84, 0.18, 1.21, cream)
+  }
+}
+
+function miragolo({ prop, box }: PassageKit) {
+  prop('campanile', 2, 17, 0.83)
+  prop('casa-tall', 15, 17, 1.16, ochre)
+  prop('house', -17, 18, 1.14, cream)
+  for (const u of [-32, -9, 9, 26]) {
+    prop('cypress', u, 12, 0.83, 1, u)
+    prop('pot', u, 8, 1.04)
+  }
+  tricolore(box, 5, 9, 4.92)
+}
+
+function alino({ prop }: PassageKit) {
+  prop('casa-red', -4, -18, 1.22)
+  prop('field-barn', 12, -15, 1.03)
+  for (let j = 0; j < 15; j++) {
+    const u = -42 + j * 6.6
+    if (Math.abs(u) > 15) prop('broadleaf', u, -13.1, 0.94, 1, j)
+    prop('blooms', u, -8.1, 1.23, 1, j)
   }
 }

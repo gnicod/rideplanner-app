@@ -122,6 +122,34 @@ it('shares the stage models between sprints, climbs and the finish, then release
   }
 })
 
+it('folds all three regional stripes into one continuous sheet along the sprint rail', () => {
+  const { track, model, material } = example()
+  const dyes = ['#032141', '#169723', '#bf275f']
+  const line = lineGeometry(track, { id: 'rail', kind: 'sprint', atM: 850 }, () => 0, false, dyes, [])
+  const { position, color } = line.solid.attributes
+  const stripes = dyes.map(() => new Set<string>())
+  const rgb = new THREE.Color()
+  const p = new THREE.Vector3()
+  for (let i = 0; i < color.count; i++) {
+    const stripe = dyes.indexOf('#' + rgb.fromBufferAttribute(color, i).getHexString())
+    if (stripe < 0) continue
+    p.fromBufferAttribute(position, i)
+    expect(Math.abs(p.z)).toBeGreaterThan(3.25)
+    stripes[stripe].add(p.toArray().join(','))
+  }
+  expect(stripes[0].size).toBeGreaterThan(0)
+  expect(stripes[1].size).toBe(stripes[0].size)
+  expect(stripes[2].size).toBe(stripes[0].size)
+  for (const i of [0, 1]) {
+    const seam = [...stripes[i]].filter(p => stripes[i + 1].has(p))
+    expect(seam.length).toBe(stripes[i].size / 4)
+  }
+  line.solid.dispose()
+  line.textured.dispose()
+  material.dispose()
+  model.dispose()
+})
+
 it('reserves wheel animation data for the rotating motorbike parts only', () => {
   const bike = posedMotoGeometry()
   const wheel = bike.attributes.aWheel
@@ -164,6 +192,7 @@ it('prints the local finish and two clipped flags on the existing atlas for each
   expect(stages).toHaveLength(42)
   expect(new Set(Object.values(finishNames)).size).toBe(42)
   expect(stages.filter((key) => finishArt(key).giro)).toHaveLength(21)
+  expect(stages.filter(key => finishArt(key).altitude)).toHaveLength(11)
   const clip = vi.fn()
   const fillText = vi.fn()
   const ctx = new Proxy({ clip, fillText }, {
@@ -178,10 +207,62 @@ it('prints the local finish and two clipped flags on the existing atlas for each
       drawBannerAtlas(ctx, art.giro, art)
       expect(clip).toHaveBeenCalledTimes(2)
       const words = fillText.mock.calls.map(([text]) => text)
+      expect(words).toContain('1 km')
+      if (art.altitude) {
+        expect(words).toContain(art.altitude + ' m')
+        expect(words).toContain(art.giro ? 'INTERTEMPO' : 'POINTAGE')
+      }
       expect(words).toContain(art.giro ? 'ARRIVO' : 'ARRIVÉE')
       expect(words.filter((text) => text === finishNames[stage].toUpperCase())).toHaveLength(2)
     }
   } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps the kilometre sign and its shadow off earlier laps without recreating the finish', () => {
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) })
+  const { track, stands, model, material } = example()
+  const scene = new THREE.Scene()
+  const lap = 900
+  stands.art = finishArt('gt-sacre-coeur', true)
+  stands.circuit = { lap, line: track.total - 2 * lap, merge: track.total - 2 * lap - 60 }
+  const race = { ...reviewProps(0, track.total), moto: null }
+  const props = buildRaceProps(scene, track, makeToon(), () => 0, 1, undefined, undefined, stands)
+  try {
+    const camera = new THREE.OrthographicCamera(-5000, 5000, 5000, -5000, 1, 12000)
+    camera.position.z = 5000
+    camera.updateMatrixWorld()
+    const existing = new Set(scene.children)
+    const before = race.flammeRougeM - lap - 35
+    const update = (s: number) => props.update(race, 0, new THREE.Vector3(), true, s)
+    update(before)
+    const meshes = scene.children.filter((m) => !existing.has(m) && m.userData.kind === 'race-props') as THREE.Mesh[]
+    const solid = meshes.find((m) => m.userData.caster)!
+    const print = meshes.find((m) => m.geometry.hasAttribute('uv'))!
+    const sample = () => {
+      const g = solid.geometry
+      solid.onBeforeRender(null!, scene, camera, g, null!, null!)
+      const count = g.drawRange.count
+      solid.onBeforeShadow(null!, scene, camera, camera, g, null!, null!)
+      expect(g.drawRange.count).toBe(count)
+      return [count, Math.min(print.geometry.drawRange.count, print.geometry.attributes.position.count)]
+    }
+    const earlier = sample()
+    expect(earlier[0]).toBeGreaterThan(0)
+    expect(earlier[1]).toBeGreaterThan(0)
+    update(race.flammeRougeM - 35)
+    expect(scene.children).toContain(solid)
+    expect(scene.children).toContain(print)
+    const last = sample()
+    expect(last[0]).toBeGreaterThan(earlier[0])
+    expect(last[1]).toBe(earlier[1] + 5 * 6)
+    update(before)
+    expect(sample()).toEqual(earlier)
+  } finally {
+    props.dispose()
+    model.dispose()
+    material.dispose()
     vi.unstubAllGlobals()
   }
 })

@@ -1,3 +1,5 @@
+import type { JerseyPalette } from '../../../packages/terrae-cycling/jerseys'
+import { type RoadHeight, wheelContact } from '@terrae/engine/scene-kit'
 import { RaceNumbers } from './race-numbers'
 import { raceFabric } from '../../../packages/terrae-cycling/riders'
 import { indexRigidPart } from '../../../packages/terrae-cycling/riders'
@@ -287,12 +289,14 @@ export interface RacerScene {
   update(racers: readonly RacerPosition[] | null, usS: number, dt: number, still: boolean, animateFinish?: boolean): void
   /** Racers drawn (review and e2e: canvas data-racers) */
   count(): number
+  setNumberPalette(palette?: JerseyPalette): void
   /** A time trial: every racer on a TT bike, in the aero position */
   setTT(on: boolean): void
   dispose(): void
 }
 
-export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = hiPoly ? 12 : 8, playerKit?: RiderKit): RacerScene {
+export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = hiPoly ? 12 : 8, playerKit?: RiderKit, pavement?: RoadHeight): RacerScene {
+  const contact = pavement && wheelContact.bind(null, pavement)
   const bodyGeo = lightRiderGeometry(true)
   const headGeo = seatedHeadGeometry()
   const headTurn = new THREE.Matrix4()
@@ -402,7 +406,8 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           const rate = r.cadence ?? (!tt ? 83 + 5 * Math.sin(r.id * 2.7) : 88)
           if (!still && !r.still) a -= (Math.max(0, Math.min(1, v / 3)) * rate / 60) * Math.PI * 2 * dt
           crank.set(r.id, a)
-          const at = racerPose(track, r.distanceM, r.lane)
+          // A time-trial ramp supplies its own deck height and angle.
+          const at = racerPose(track, r.distanceM, r.lane, r.lift || r.pitch !== undefined ? undefined : contact)
           // Lean into bends (v² κ / g), smoothed per racer
           let lean = 0
           if (!r.still && v > 1) {
@@ -517,6 +522,9 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
     },
     setTrack(t) { track = t },
     count: () => drawn,
+    setNumberPalette(palette) {
+      numbers.setPalette(palette)
+    },
     setTT(on) {
       if (on === tt) return
       tt = on

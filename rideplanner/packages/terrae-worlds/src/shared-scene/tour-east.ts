@@ -42,7 +42,7 @@ export const east: Record<number, Passage[]> = {
     { at: 0.7065, name: 'Col de Richemond', scene: 'pass', side: -1, build: richemond },
   ],
   // https://www.letour.fr/fr/actus/2027/etape-10/annecy-sallanches/1356696
-  // 12.74, 28.4, 57.6, 77.8, 92.6 and 135.1 km.
+  // The D199 returns to Domancy for a second, separate ascent.
   10: [
     { at: 0.07476, name: 'Ponts de la Caille', scene: 'bridge', side: -1 },
     { at: 0.1666, name: 'Le Salève', scene: 'pass', side: -1, build: saleve },
@@ -55,8 +55,11 @@ export const east: Record<number, Passage[]> = {
       wall: '#f4ddb5',
       roof: '#74463e',
     },
+    { at: 0.43353, name: 'Montée de Brison', scene: 'forest', side: 1, build: brison },
     { at: 0.4567, name: 'Mont-Saxonnex', scene: 'village', side: -1, build: saxonnex },
     { at: 0.5438, name: 'Magland', side: 1, build: loche, scene: 'cliff' },
+    { at: 0.65501, name: 'Côte de Domancy (1)', scene: 'pass', side: -1, build: domancy },
+    { at: 0.74318, name: 'Montée du Bettex', scene: 'pass', side: 1, build: bettex },
     {
       at: 0.7933,
       name: 'Saint-Gervais-les-Bains',
@@ -66,17 +69,22 @@ export const east: Record<number, Passage[]> = {
       wall: '#ffead2',
       roof: slate,
     },
+    { at: 0.87308, name: 'Côte du Plateau d’Assy', scene: 'forest', side: 1, build: assy },
+    { at: 0.95005, name: 'Côte de Domancy (2)', scene: 'pass', side: -1, build: domancy },
   ],
   // https://www.letour.fr/fr/etape-11
-  // 16.3, 33.3, 40.5, 59.8, 78.6, 100.6 and 116.5 km, after Col du Pré.
+  // The race crosses the dam on the descent from the Col du Pré.
   11: [
     { at: 0.108, name: 'Col de la Colombière', build: colombiere, scene: 'pass', side: 1 },
     { at: 0.2215, name: 'La Clusaz', side: 1, build: clusaz, scene: 'town', wall: '#d9b795', roof: timber },
     { at: 0.2692, name: 'Col de la Croix Fry', scene: 'forest' },
     { at: 0.3972, name: 'Serraval', build: details.biscantin, scene: 'fields', side: 1 },
     { at: 0.5221, name: 'Ugine', scene: 'town', wall: '#d3b6a4', roof: slate },
+    { at: 0.56973, name: 'Col de la Forclaz de Queige', scene: 'forest', side: -1, build: queige },
     { at: 0.6684, name: 'Beaufort', scene: 'village', side: -1, build: beaufort },
+    { at: 0.7537, name: 'Col du Pré', scene: 'pass', side: 1, build: pre },
     { at: 0.7737, name: 'Barrage de Roselend', scene: 'river', side: 1 },
+    { at: 0.97467, name: 'Montée de Bisanne', scene: 'pass', side: -1, build: bisanne },
   ],
   // https://www.letour.fr/en/news/2027/stage-12/chambery-valence-2/1356735
   // 10.6, 21.0, 36.0, 58.2, 90.3 and 108.1 km.
@@ -793,4 +801,92 @@ function aigoual({ box: site, prop }: PassageKit) {
     }
   }
   for (let i = -5; i <= 5; i++) prop('rock', i * 4.8, -11, 1 + (i % 3) * 0.21)
+}
+
+// Short dry-stone terraces below the wooded bank at Brison.
+function brison({ box, prop }: PassageKit) {
+  for (let i = 0; i < 14; i++) {
+    const u = -39 + 5.2 * i
+    box(u, 9.7, 0.48, 5.55, 2.15, 1.2, i % 2 ? '#998e7c' : '#aca795')
+    box(u, 9.7, 1.65, 5.53, 0.23, 1.46, chalk)
+    prop(i % 3 ? 'broadleaf' : 'spruce', u, 15 + 1.7 * Math.cos(i), 0.98, 1, i)
+    prop('blooms', u, 8.55, 1.17)
+  }
+}
+
+// The same stretch of hillside is ridden twice. The race decorations
+// recall the world championship held here in 1980.
+function domancy({ box, prop }: PassageKit) {
+  const bands = ['#1975ad', '#bd2933', '#24242e', '#eab520', '#228858']
+  for (const u of [-28, -12, 7, 23]) {
+    box(u, -8.2, 2.76, 0.11, 5.69, 0.11, iron)
+    box(u, -8.97, 4.12, 0.12, 2.78, 1.5, '#fffbed')
+    bands.forEach((c, i) => box(u - 0.08, -8.97, 4.61 - 0.23 * i, 0.08, 0.237, 1.51, c))
+  }
+  prop('field-barn', 3, -21, 1.14)
+  for (const u of [-35, -22, -9, 14, 29]) {
+    prop('broadleaf', u, -14.9, 0.88, 1, u)
+    prop('hedge', u, -10.7, 1.2, 1, u)
+  }
+}
+
+// Frame the ski area against the mountains beyond the road. Keep the
+// cable and cabin in one tangent frame, clear of the race gantry.
+function bettex({ box, prop }: PassageKit) {
+  for (const d of [-22, 18]) {
+    box(0, d, 5.7, 0.95, 13.8, 1.09, '#647276')
+    box(0, d, 12.35, 7.94, 0.72, 0.86, iron)
+    for (const u of [-3, 3]) box(u, d, 12.84, 0.49, 0.49, 3.5, slate)
+  }
+  for (const u of [-3, 3]) box(u, -2, 12.95, 0.1, 0.098, 41, iron)
+  box(-3, 10, 12.4, 0.17, 1.15, 0.22, iron)
+  box(-3, 10, 10.67, 2.29, 2.46, 2.45, '#b9322d')
+  box(-3, 10, 10.92, 2.34, 1.23, 2.52, '#1a3744')
+  box(-3, 10, 11.84, 2.43, 0.22, 2.63, chalk)
+  prop('chalet', 14, 19, 1.13)
+  prop('chalet', 37, 22, 1.28)
+  for (const u of [-25, -14, 25, 50]) prop('spruce', u, 16, 1.1, 1, u)
+}
+
+// Long, receding south-facing balconies on the Plateau d'Assy.
+// https://www.passy-mont-blanc.com/decouvrir-passy/destination-culturelle/les-sanatoriums-du-plateau-d-assy/
+function assy({ box, prop }: PassageKit) {
+  box(0, 22, 5.25, 26, 13.5, 8, chalk)
+  for (let i = 0; i < 4; i++) {
+    const h = 2.27 + i * 2.81
+    box(0, 17.87, h, 25, 1.88, 0.38, '#34515a')
+    box(0, 16.9, h - 0.99, 26.4, 0.57, 2.48, '#fffdec')
+    box(0, 15.7, h - 0.21, 26.4, 0.11, 0.13, slate)
+  }
+  for (let i = -4; i <= 4; i++) box(i * 3.15, 16.95, 5.6, 0.21, 12.1, 2.67, chalk)
+  box(-10, 22, 6.96, 4, 15.74, 9, '#bd9b75')
+  for (const u of [-25, -16, 15, 21, 40]) prop('spruce', u, 12, 1.17, 1, u)
+}
+
+function queige({ prop }: PassageKit) {
+  prop('field-barn', 2, -17, 1.03)
+  for (let j = 0; j < 11; j++) {
+    const u = -48 + j * 9.7
+    if (Math.abs(u) > 10) prop('broadleaf', u, -13.1, 0.94 + 0.16 * Math.sin(u), 1, u)
+    prop('shrub', u, -9.1, 1.15, 1, u)
+  }
+}
+
+function pre({ box, prop }: PassageKit) {
+  // Grazing land on the open side before the plunge to Roselend.
+  for (let i = 0; i < 17; i++) {
+    const u = -39 + i * 4.74
+    box(u, 9, 0.56, 0.13, 1.55, 0.13, timber)
+    box(u, 9, 1.04, 4.89, 0.12, 0.15, timber)
+    if (i % 3 === 1) prop('cow', u, 13 + 0.8 * Math.cos(i), 1.08, '#fff8dd', i * 2.7)
+    if (i % 2) prop('blooms', u + 1.2, 7.8, 1.2, 1, u)
+  }
+}
+
+function bisanne({ prop, box }: PassageKit) {
+  for (const u of [-54, -32, -15, 14, 28, 46]) {
+    box(u, -7, 1.66, 0.11, 3.77, 0.11, '#e45927')
+    box(u, -7, 3.15, 0.12, 0.32, 0.12, chalk)
+    prop('rock', u, -8.5, 0.84, '#a2a292', u, -0.21)
+  }
 }

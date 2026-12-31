@@ -1,8 +1,8 @@
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import type { Place, RoadsideProp } from './tour-roadside'
 
-// The two short bridge crossings at Chambord and the gallery below the
-// Portet summit retain their distance from the line on all three rides.
+// Follow the road tangent and pitch across both Chambord bridges and
+// through the gallery below the Portet summit.
 export function stageCrossings(
   site: 'gt-chambord' | 'gt-portet',
   track: Track,
@@ -10,12 +10,13 @@ export function stageCrossings(
   start: number,
   end: number,
   place: Place,
+  shift = 0,
 ) {
   const estate = site === 'gt-chambord'
   const low = estate ? -1260 : -1110,
     high = estate ? 84 : -918
   for (let u = low; u <= high; u += 3) {
-    const s = finish + u
+    const s = finish + shift + u
     if (s < start || s >= end) continue
     const p = trackAt(track, s),
       [tx, tz] = tangentAt(track, s)

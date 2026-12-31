@@ -55,7 +55,10 @@ function boundsFor(mesh: THREE.InstancedMesh) {
   // Runs are in the original order, including coplanar architectural details.
   // Never combine two buildings on opposite sides of the street.
   const crowd = geo.userData.crowd === true
-  const limit = mesh.name === 'box' ? 32 : 4
+  // One detailed crown can cost more than an entire roadside fence.
+  // Keep the wind margin and test its own bounds in each pass instead of
+  // sending four trees to the GPU when only one branch is on screen.
+  const limit = mesh.name === 'box' ? 32 : geo.hasAttribute('aLeaf') ? 1 : 4
   let run: Run | undefined
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix)
@@ -93,7 +96,7 @@ export function clipBatch(
   if (!source.instanceColor || source.morphTexture) return
   // Small props don't need a second instance buffer, but repeat across
   // many sectors. Let their visible instances join the same camera page.
-  if (source.count < 12) {
+  if (source.count < (source.geometry.hasAttribute('aLeaf') ? 4 : 12)) {
     source.userData.sharedScenery = true
     return
   }

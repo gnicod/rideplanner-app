@@ -16,6 +16,7 @@ type Place = (
   ink: string | number,
   yaw?: number,
   lean?: number,
+  shade?: number,
 ) => void
 
 // Stations are in metres from the arch / parvis, independent of the duration.
@@ -102,9 +103,18 @@ export function frenchStreets(track: Track, sight: number, paris: boolean, mater
     const h = 3.7 + floors * 2.9
     const c = corner ? '#ffefdb' : walls[n % walls.length]
     const paint = corner ? '#85282a' : shop[n % shop.length]
-    const face = (x: number, offset: number, y: number, w: number, t: number, depth: number, col: string) => {
+    const face = (
+      x: number,
+      offset: number,
+      y: number,
+      w: number,
+      t: number,
+      depth: number,
+      col: string,
+      shade?: number,
+    ) => {
       const p = at(u, sign * (front - offset))
-      place('box', p.x + x * Math.cos(p.yaw), p.y + y, p.z - x * Math.sin(p.yaw), w, t, depth, col, p.yaw)
+      place('box', p.x + x * Math.cos(p.yaw), p.y + y, p.z - x * Math.sin(p.yaw), w, t, depth, col, p.yaw, 0, shade)
     }
     face(0, -4, h / 2 - 1, width + 0.7, h + 2, 8, c)
     face(0, -4, h + 1.18, width + 1, 2.38, 8.48, paris ? zinc : '#ab694a')
@@ -119,6 +129,30 @@ export function frenchStreets(track: Track, sight: number, paris: boolean, mater
         face(-5.48, -4 + k * 2.35, 5.18, 0.24, 1.92, 1.26, pane)
         face(-5.59, -4 + k * 2.35, 4.27, 0.26, 0.18, 1.61, cream)
         prop('bench', u - 7.6, -10 + k * 2.22, 0.14, 0.8, iron)
+      }
+    }
+    if (paris) {
+      // Zinc dormers and terra-cotta chimney pots above Rue Lepic. The end
+      // walls facing the café terraces are visible long before the fronts.
+      for (const x of [-3, 0, 3]) {
+        face(x, 0.33, h + 1.12, 1.48, 1.72, 0.46, cream, 0.94)
+        face(x, 0.58, h + 1.12, 1.02, 1.32, 0.09, pane, 0.92)
+        face(x, 0.37, h + 2, 1.72, 0.18, 0.66, zinc, 0.86)
+      }
+      for (const x of [-2.27, -1.73]) face(x, -2, h + 4.08, 0.29, 0.62, 0.31, '#964930', 0.92)
+      if (sign < 0 && (u === -275 || u === -345)) {
+        const end = (u === -275 ? -1 : 1) * (width / 2 + 0.39)
+        for (const depth of [-1.4, -4, -6.6]) {
+          face(end, depth, 1.77, 0.16, 3.54, 2.7, paint, 0.94)
+          face(end * 1.024, depth, 1.63, 0.18, 2.39, 2.12, pane, 0.95)
+          for (let f = 0; f < floors; f++) {
+            const y = 5.04 + 2.9 * f
+            face(end, depth, y, 0.23, 1.97, 1.22, pane, 0.95)
+            face(end, depth, y - 1.03, 0.55, 0.16, 1.58, cream, 0.92)
+            face(end * 1.025, depth, y, 0.095, 2.05, 0.085, cream, 0.92)
+          }
+        }
+        face(end, -4, 3.44, 1.6, 0.33, 8.52, '#a83632', 0.88)
       }
     }
     // Furnish the gables exposed at the edge of a block.

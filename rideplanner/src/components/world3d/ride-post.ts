@@ -63,6 +63,8 @@ function separateDistantAir(source: string) {
   const scatter = 'float sw = pow(max(dot(wdir, sunDirW), 0.0), 5.0);'
   const rays = 'if (rayAmt > 0.0) {'
   const tint = 'float daySun = smoothstep(0.08, 0.35, dot(sunColor, LUMA));'
+  const ground = 'float rideLuma = dot(col, LUMA);'
+  const finish = 'col = clamp(mix(ground, air, sky), 0.0, 1.0);'
   const sky = 'vec3 air = col * mix('
   // Only modify the known ride shader. In particular, Alpine Light
   // also needs the sun direction for nearby highlights.
@@ -71,7 +73,12 @@ function separateDistantAir(source: string) {
   const curve = source.includes(newer) ? newer : older
   if (source.includes('#define ALPINE_LIGHT')) return source
   let offset = 0
-  for (const token of [view, height, 'max(dist - 900.0, 0.0)', scatter, 'if (deck.x > 0.0)', 'if (cap.x > 0.0)', rays, curve, tint, sky]) {
+  for (const token of [
+    'float sky = step(0.99999, rawD);',
+    view, height, 'max(dist - 900.0, 0.0)', scatter,
+    'if (deck.x > 0.0)', 'if (cap.x > 0.0)', rays,
+    ground, curve, tint, sky, finish,
+  ]) {
     const index = source.indexOf(token, offset)
     if (index < 0) return source
     offset = index + token.length
@@ -80,34 +87,79 @@ function separateDistantAir(source: string) {
     .replace(view, `
       vec3 wdir = vec3(0.);
       float wy = 0., sw = 0.;
-      if (dist > 90. || cap.x > 0. || deck.x > 0. || sky > .5) {
+      if ((dist > 90. && sky < .5) || cap.x > 0. || deck.x > 0.) {
         ${view.replace('vec3 ', '')}`)
     .replace(height, height.replace('float ', ''))
     .replace(scatter, scatter.replace('float ', ''))
     .replace(rays, '}\n  ' + rays)
+    // sky comes from step(), so the other half of the mix is unused.
+    .replace(ground, 'if (sky < .5) {\n    ' + ground)
     .replace(tint, 'if (dist > 90.) {\n    ' + tint)
-    .replace(sky, '}\n    ' + sky)
+    .replace(sky, '}\n    col = clamp(ground, 0., 1.);\n  } else {\n    ' + sky)
+    .replace(finish, 'col = clamp(air, 0., 1.);\n  }')
 }
+
+// Only the shared water material writes the reflection mask on authored
+// stages. Keep the full reflection program available on the very first
+// frame with a sea, river or lake. Culling happens before onBeforeRender.
+export class StageWater {
+  drawn = false
+
+  track(material: THREE.ShaderMaterial) {
+    const before = material.onBeforeRender
+    const water = this
+    material.onBeforeRender = function (...args) {
+      water.drawn = true
+      before.apply(this, args)
+    }
+  }
+}
+
+const withoutReflections = 'const float ssr = 0.0;'
+
+// The combine pass sanitizes the centre, four clarity samples and both
+// bloom levels. Test all channels together before selecting the fallback.
+// With the sign bit stripped, every non-finite float sorts above all
+// finite magnitudes, including negative infinity and signed NaNs.
+const scalarChecks = `bool badf(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+bool badv(vec3 c){ return badf(c.r) || badf(c.g) || badf(c.b); }
+vec3 sane(vec3 c, vec3 fallback, float cap){
+  if (badv(c) || !(c.r <= 1e30) || !(c.g <= 1e30) || !(c.b <= 1e30)) return fallback;
+  return min(max(c, vec3(0.0)), vec3(cap));
+}`
+
+const parallelChecks = `bool badf(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+bool badv(vec3 c){
+  uvec3 magnitude = floatBitsToUint(c) & uvec3(0x7fffffffu);
+  return max(max(magnitude.r, magnitude.g), magnitude.b) >= 0x7f800000u;
+}
+vec3 sane(vec3 c, vec3 fallback, float cap){
+  bool invalid = badv(c) || !all(lessThanEqual(c, vec3(1e30)));
+  return mix(min(max(c, vec3(0.0)), vec3(cap)), fallback, bvec3(invalid));
+}`
 
 // The common combine shader contains eight art styles. The selected style
 // is stable for a ride. A literal lets the driver discard unreachable
 // branches (including their texture reads) on both desktop and mobile.
 // Use the actual uniform value, so changing themes remains supported.
-export function specializeGrade(material: THREE.ShaderMaterial) {
+export function specializeGrade(material: THREE.ShaderMaterial, water?: StageWater) {
   const declaration = 'uniform float uThemeMode;'
   const original = material.fragmentShader
   if (!original.includes(declaration) || !material.uniforms.uThemeMode) return
   let last = NaN
   let full = false,
-    cold = false
+    cold = false,
+    dry = false
   const uniforms = material.uniforms
-  const refresh = () => {
+  const refresh = (waterDrawn = water?.drawn) => {
     const mode = uniforms.uThemeMode.value
     // Light and Full have different AO and bloom inputs. Extreme heat
     // can vary continuously on Epic. Only specialise the zero case.
     const all = uniforms.useAO?.value === 1 && uniforms.useWide?.value === 1
     const noHeat = uniforms.heat?.value === 0
-    if (mode === last && full === all && cold === noHeat) return
+    const noMirror = mode === 6 && all && waterDrawn === false
+    if (mode === last && full === all && cold === noHeat && dry === noMirror) return
+    dry = noMirror
     last = mode
     full = all
     cold = noHeat
@@ -119,7 +171,11 @@ export function specializeGrade(material: THREE.ShaderMaterial) {
         .replace('uniform float useAO;', 'const float useAO = 1.0;')
         .replace('uniform float useWide;', 'const float useWide = 1.0;')
     if (noHeat) next = next.replace('uniform float heat;', 'const float heat = 0.0;')
-    if (mode === 6) next = separateDistantAir(next)
+    if (dry) next = next.replace('uniform float ssr;', withoutReflections)
+    if (mode === 6) {
+      const ride = separateDistantAir(next)
+      if (ride !== next) next = ride.replace(scalarChecks, parallelChecks)
+    }
     if (material.fragmentShader !== next) {
       material.fragmentShader = next
       material.needsUpdate = true
@@ -146,12 +202,13 @@ export function prepareRidePost(
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
   sun: THREE.Vector3,
+  water?: StageWater,
 ) {
   const target = renderer.getRenderTarget()
   const render = renderer.render
   const parallel = renderer.extensions.has('KHR_parallel_shader_compile')
   const seen = new Set<THREE.Material>()
-  let refresh: (() => void) | undefined
+  let refresh: ReturnType<typeof specializeGrade>
   try {
     renderer.render = (pass, lens) => {
       if (pass === scene) return
@@ -168,10 +225,22 @@ export function prepareRidePost(
       }
       if (material.uniforms.tDiffuse && material.uniforms.resolution)
         material.fragmentShader = deferDiagonals(material.fragmentShader)
-      refresh ??= specializeGrade(material)
+      refresh ??= specializeGrade(material, water)
       // Three queues the link here. Uniform discovery and error reporting
       // still run on first use, after terrain generation has overlapped it.
-      if (parallel) renderer.compile(pass, lens)
+      if (parallel) {
+        renderer.compile(pass, lens)
+        // Warm both variants on the same material so rounding a bend
+        // towards the first river never has to link a new shader.
+        if (water && refresh && material.fragmentShader.includes(withoutReflections)) {
+          refresh(true)
+          try {
+            renderer.compile(pass, lens)
+          } finally {
+            refresh()
+          }
+        }
+      }
     }
     post.render(scene, camera, sun, 0, 0)
     if (parallel && seen.size) renderer.getContext().flush()

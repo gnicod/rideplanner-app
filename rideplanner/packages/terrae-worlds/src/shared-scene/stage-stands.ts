@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { tangentAt, type Track } from '@terrae/engine/simulation'
+import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { finishArt } from './finish-art'
 import type { Stage } from './tour-banks'
 import { clipBatch } from './tour-visibility'
@@ -22,6 +22,15 @@ export interface StageStands {
 
 type Figure = { model: THREE.BufferGeometry; material: THREE.Material }
 
+// Only the ridden part belongs on the finish rails. Sample once on scene
+// creation and leave the identical two run-outs off the printed profile.
+export function stageProfile(track: Track, offset: number) {
+  const values = Array.from({ length: 61 }, (_, i) => trackAt(track, offset + (track.total - 2 * offset) * i / 60).y)
+  const low = Math.min(...values)
+  const range = Math.max(12, Math.max(...values) - low)
+  return values.map(y => (y - low) / range)
+}
+
 // Borrow both the poses and the animation clock of the stage, including
 // the local shirt designs. Only instance buffers belong to this stand.
 export function stageStands(
@@ -35,11 +44,12 @@ export function stageStands(
   mountAudience?: (guests: readonly Guest[]) => () => void,
   stage?: Stage,
   circuit?: StageStands['circuit'],
+  settle?: (mesh: THREE.InstancedMesh) => void,
 ): StageStands {
   return {
     track,
     offset,
-    art: stage && finishArt(stage, !!circuit),
+    art: stage && finishArt(stage, !!circuit, stageProfile(track, offset)),
     circuit,
     create(guests) {
       const group = new THREE.Group()
@@ -67,6 +77,7 @@ export function stageStands(
           batch.setMatrixAt(i, pose)
           batch.setColorAt(i++, person.shirt)
         }
+        settle?.(batch)
         clipBatch(batch, shadow, casters)
         group.add(batch)
       }

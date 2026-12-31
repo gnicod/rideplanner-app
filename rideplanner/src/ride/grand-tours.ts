@@ -1,4 +1,6 @@
 import type { ScenicStyle } from '../../packages/terrae-worlds/scenery'
+import { passProfiles, previousCols } from '../../packages/terrae-worlds/race-profiles'
+import { portetGrades, tourmalet } from '../../packages/terrae-worlds/portet-profile'
 import { segmentSpeed, type Rider } from '../lib/ride-time'
 import type { TourCourse } from './scenic-tours'
 import type { StageRaceDuration } from './world-stage-races'
@@ -69,7 +71,7 @@ export const GRAND_TOURS: GrandTour[] = [
       day('Tarn · Albi', 'herisson', 'catalunya', 'gt-albi', 43.93, 2.15, 360, [3,-4,5,-6,2,4,-4,3,-3,-2,0]),
       day('Toulouse · Ville rose', 'toulouse', 'city', 'gt-capitole', 43.6, 1.44, 150, [0,1,2,-2,-1,0,0.5,-0.55,0,0], 'itt'),
       day('Piémont · Pau', 'dales', 'pyrenees', 'gt-pau', 43.3, -0.37, 190, [0,1,-1,2,-2,1,-1,2,-1,0,0]),
-      day('Saint-Lary · Col du Portet', 'galibier', 'pyrenees', 'gt-portet', 42.83, 0.24, 1640, [0,2,6,8,-7,-4,1,7,9,8,11,9,10]),
+      day('Saint-Lary · Col du Portet', 'galibier', 'pyrenees', 'gt-portet', 42.83, 0.24, 1640, portetGrades),
       day('Ossau · Laruns', 'gardena', 'pyrenees', 'gt-laruns', 42.99, -0.43, 950, [3,9,-7,8,-6,5,9,11,7,-9,-7,-4,0]),
       day('Vignes · Libourne', 'montseny', 'tuscany', 'gt-libourne', 44.91, -0.24, 75, [1,2,-2,0,1,-2,0,1,-1,0,0]),
       day('Paris · 2 × Montmartre → 2 × Champs-Élysées', 'paris', 'city', 'gt-sacre-coeur', 48.87, 2.3, 42, [0,1,-1,0,0,0,5,8,-3,-6,-4,0,5,8,-3,-6,-4,0,0,0,0,0,0,0]),
@@ -78,13 +80,17 @@ export const GRAND_TOURS: GrandTour[] = [
 
 ]
 
+const legacyPortet = [0,2,6,8,-7,-4,1,7,9,8,11,9,10]
 const legacyMende = [2,4,-4,3,-2,5,-6,0,9,12,11,-1]
 
 export function grandStages(tour: GrandTour, minutes: StageRaceDuration, rider: Rider) {
   return tour.stages.map(({ grades, style }, i) => {
-    const secondsPerMetre = grades.reduce((sum, grade) => sum + 1 / segmentSpeed(rider, grade / 100), 0)
+    const updated = passProfiles[style.landmark ?? '']
+    const secondsPerMetre = (updated?.grades ?? grades).reduce((sum, grade) => sum + 1 / segmentSpeed(rider, grade / 100), 0)
     const metres = Math.round(minutes * 60 / secondsPerMetre)
-    const version = style.region === 'paris' ? '-double-montmartre' : style.landmark === 'gt-mende' ? '-navacelles' : ''
+    const version = style.region === 'paris' ? '-double-montmartre' : style.landmark === 'gt-mende' ? '-navacelles'
+      : style.landmark === 'gt-portet' ? '-tourmalet'
+      : previousCols[style.landmark ?? ''] ? '-crests' : updated ? '-cols' : ''
     return grandCourse(`tour-${tour.id}-${i + 1}-${metres}${version}`)!
   })
 }
@@ -92,7 +98,7 @@ export function grandStages(tour: GrandTour, minutes: StageRaceDuration, rider: 
 // Store sector metres in each route ID so resumed races and solo rides stay
 // identical across FTP changes. Keep this edition's profiles immutable.
 export function grandCourse(id: string): TourCourse | undefined {
-  const match = /^tour-([a-z]+-2027)-(\d{1,2})-(\d{1,5})(-double-montmartre|-montmartre|-navacelles)?$/.exec(id)
+  const match = /^tour-([a-z]+-2027)-(\d{1,2})-(\d{1,5})(-double-montmartre|-montmartre|-navacelles|-tourmalet|-cols|-crests)?$/.exec(id)
   if (!match) return
   const tour = GRAND_TOURS.find(t => t.id === match[1])
   const stage = tour?.stages[Number(match[2]) - 1]
@@ -102,14 +108,26 @@ export function grandCourse(id: string): TourCourse | undefined {
   const circuit = match[4] === '-double-montmartre'
   if ((circuit || match[4] === '-montmartre') && style.region !== 'paris') return
   if (match[4] === '-navacelles' && style.landmark !== 'gt-mende') return
+  const crossing = match[4] === '-tourmalet'
+  if (crossing && style.landmark !== 'gt-portet') return
   // Keep the original elevation profiles for saves made before these revisions.
   let grades = stage.grades
+  if (match[4] === '-cols' || match[4] === '-crests') {
+    const key = style.landmark ?? ''
+    const profile = passProfiles[key]
+    const previous = previousCols[key]
+    if (!profile || (match[4] === '-crests' && !previous)) return
+    grades = match[4] === '-cols' && previous ? previous : profile.grades
+  }
+  if (!crossing && style.landmark === 'gt-portet') grades = legacyPortet
   if (match[4] === '-montmartre') grades = [0,1,-1,0,0,1,-1,0,0,0,1,2,5,8,2,-6,-6,-5,-1,0,0,0,0,0]
   if (!match[4] && style.landmark === 'gt-mende') grades = legacyMende
   if (!match[4] && style.region === 'paris') grades = [1,-1,0,1,-1,0,1,-1,0,1,-1,0]
   const heights = [altitude]
   for (const grade of grades) heights.push(heights.at(-1)! + metres * grade / 100)
-  const offset = Math.max(0, 5 - Math.min(...heights))
+  // Shift the whole profile together. The pass reads 2,115 m in the
+  // HUD at every duration without changing a gradient or riding time.
+  const offset = crossing ? tourmalet.altitude - heights[tourmalet.sector] : Math.max(0, 5 - Math.min(...heights))
   const landscape = ({
     garraf: 'coast', maresme: 'coast', tossa: 'coast', dales: 'dales',
     montseny: 'massif', cingles: 'massif',

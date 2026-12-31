@@ -54,27 +54,36 @@ describe('Regional vegetation', () => {
       g.dispose()
     }
   })
-  it('keeps the evergreen root, apex and bark while baking the leaf colours once', () => {
-    const g = treeModel('silver-fir')
-    const { position: p, color: c, aCrown: crown } = g.attributes
-    const xyz = p.array.slice()
-    const bark = c.array.slice()
-    g.computeBoundingBox()
-    const top = g.boundingBox!.max.y
-    weatherSpruce(g)
-    paintCrown(g)
-    const dye = c.array.slice()
-    paintCrown(g)
-    expect(c.array).toEqual(dye)
-    expect(g.boundingBox!.max.y).toBe(top)
-    expect(p.array).not.toEqual(xyz)
-    for (let i = 0; i < crown.count; i++) {
-      if (crown.getX(i)) continue
-      expect(p.array.slice(i * 3, i * 3 + 3)).toEqual(xyz.slice(i * 3, i * 3 + 3))
-      expect(c.array.slice(i * 3, i * 3 + 3)).toEqual(bark.slice(i * 3, i * 3 + 3))
-    }
-    g.dispose()
-  })
+  it.each(['silver-fir', 'fir', 'wind-larch', 'larch', 'jura-spruce'] as const)(
+    'preserves the root, apex, bark and triangle count for %s',
+    (name) => {
+      const g = treeModel(name)
+      const indices = g.index!.array.slice()
+      const { position: p, color: c, aCrown: crown } = g.attributes
+      const xyz = p.array.slice()
+      const bark = c.array.slice()
+      g.computeBoundingBox()
+      const top = g.boundingBox!.max.y
+      weatherSpruce(g)
+      expect(g.index!.array).toEqual(indices)
+      const normal = g.attributes.normal
+      for (let i = 0; i < normal.count; i++) {
+        if (crown.getX(i)) expect(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i))).toBeCloseTo(1, 4)
+      }
+      paintCrown(g)
+      const dye = c.array.slice()
+      paintCrown(g)
+      expect(c.array).toEqual(dye)
+      expect(g.boundingBox!.max.y).toBe(top)
+      expect(p.array).not.toEqual(xyz)
+      for (let i = 0; i < crown.count; i++) {
+        if (crown.getX(i)) continue
+        expect(p.array.slice(i * 3, i * 3 + 3)).toEqual(xyz.slice(i * 3, i * 3 + 3))
+        expect(c.array.slice(i * 3, i * 3 + 3)).toEqual(bark.slice(i * 3, i * 3 + 3))
+      }
+      g.dispose()
+    },
+  )
   it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {
     const tree = new Matrix4()
       .makeRotationY(0.2)

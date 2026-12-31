@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene'
 import { RIDE_THEME } from './ride-theme'
-import { deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay } from './ride-post'
+import { deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
@@ -52,6 +52,29 @@ describe('Ride display', () => {
     return { start, renderer, render, flush, compile }
   }
 
+  it('keeps the ride grade checks for both signs of infinity and the finite ceiling', () => {
+    const { start, renderer, render } = mockRenderer(false)
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    post.setTheme(RIDE_THEME)
+    const sun = new THREE.Vector3(0, 1, 0)
+    prepareRidePost(renderer, post, scene, camera, sun)
+    let shader = ''
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.uThemeMode) shader = m.fragmentShader
+    })
+    post.render(scene, camera, sun, 0, 0)
+    expect(shader).toContain('floatBitsToUint(c) & uvec3(0x7fffffffu)')
+    expect(shader).toContain('max(max(magnitude.r, magnitude.g), magnitude.b) >= 0x7f800000u')
+    expect(shader).toContain('!all(lessThanEqual(c, vec3(1e30)))')
+    expect(shader).toContain('fallback, bvec3(invalid)')
+    expect(shader).not.toContain('return badf(c.r)')
+    post.dispose()
+    start.dispose()
+  })
+
   it.each([true, false])('uses the real theme during preparation, with parallel shader support %s', (parallel) => {
     const { start, renderer, render, flush, compile } = mockRenderer(parallel)
     const scene = new THREE.Scene(),
@@ -78,10 +101,61 @@ describe('Ride display', () => {
     }
     expect(programs[0]).toContain('const float uThemeMode = 6.0;')
     expect(programs[1]).toContain('const float uThemeMode = 0.0;')
-    expect(programs[0]).toContain('if (dist > 90. || cap.x > 0. || deck.x > 0. || sky > .5)')
+    expect(programs[1]).toContain('return badf(c.r)')
+    expect(programs[0]).toContain('if ((dist > 90. && sky < .5) || cap.x > 0. || deck.x > 0.)')
+    expect(programs[0]).toContain('col = clamp(ground, 0., 1.);')
+    expect(programs[0]).toContain('col = clamp(air, 0., 1.);')
+    expect(programs[0]).not.toContain('mix(ground, air, sky)')
     expect(programs[0]).toContain('if (dist > 90.) {')
     expect(programs[1]).not.toContain('if (dist > 90.')
     expect(programs[2]).toBe(programs[0])
+    post.dispose()
+    start.dispose()
+  })
+
+  it('prepares both water paths and restores reflections on the first frame that draws water', () => {
+    const { renderer, render, compile, start } = mockRenderer()
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera()
+    const sun = new THREE.Vector3(0, 1, 0)
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    post.setTheme(RIDE_THEME)
+    post.setReflections(true)
+    const water = new StageWater()
+    const river = new THREE.ShaderMaterial()
+    const before = vi.fn()
+    river.onBeforeRender = before
+    water.track(river)
+    const warmed: string[] = []
+    const quad = (pass: THREE.Scene) => (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+    compile.mockImplementation((pass: THREE.Scene) => {
+      const m = quad(pass)
+      if (m.uniforms.uThemeMode) warmed.push(m.fragmentShader)
+    })
+    prepareRidePost(renderer, post, scene, camera, sun, water)
+    expect(warmed).toHaveLength(2)
+    expect(warmed[0]).toContain('const float ssr = 0.0;')
+    expect(warmed[1]).toContain('uniform float ssr;')
+    expect(water.drawn).toBe(false)
+    const draws: string[] = []
+    const args = [] as unknown as Parameters<typeof river.onBeforeRender>
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = quad(pass)
+      if (m.uniforms.uThemeMode) {
+        m.onBeforeRender(...args)
+        expect(m.uniforms.ssr.value).toBe(1)
+        draws.push(m.fragmentShader)
+      }
+    })
+    for (const visible of [false, true, true, false]) {
+      water.drawn = false
+      if (visible) river.onBeforeRender(...args)
+      post.render(scene, camera, sun, 0, 0)
+    }
+    expect(before).toHaveBeenCalledTimes(2)
+    expect(draws).toEqual([warmed[0], warmed[1], warmed[1], warmed[0]])
+    river.dispose()
     post.dispose()
     start.dispose()
   })
@@ -102,6 +176,8 @@ describe('Ride display', () => {
     for (const source of [
       '#define ALPINE_LIGHT\n' + original,
       original.replace('max(dist - 900.0, 0.0)', 'max(dist - 3.0, 0.0)'),
+      original.replace('float sky = step(', 'float sky = smoothstep(0.9, '),
+      original.replace('mix(ground, air, sky)', 'mix(ground, air, sky * .5)'),
       original.replace('float distant =', 'float distant='),
       original.replace('if (rayAmt > 0.0)', 'if (rayAmt != 0.0)'),
     ]) {

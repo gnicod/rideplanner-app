@@ -1,3 +1,4 @@
+import { raceBends } from './race-bends'
 import { sequence, tourLine } from './tour-sequence'
 import { navacellesAngle } from './navacelles'
 import traces from './stage-bearings.json'
@@ -78,7 +79,7 @@ const placements: Record<Roadside, Placement> = {
   'gt-albi': ['Sainte-Cécile', 'river', 87, 9, 1.63, 0.5, 184],
   'gt-capitole': ['Place du Capitole', 'piazza', -38, 53, 1.25, 0.2, 81],
   'gt-pau': ['Boulevard des Pyrénées', 'estate', -43, 61, 1.2, 1.1, 90],
-  'gt-portet': ['Col du Portet', 'ridge', 9, 27, 0.86, 1.4, 36],
+  'gt-portet': ['Col du Portet', 'ridge', 9, 27, 0.86, 1.4, 63],
   'gt-laruns': ['Laruns · Ossau', 'village', -22, 34, 1, 0.1, 52],
   'gt-libourne': ['Libourne', 'vines', 66, 22, 1.4, 1.2, 136],
 }
@@ -103,6 +104,9 @@ export type ApproachPlan = NonNullable<ReturnType<typeof approachPlan>>
 // stays at the same race fraction when the virtual stage changes duration.
 export function sightStation(site: Site, length: number) {
   const end = site === 'gt-sacre-coeur' ? null : traces[site].finishM
+  // The Laruns square is a detour beyond the GPX finish. On short
+  // rides keep the square in the valley, below the Marie Blanque descent.
+  if (site === 'gt-laruns' && end != null) return length - Math.min(end, length * (1 - tourSites[site].fraction))
   return end == null ? length * tourSites[site].fraction : length - Math.max(0, end)
 }
 
@@ -112,13 +116,18 @@ export function sightStation(site: Site, length: number) {
 // with the regional road. Through the estate we retain the full sweep.
 export function stageApproach(site: Site | undefined, length: number, mirrored: boolean) {
   if (!site) return
-  const line = tourLine(site)
   const stops = sequence(site, length)
+  return raceBends(site, length, stops, regionalApproach(site, length, mirrored, stops))
+}
+
+function regionalApproach(site: Site, length: number, mirrored: boolean, stops: ReturnType<typeof sequence>) {
+  const line = tourLine(site)
   const custom = frenchApproach(site, length)
   const trace = site === 'gt-sacre-coeur' ? undefined : traces[site]
   const pivot = sightStation(site, length)
   const plan = approachPlan(site)
   const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
+  const tourmalet = stops.find((p) => p.name === 'Col du Tourmalet')
   const regional = (s: number, normal: number) => {
     if (line) {
       const samples = line.headings
@@ -140,18 +149,7 @@ export function stageApproach(site: Site | undefined, length: number, mirrored: 
         normal += (quay - normal) * k
         continue
       }
-      if (p.crossing) continue
-      if (p.name === 'Col du Tourmalet') {
-        // GPX from Barèges: a short left kink into the saddle, then a
-        // long right turn through the notch towards La Mongie.
-        const k = 1 - smooth((Math.abs(u) - 164) / 76)
-        const turn =
-          -0.7 * (1 - smooth((u + 176) / 93)) +
-          0.18 * smooth((u + 108) / 43) * (1 - smooth((u + 63) / 34)) +
-          1.25 * smooth((u - 19) / 121)
-        normal += (turn - normal) * k
-        continue
-      }
+      if (p.crossing || p === tourmalet) continue
       if (p.nav || Math.abs(u) > p.half + 22) continue
       const weight = 1 - smooth((Math.abs(u) - p.half * 0.44) / (p.half * 0.56 + 22))
       if (p.build) {
@@ -198,6 +196,27 @@ export function stageApproach(site: Site | undefined, length: number, mirrored: 
   }
 
   // Anchor the local crossing after blending both the route and finish traces.
+  // At low FTP the Portet finish trace reaches back into the pass.
+  // Apply the saddle last so it keeps the same bends at every duration.
+  if (tourmalet) {
+    return (s: number, normal: number) => {
+      const u = s - tourmalet.station
+      const base = regional(s, normal)
+      if (Math.abs(u) >= 240) return base
+      // Stage 18 GPX from Barèges, relative to the tangent through
+      // the saddle. The spur curls left before the final right turn
+      // up to the Géant. A second right turn leads down to La Mongie.
+      // Ease the oblique exit so the outer terrain rows stay ordered.
+      const k = 1 - smooth((Math.abs(u) - 154) / 86)
+      const turn =
+        -1.35 + 0.18 * smooth((u + 192) / 34) +
+        0.43 * smooth((u + 134) / 34) -
+        0.64 * smooth((u + 88) / 29) +
+        1.38 * smooth((u + 51) / 43) +
+        1.41 * smooth((u - 24) / 59)
+      return base + (turn - base) * k
+    }
+  }
   const bridge = stops.find((p) => p.name === 'Ponte Real Ferdinando')
   if (bridge) {
     return (s: number, normal: number) => {

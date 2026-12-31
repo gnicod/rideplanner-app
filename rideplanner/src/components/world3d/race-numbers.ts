@@ -1,26 +1,61 @@
+import type { JerseyPalette } from '../../../packages/terrae-cycling/jerseys'
 import * as THREE from 'three'
 
 // A single mipmapped sheet for the whole field. Generate it only when a
 // road race is drawn, and never repaint it as riders exchange positions.
 const grid = 8
 const cell = 64
-function printSheet() {
-  const canvas = document.createElement('canvas')
+function printSheet(canvas: HTMLCanvasElement, palette?: JerseyPalette) {
+  const giro = palette === 'giro'
   canvas.width = canvas.height = grid * cell
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
   ctx.textAlign = 'center'
-  ctx.font = '900 44px sans-serif'
+  ctx.font = 'italic 900 52px sans-serif'
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 2.6
+  ctx.strokeStyle = '#091127'
   ctx.fillStyle = '#fffefa'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   for (let i = 0; i < grid * grid; i++) {
     const x = (i % grid) * cell
     const y = Math.floor(i / grid) * cell
-    ctx.fillStyle = '#df392c'
-    ctx.fillRect(x, y + 3, cell, 7)
+    if (palette) {
+      // The shader samples the centre 92% of each tile. Bleed the ink
+      // border into that margin to keep the mips clean at race distance.
+      ctx.fillStyle = '#0c182b'
+      ctx.fillRect(x, y, cell, cell)
+      ctx.fillStyle = '#fffef5'
+      ctx.fillRect(x + 4, y + 4, 56, 56)
+      ctx.fillStyle = giro ? '#ff5897' : '#ffda18'
+      ctx.fillRect(x + 4, y + 4, 56, 10)
+      ctx.fillStyle = giro ? '#16835b' : '#224fba'
+      ctx.fillRect(x + 14, y + 56, 12, 3)
+      ctx.fillStyle = '#e63643'
+      ctx.fillRect(x + 38, y + 56, 12, 3)
+      ctx.fillStyle = '#0c182b'
+      for (const px of [6, 55]) for (const py of [7, 55]) ctx.fillRect(x + px, y + py, 3, 3)
+      ctx.font = '900 9px sans-serif'
+      ctx.fillText(giro ? 'TERRE' : 'RÉGIONS', x + 32, y + 12, 42)
+      ctx.font = 'italic 900 50px sans-serif'
+    } else {
+      ctx.fillStyle = '#df392c'
+      ctx.fillRect(x, y + 2, cell, 8)
+    }
     ctx.fillStyle = '#091127'
-    ctx.fillText(String(i + 1), x + 32, y + 52, 50)
+    // A heavier edge keeps the dark stems visible through the mips
+    // when the next wheel is several bike lengths up the road.
+    const number = String(i + 1)
+    ctx.strokeText(number, x + 31, y + (palette ? 54 : 55), 51)
+    ctx.fillText(number, x + 31, y + (palette ? 54 : 55), 51)
   }
+  return true
+}
+
+function createSheet(palette?: JerseyPalette) {
+  if (typeof document === 'undefined') return null
+  const canvas = document.createElement('canvas')
+  if (!printSheet(canvas, palette)) return null
   const sheet = new THREE.CanvasTexture(canvas)
   sheet.colorSpace = THREE.SRGBColorSpace
   sheet.name = 'Race numbers'
@@ -34,8 +69,16 @@ export class RaceNumbers {
   private sheet?: THREE.CanvasTexture | null
   private materials = new Set<THREE.MeshLambertMaterial>()
 
+  private palette?: JerseyPalette
+
+  setPalette(palette?: JerseyPalette) {
+    if (this.palette === palette) return
+    this.palette = palette
+    if (this.sheet && printSheet(this.sheet.image, palette)) this.sheet.needsUpdate = true
+  }
+
   attach(body: THREE.InstancedMesh, hip: THREE.Vector3, shoulder: THREE.Vector3) {
-    if (this.sheet === undefined) this.sheet = typeof document === 'undefined' ? null : printSheet()
+    if (this.sheet === undefined) this.sheet = createSheet(this.palette)
     if (!this.sheet || !(body.material instanceof THREE.MeshLambertMaterial)) return
     const original = body.material
     const painted = original.clone()
