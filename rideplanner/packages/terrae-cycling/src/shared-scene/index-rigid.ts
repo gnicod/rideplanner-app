@@ -1,4 +1,4 @@
-import type { BufferGeometry } from 'three'
+import { BufferAttribute, type BufferGeometry, StaticDrawUsage } from 'three'
 
 // The bike builders emit triangle soup. Let the post-transform cache reuse
 // identical corners, including for the ink pass. Keep every source attribute,
@@ -11,6 +11,8 @@ export function indexRigidPart(g: BufferGeometry) {
   for (const attr of attrs) {
     if (
       'isInterleavedBufferAttribute' in attr ||
+      'isInstancedBufferAttribute' in attr ||
+      attr.usage !== StaticDrawUsage ||
       attr.count !== count ||
       attr.itemSize !== 3 ||
       !(attr.array instanceof Float32Array)
@@ -43,12 +45,35 @@ export function indexRigidPart(g: BufferGeometry) {
           continue probe
         }
       }
-      indices[i] = match
+      indices[i] = indices[match]
       reused++
       continue corners
     }
-    indices[i] = i
+    indices[i] = i - reused
     table[slot] = i + 1
   }
-  if (reused > count / 10) g.setIndex(indices)
+  if (reused <= count / 10) return
+
+  // Every new corner got the next consecutive index. Gather those first
+  // occurrences, leaving the triangle sequence and draw ranges untouched.
+  // Copy as words, including signed zero and the special equipment colours.
+  const unique = count - reused
+  for (const [k, key] of Object.keys(g.attributes).entries()) {
+    const src = fields[k]
+    const packed = new Uint32Array(3 * unique)
+    let dest = 0
+    for (let i = 0; i < count; i++) {
+      if (indices[i] !== dest) continue
+      packed[3 * dest] = src[3 * i]
+      packed[3 * dest + 1] = src[3 * i + 1]
+      packed[3 * dest + 2] = src[3 * i + 2]
+      dest++
+    }
+    const original = attrs[k] as BufferAttribute
+    const attr = new BufferAttribute(new Float32Array(packed.buffer), 3, original.normalized)
+    attr.name = original.name
+    attr.gpuType = original.gpuType
+    g.setAttribute(key, attr)
+  }
+  g.setIndex(indices)
 }

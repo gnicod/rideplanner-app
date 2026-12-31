@@ -494,3 +494,31 @@ A separate instrumented ride used a 2.4-second warmup and a 4.5-second sample. A
 | Paris · 2 × Montmartre → 2 × Champs-Élysées | 6.60 | 17.97 | 9.10 | 2.73 | 2.89 |
 
 At 60 FPS the frame budget is 16.67 ms. The GPU alone exceeded it in every profiled ride. On the three climbs the main scene used 12.79–14.85 ms. In a separate diagnostic on the baseline, drawing the spectator geometry plus its depth pass took approximately 1.63–2.21 ms. The crowd is only one part of the cost. The next measurement should separate hidden scenery from visible scenery in the main pass, while keeping the same people, props, shadows and render size. Any change to draw order needs a pixel comparison at railings, trees, flags and transparent surfaces.
+
+## Compacting the rider buffers
+
+An index can reuse transformed corners while the underlying arrays still contain a record for every triangle corner. The renderer uploaded those unused records for positions, normals and paint. We now assign consecutive indices on first use and gather just those records. The order of the indexed triangles, draw ranges, groups and original 32-bit values stay the same. Indexing skips per-instance and dynamic attributes. Materials that can be repainted per face still require separate corners.
+
+A useful test for this change is to expand each indexed geometry and compare every attribute as 32-bit words. Across 93 indexed parts, 125,322 triangles and 3,383,694 attribute values, every word matched. A second check compared 24 fixed views covering three road and time-trial helmet choices, two levels of model detail, and both close and full views. All four PNG sheets were byte-identical. The outdoor cameras have live animation, so different launch times make those captures unsuitable for a pixel identity test.
+
+The figures below include the attribute and index buffers of each visible geometry once per model, excluding animation matrices and textures. The bunch shares geometries across riders. Multiplying its savings by the number of riders would overstate the benefit.
+
+| Geometry | Triangles | Before, bytes | After, bytes | Saving |
+| --- | ---: | ---: | ---: | ---: |
+| Player on the road | 19,620 | 2,228,072 | 800,564 | 64.1% |
+| Player in a time trial | 25,174 | 2,794,964 | 1,710,392 | 38.8% |
+| Shared detailed road rider | 9,114 | 1,041,356 | 366,032 | 64.9% |
+| Shared detailed time-trial rider | 5,542 | 631,700 | 189,548 | 70.0% |
+
+A smaller upload is primarily a memory and setup improvement. The index sequence already let the GPU reuse transformed corners. Measure the moving game separately before making a claim about sustained frame rate.
+
+For this comparison we built both versions from the v1.440.0 release source. The three climbs used the same laptop, 1408 × 792 Ultra settings, full effects, 4096 shadows, 40 racers, route positions and audio. Each stage had two runs per version, with 2.5 seconds of warmup and 7.5 seconds of measurement. Order reversed between runs. The p95 columns average each run's 95th percentile frame interval.
+
+| Stage | Before FPS | Packed FPS | Before p95 ms | Packed p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.60 | 37.40 | 35.50 | 34.70 |
+| Ossau · Laruns | 35.95 | 34.55 | 34.35 | 37.65 |
+| Carnia · Monte Zoncolan | 36.20 | 37.40 | 35.65 | 33.30 |
+| Mean | 36.25 | 36.45 | 35.17 | 35.22 |
+
+Laruns ran slower in both short comparisons. With the starting order reversed, four seconds of warmup and 16 seconds of measurement per ride, the two runs averaged 35.55 FPS before and 35.45 after. The average p95 interval increased from 35.35 to 36.15 ms. The two longer pairs disagreed on which build was faster. The benefit demonstrated here is lower buffer memory. Frame pacing on busy climbs still needs work.
