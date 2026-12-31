@@ -101,7 +101,7 @@ export default defineConfig({
         // The static /about and race pages (and their images) stay out of the app's precache
         // The 3D world preview (three.js, ?ff=world3d) stays out too: only riders who open it download it
         // The ride app (/ride/: its page, entry and own chunks) has its own service worker (public/ride/sw.js)
-        globIgnores: ['**/node_modules/**/*', 'ride/**', 'companion/**', 'assets/companion-*', 'assets/rideapp-*', 'privacy/**', 'about/**', 'fr/about/**', 'es/about/**', 'races/**', 'fr/courses/**', 'es/carreras/**', 'assets/World3dView-*.js', 'assets/tiles.worker-*.js'],
+        globIgnores: ['**/node_modules/**/*', 'ride/**', 'companion/**', 'assets/companion-*', 'assets/rideapp-*', 'privacy/**', 'about/**', 'fr/about/**', 'es/about/**', 'races/**', 'fr/courses/**', 'es/carreras/**', 'assets/World3dView-*.js', 'assets/tiles.worker-*.js', 'assets/cumulus-*.png'],
         // Don't cache API calls or map tiles. /about and the race pages (and /fr, /es) are
         // their own static pages: the planner's index.html must never answer them from the
         // service worker. Nor /ride/: the ride app answers its own pages

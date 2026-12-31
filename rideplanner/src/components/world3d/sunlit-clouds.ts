@@ -71,6 +71,16 @@ export function lightCumulus(clouds: THREE.InstancedMesh) {
   g.computeBoundingSphere()
   g.computeBoundingBox()
 
+  if (typeof document !== 'undefined' && g.attributes.aBank) {
+    let disposed = false
+    const atlas = new THREE.TextureLoader().load(new URL('./cumulus.png', import.meta.url).href, texture => {
+      if (!disposed) lightVapour(clouds, texture)
+    })
+    m.addEventListener('dispose', () => {
+      disposed = true
+      atlas.dispose()
+    })
+  }
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey()
   m.flatShading = false
@@ -95,4 +105,141 @@ export function lightCumulus(clouds: THREE.InstancedMesh) {
       `,
     )
   }
+  return g.attributes.aBank ? bankLayer(clouds) : undefined
+}
+
+// makeClouds rebuilds this compacted draw list from its persistent shadow
+// field on every setBanks. Blend the far banks behind passing cumulus.
+// Rotate just the visible transforms. Keep the instance order within each
+// group stable across cameras and leave the weather and shadow data alone.
+function bankLayer(clouds: THREE.InstancedMesh) {
+  const transforms = clouds.instanceMatrix.array
+  const scratch = new Float32Array(transforms.length)
+  let head = scratch.subarray(0, 0)
+  let prefix = transforms.subarray(0, 0)
+  const haze = clouds.geometry.getAttribute('aBank').array
+  const material = clouds.material as THREE.MeshLambertMaterial
+  return (banks: number) => {
+    if (!material.transparent) return
+    const count = clouds.count
+    const near = count - banks
+    const stats = clouds.userData.backdrop
+    if (stats) {
+      stats.trisPerBank = clouds.geometry.index!.count / 3
+      stats.tris = stats.trisPerBank * banks
+    }
+    if (near <= 0 || banks <= 0) return
+    if (head.length !== near * 16) {
+      head = scratch.subarray(0, near * 16)
+      prefix = transforms.subarray(0, head.length)
+    }
+    head.set(prefix)
+    transforms.copyWithin(0, head.length, count * 16)
+    transforms.set(head, banks * 16)
+    haze.copyWithin(0, near, count)
+    haze.fill(0, banks, count)
+  }
+}
+
+// Each projection holds light integrated through a different volume from
+// the left, right and front. Compute the lighting weights once per vertex.
+// Only one filtered texture lookup is needed per fragment.
+function lightVapour(clouds: THREE.InstancedMesh, atlas: THREE.Texture) {
+  const g = clouds.geometry
+  const m = clouds.material as THREE.MeshLambertMaterial
+  const key = m.customProgramCacheKey()
+  // Release any buffers uploaded during loading before replacing the
+  // fallback hull. Retain the same geometry object and bank attribute.
+  g.dispose()
+  // The six corners enclose every non-zero texel of all four
+  // projections with a guard for the bilinear filter and small mips.
+  const outline = [
+    [0, 7],
+    [256, 7],
+    [256, 68],
+    [200, 139],
+    [64, 139],
+    [0, 70],
+  ]
+  const hull = outline.flatMap(([x, y]) => [x / 128 - 1, y / 160, 0])
+  g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5])
+  g.setAttribute('position', new THREE.Float32BufferAttribute(hull, 3))
+  g.deleteAttribute('normal')
+  g.computeBoundingSphere()
+  g.computeBoundingBox()
+  // Opaque terrain occludes the edges. Blend ahead of falling snow
+  // and spray without changing the depth read by the grade.
+  clouds.renderOrder = -10
+  m.depthWrite = false
+  m.transparent = true
+  m.customProgramCacheKey = () => key + '|sunlit-vapour'
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.vapour = { value: atlas }
+    shader.vertexShader = `
+      #include <common>
+      #include <lights_pars_begin>
+      #ifdef USE_FOG
+        uniform vec3 fogColor;
+        uniform float fogNear, fogFar;
+      #endif
+      attribute float aBank;
+      varying vec2 cloudUv;
+      varying vec3 cool, lightRange, rimLight, weights;
+      void main() {
+        vec3 center = (modelMatrix * instanceMatrix[3]).xyz;
+        vec3 eye = cameraPosition - center;
+        float range = max(length(eye), 1.);
+        vec3 face = eye / range;
+        vec3 right = normalize(vec3(face.z, 0., -face.x) + vec3(1e-6,0.,0.));
+        vec3 up = cross(face, right);
+        float width = length(instanceMatrix[0].xyz);
+        float height = length(instanceMatrix[1].xyz);
+        float turn = instanceMatrix[0].z / max(.001, width);
+        // Heading and aspect survive stream-window changes and frustum compaction.
+        vec2 tile = step(0., vec2(turn, instanceMatrix[0].x));
+        float sx = 1. + turn * .12;
+        float steeper = face.y * face.y;
+        vec2 local = vec2(position.x * width * 1.39 * sx,
+          (position.y * 1.67 - .22) * height);
+        local.y = mix(local.y, (position.y - .5) * 2.45 * width, steeper);
+        vec3 world = center + right * local.x + up * local.y;
+        cloudUv = .5 * (vec2(position.x * .5 + .5, position.y) + tile);
+        gl_Position = projectionMatrix * viewMatrix * vec4(world,1.);
+
+        cool = vec3(.8);
+        lightRange = rimLight = weights = vec3(0.);
+        #if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0
+          vec3 sun = transformDirectionByInverseViewMatrix(directionalLights[0].direction, viewMatrix);
+          vec3 silver = directionalLights[0].color;
+          vec3 bounce = hemisphereLights[0].skyColor;
+          float toward = dot(sun, face);
+          float side = dot(sun, right);
+          float front = clamp(.18 + toward * .83, 0., 1.);
+          weights = vec3((.5 - .5 * side) * (1.-front), (.5 + .5 * side) * (1.-front), front);
+          cool = bounce * vec3(.067, .092, .137);
+          lightRange = bounce * .22 + silver * vec3(.32, .292, .239) - cool;
+          rimLight = silver * (.04 + .45 * max(-toward,0.));
+        #endif
+        #ifdef USE_FOG
+          float mist = aBank > 0. ? aBank : smoothstep(fogNear, 3.5 * fogFar, range);
+          cool = mix(cool, fogColor, mist);
+          lightRange *= 1. - mist;
+          rimLight *= 1. - mist;
+        #endif
+      }
+    `
+    shader.fragmentShader = `
+      uniform sampler2D vapour;
+      varying vec2 cloudUv;
+      varying vec3 cool, lightRange, rimLight, weights;
+      void main() {
+        vec4 field = texture2D(vapour, cloudUv);
+        float sun = dot(field.rgb, weights);
+        vec3 color = cool + lightRange * sun * sun + rimLight * (1. - field.a);
+        gl_FragColor = vec4(color, field.a);
+        #include <colorspace_fragment>
+      }
+    `
+  }
+  m.needsUpdate = true
 }

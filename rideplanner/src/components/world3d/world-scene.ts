@@ -878,7 +878,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     CLOUD_SHADOW.csCover.value = !weather ? 0.6 * cover : weather.sky === 'clear' || weather.sky === 'partly' ? Math.min(0.9, weather.cloud) : 0
   }
   applyWeatherShade()
-  if (stageSky) lightCumulus(clouds)
+  const layerBanks = stageSky ? lightCumulus(clouds) : undefined
   own(clouds.geometry)
   own(clouds.material as THREE.Material)
   // Opaque foreground and terrain already have depth by this point.
@@ -1919,7 +1919,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     cloudX += WIND_UNIFORMS.windDir.value.x * dt * waterTimeScale(reducedMotion) * CLOUD_DRIFT_MS * WIND_UNIFORMS.windK.value
     cloudZ += WIND_UNIFORMS.windDir.value.y * dt * waterTimeScale(reducedMotion) * CLOUD_DRIFT_MS * WIND_UNIFORMS.windK.value
     clouds.position.set(cloudX, 0, cloudZ)
-    clouds.setBanks?.({
+    const banks = clouds.setBanks?.({
       // Two TV lenses can look in opposite directions. Keep the union
       // for that pass, and trim only the draw list for single cameras.
       camera: tv.duelActive() ? undefined : camera,
@@ -1933,6 +1933,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       offX: cloudX,
       offZ: cloudZ,
     })
+    layerBanks?.(banks ?? 0)
     updateCloudShadows(clouds.active, clouds.activeCount, sunDir, rider.group.position.y, rider.group.position.x, rider.group.position.z, CLOUD_SHADOW_K, clouds.position.x, clouds.position.z)
     cloudCoverage?.update(rider.group.position.x, rider.group.position.z)
     skyline.update(camera)

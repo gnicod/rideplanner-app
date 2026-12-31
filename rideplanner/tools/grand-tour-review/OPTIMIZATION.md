@@ -847,3 +847,34 @@ Both runs used the 30 FPS refresh scheduler, Ultra with full effects and 4096 sh
 At 1408 × 792 the share of gaps over 50 ms fell in both trials on Laruns and Mende. It increased slightly on Zoncolan and Paris when pooling the two trials. The four-route p95 went from 49.68 to 47.40 ms. A separate experiment admitting more early callbacks had a 104 ms gap on Zoncolan. We kept the original callback rule.
 
 At 1600 × 900 the flush increased long gaps on both climbs. At 1080p the direction differed between Laruns and Mende. We therefore limited the change to 30 FPS riding on integrated Intel graphics with at most 1.12 million output pixels. This check only chooses how to submit work. It never resizes the canvas. The 900p and 1080p flush columns show experiments excluded from that change. Heat, scheduling and route timing affect the results. None of these tests establish a steady 30 FPS lock.
+
+## Keep cloud lighting out of the frame loop
+
+For the Tour and Giro, we integrated sunlight through four small cumulus volumes ahead of time. Run `node tools/grand-tour-review/bake-cumulus.mjs` to rebuild the 512 × 320 texture. The RGB channels hold directional lighting and alpha holds opacity. The vertex shader weights the channels using the current sun, sky and fog. A single filtered sample gives the surface light and soft edges. The original cloud mesh is available while loading and on failed requests.
+
+Each instance now uses four triangles in place of 120. Keep the compacted transforms and haze values together when drawing the distant banks first. Leave the persistent weather and ground shadow data in route order. A triangle count alone can mislead here. Soft edges require blending and the sky dome still shades pixels behind the clouds.
+
+### Measure the cost in the same frame
+
+We rendered the opaque and soft cloud versions in alternating order at a fixed rider position, holding the sun shadow map, scene and camera still. Each number is the median of 36 GPU queries for the main scene at 1920 × 1080 on the Intel HD 620. This excludes the shadow pass and final effects. The last column uses the median of the paired differences. GPU clocks varied during these runs. In Mende the middle half of the paired differences ranged from −2.81 to +5.45 ms, so the exact size of a small change is uncertain.
+
+| Section | Original scene, ms | New scene, ms | Paired change, ms |
+| --- | ---: | ---: | ---: |
+| Laruns | 15.07 | 15.60 | +0.13 |
+| Mende | 22.96 | 23.34 | +0.16 |
+| Monte Zoncolan | 17.12 | 17.42 | +0.17 |
+| Paris | 12.25 | 12.29 | +0.06 |
+| Carlisle | 18.82 | 20.06 | +0.62 |
+
+### Check what the rider sees
+
+We measured Chrome display intervals separately with the 30 fps setting, Ultra, full effects, 4096 shadow maps, audio and 40 racers. Each pass used 3 seconds of warmup and 8.3 seconds of riding. The order alternated between stages. The repeats reversed the first order on Mende and Carlisle at 1920 × 1080. The five-section rows pool individual intervals from the first pass only. The display trials preceded a final fix to keep light from wrapping across the sides of each texture tile. That fix changed 660 texels. The fixed-camera timings and screenshots include it.
+
+| Sample | Before fps | After fps | Before p95, ms | After p95, ms | Before over 50 ms | After over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Five sections at 1920 × 1080 | 22.70 | 22.40 | 62.8 | 62.5 | 25.77% | 28.54% |
+| Five sections at 1408 × 792 | 29.24 | 29.03 | 46.0 | 46.8 | 2.06% | 2.17% |
+| Repeat, Croix Neuve | 23.75 | 23.65 | 59.7 | 59.6 | 17.35% | 19.90% |
+| Repeat, Carlisle | 21.75 | 22.19 | 63.4 | 62.1 | 26.11% | 20.65% |
+
+Treat this as a visual change. The full-HD runs still exceed the 33.3 ms budget and results on this laptop vary between runs. In a separate fixed-camera test we also tried drawing terrain depth ahead of the peloton. Output matched, but the additional draw cost 0.60–0.79 ms across the three climbs, so we left it out.
