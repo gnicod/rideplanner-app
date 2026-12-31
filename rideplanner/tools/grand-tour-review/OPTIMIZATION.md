@@ -634,3 +634,39 @@ Use a 1408 × 792 rider camera on the Intel HD 620 with 40 racers, the same spec
 | Mean | 37.25 | 37.80 | 34.86 | 34.00 |
 
 Zoncolan improved in both orders. Mende was 0.35 FPS slower on average, with a 0.45 ms improvement in p95. Laruns was essentially level but its p95 rose by 0.85 ms. Paris split the two pairs. No frame interval exceeded 100 ms. The processor's thermal throttle counter advanced once during the second updated Zoncolan run. Treat the small overall change as an observation from short runs. A stable 60 FPS still requires a much larger saving in the main scene.
+
+## Keep the spectator rows clear without reshuffling the crowd
+
+At 2.73 km on the 20-minute Laruns course, a boulder covered several people just past the polka-dot flag on the right. Counting spectator instances or drawing a box around a rock won't catch that reliably. The same two counts can describe very different views, and the empty corners of a box trigger false alarms.
+
+Keep the original site decision and random draws, including the colour variation. Move the accepted rock before the sector is packed. Allow for the size of the model, measure clearance against all nearby segments of the road and check the new position against the same street, camper and landmark exclusions. If every uphill site is protected, search along the same bank up to 20 metres either way. Interpolate the actual terrain triangle so the foot of the rock stays buried on a slope. This runs at stage construction.
+
+Run the optional audit from the lab with `ROADSIDE_AUDIT=1`. The `roadside.buriedSummitFans` field counts summit spectators whose vertical centre line from 5 cm to 1.70 m above the feet intersects the span of a boulder's triangles. It checks hidden sectors as well. A hand, flag or placard can still extend beyond this test. Audit before warmup and leave it off for performance comparisons.
+
+Across the 42 summer Ultra stages at 20 minutes, 613 people on 11 courses failed the original check. All 132,919 summit spectator transforms matched byte for byte after the placement change. The new placement retained all 10,131 boulders and cleared every tested centre line. An independent projection of the rock triangles onto the ground agreed with the ray test. For the 11 stages that use this rock scatter, both tests also found zero hits among 84,715 summit spectators at 30 minutes and 86,248 at 45 minutes.
+
+On a flag, the exposed lower corner now trails the top hem. Ease the cloth towards the pole when the wind drops and vary the highlight along each crest. Share the deformation with the shadow pass. The hoist remains fixed. No per-flag CPU animation, new mesh, texture or draw is needed.
+
+### Draw the near slope first
+
+Only the dense grids above 48 columns change from 6 × 24 cells per tile to 14 × 8. Smaller tiles in both dimensions improved depth rejection but more than doubled CPU clipping time in a trial. In each band of 16 tiles, skip a plane when it contains the whole band. Use the individual box checks for transformed objects and custom views. Never remove triangles inside a visible tile.
+
+Compare the two index orders on the same scene, with wind, crowd and scenery held fixed. All 93,671,424 HDR pixels matched across the approach and a point 55 m before the line on every stage. This comparison isolates terrain visibility. The cloth and rock placements intentionally change the image.
+
+Alternate GPU timer queries on the terrain draw for 21 samples per version and camera. Separately time CPU visibility over 72 slightly shifted camera frustums. Across 12 cameras on six stages the mean of the GPU medians fell from 0.979 to 0.965 ms. CPU clipping rose from 10.76 to 11.28 microseconds. On Zoncolan the finish cost 0.033 ms more. The Mende approach saved the most GPU time, from 1.122 to 0.977 ms. At the Mende finish the CPU cost rose from 16.7 to 32.6 microseconds. Do not extrapolate the best camera to a complete ride.
+
+### Check the full frame
+
+Use the Intel HD 620 at 1408 × 792 on Ultra with 4096 shadows, full effects, live audio and 40 riders. Alternate both builds in both orders, with 2.5 seconds of warmup and 7.5 seconds of measured riding per sample. The first comparison averaged 37.64 FPS before and 37.10 after. Recheck in reverse stage order after extending the protected site checks. Each cell below averages the two runs of the second comparison, including the per-run 95th percentile frame times.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 36.65 | 38.00 | 36.30 | 32.80 |
+| Ossau · Laruns | 36.05 | 36.90 | 35.15 | 34.30 |
+| Carnia · Monte Zoncolan | 37.05 | 35.65 | 33.95 | 37.80 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 40.95 | 41.15 | 31.55 | 30.95 |
+| Mean | 37.67 | 37.92 | 34.24 | 33.96 |
+
+Mende reversed its initial loss in both repeat pairs. The processor's thermal limit counter rose during its fastest run. Laruns and Paris split their pairs. Zoncolan lost 1.4 FPS in both repeat pairs. No sampled frame in either comparison took over 100 ms. Averaging the two comparisons gives 37.66 FPS before and 37.51 after, with the extra site exclusions only present in the second candidate. This is a visual improvement with no demonstrated overall speedup.
+
+To investigate Zoncolan, run a separate four-pass profile at the same camera. Average the two per-run medians for each version. The flag draw took 0.095 ms before and 0.093 ms after. The rock draw took 0.274 and 0.211 ms. Neither explains the slower rides. With the GPU timers enabled, overall GPU time varied from 19.15 to 21.82 ms across the four runs, and median CPU submission went from 8.3 to 8.7 ms on average. These times overlap. The profile did not reproduce a GPU slowdown or establish the cause. Colour grading at 3.03 ms and shadows at 2.72 ms remain substantial costs against a 16.67 ms target.

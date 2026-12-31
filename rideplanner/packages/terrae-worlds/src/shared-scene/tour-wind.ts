@@ -86,15 +86,26 @@ export const windVertex = `
   float gust = sin(cut.w - seconds * 1.48 + .37 * sin(seconds * 2.13 + cut.w));
   float ripple = fly.y + freeEdge * (8.5 + 2. * slack) - seconds * (6.1 - 1.6 * slack)
                + seam * (1.3 + .7 * gust) + .69 * gust;
+  // The loose corner follows the gust after the upper hem. A lull
+  // lets the fly roll back towards the staff. Keep a hanging banner's
+  // crossbar horizontal and the point of a pennant sewn together.
+  float tip = freeEdge * freeEdge;
+  float roll = abs(side) * tip * (.5 - .5 * gust) * (.58 + .42 * slack);
+  ripple -= roll * (1.45 + .95 * seam);
   float curl = ripple * 1.87 + fly.y * .73 + seam * 1.61 - .61 * gust;
   float wave = sin(ripple);
   float crease = sin(curl);
   float lift = (.122 + .053 * slack) * gust;
-  float tip = freeEdge * freeEdge;
   vec2 normal = fly.zw;
   vec2 span = vec2(-normal.y, normal.x) * side;
-  transformed.xz += normal * (freeEdge * (.19 * wave + .063 * crease) + tip * .13 * gust);
-  transformed.xz += span * (freeEdge * (lift * .52 - .045 * wave) - tip * .035 * crease);
+  float twist = cos(ripple + .16);
+  float gather = roll * (.18 + .22 * seam + .11 * twist);
+  transformed.xz += normal * (freeEdge * (.175 * wave + .063 * crease) + tip * .12 * gust + .21 * roll);
+  transformed.xz += span * (freeEdge * (lift * .52 - .045 * wave) - tip * .035 * crease - gather);
   transformed.y += length(normal) * freeEdge * (lift * abs(side) + .081 * wave + .053 * tip * crease);
-  vFold = .81 + .275 * cos(ripple + .16) - .17 * crease + .042 * gust - .075 * seam;
+  // Light catches the convex side. Keep the recessed fold
+  // darker, even with bright white cloth against a sunlit sky.
+  float ridge = max(0., twist - .42 * crease);
+  vFold = .77 + .32 * twist - .19 * crease + .07 * gust - .08 * seam
+        + .15 * ridge * ridge - .16 * gather;
 `

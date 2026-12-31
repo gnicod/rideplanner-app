@@ -1065,31 +1065,34 @@ export function scenicLandscape(
   }) : undefined
   function prop(...args: Parameters<typeof place>) {
     const [shape, x, , z, , h] = args
-    if (climbs?.reserved(x, z)) return
-    if (tarn && x>centre.x-255 && x<centre.x+170 && Math.abs(z-centre.z)<340) return
-    if (corridor?.protectedArea(x,z))return
-    if (nav && Math.abs(x-nav.origin.x)<510 && Math.abs(z-nav.origin.z)<560) return
+    if (canScatter(shape, x, z, h)) return place(...args)
+  }
+  function canScatter(shape: Shape, x: number, z: number, h: number) {
+    if (climbs?.reserved(x, z)) return false
+    if (tarn && x>centre.x-255 && x<centre.x+170 && Math.abs(z-centre.z)<340) return false
+    if (corridor?.protectedArea(x,z)) return false
+    if (nav && Math.abs(x-nav.origin.x)<510 && Math.abs(z-nav.origin.z)<560) return false
     if (townIndex && x > tunnelStart && x < tunnelEnd) {
       // Exclude the hillside conifers that can poke through the tunnel lining.
       const near=townIndex.nearest(x,z,24)
-      if (near.i>=0 && near.d<22) return
+      if (near.i>=0 && near.d<22) return false
     }
     if (urban && x > townStart && Math.abs(x-centre.x)>145) {
       const near=townIndex?.nearest(x,z,38)
-      if (near && near.i>=0 && urban.inside(track.s[near.i])) return
+      if (near && near.i>=0 && urban.inside(track.s[near.i])) return false
     }
-    if (monument==='gt-chambord' && Math.abs(x-centre.x)<780 && Math.abs(z-centre.z)<1100) return
-    if (peyrou && x > centre.x-320 && x < centre.x+245 && Math.abs(z-centre.z)<155) return
+    if (monument==='gt-chambord' && Math.abs(x-centre.x)<780 && Math.abs(z-centre.z)<1100) return false
+    if (peyrou && x > centre.x-320 && x < centre.x+245 && Math.abs(z-centre.z)<155) return false
     if (townIndex && shape !== 'parapet' && (shape !== 'box' || h > 2.5)) {
       const near = townIndex.nearest(x,z,20)
       if (near.i >= 0 && near.d < 19) {
         const d = (z - track.z[near.i]) * (limestoneCoast ? -1 : 1)
-        if (town!.street(track.s[near.i],d) > .25) return
+        if (town!.street(track.s[near.i],d) > .25) return false
       }
     }
     // The local stage design owns the forecourt and its sightline.
-    if(plan && Math.abs(x-centre.x)<155 && Math.abs(z-sightZ)<110 && shape!=='sloop') return
-    place(...args)
+    if(plan && Math.abs(x-centre.x)<155 && Math.abs(z-sightZ)<110 && shape!=='sloop') return false
+    return true
   }
   function place(
     shape: Shape,
@@ -1114,7 +1117,9 @@ export function scenicLandscape(
     obj.scale.set(w, h, depth)
     obj.updateMatrix()
     if (!batch.has(shape)) batch.set(shape, [])
-    batch.get(shape)!.push({ matrix: obj.matrix.clone(), colour: ink, shade })
+    const matrix = obj.matrix.clone()
+    batch.get(shape)!.push({ matrix, colour: ink, shade })
+    return matrix
   }
   function flush(parent: THREE.Group, mid?: number) {
     for (const [shape, props] of batch) {
@@ -1931,6 +1936,36 @@ export function scenicLandscape(
     : FLORA[style]
   const pick = <T,>(list: T[]) => list[Math.floor(rand() * list.length)]
   const vergeSites: MeadowSite[] = []
+  // Keep the original site eligibility and random draws. Only move a
+  // stone after the scatter has accepted it, before the sector is packed.
+  // The outer crowd row can reach six metres from the centreline.
+  function bankStone(s: number, d: number, width: number, height: number, depth: number, burial: number, yaw: number) {
+    const a = side(s, d)
+    const matrix = prop('boulder', a.x, meshY(s, d) - burial, a.z, width, height, depth, boulderInk, yaw)
+    if (!matrix || !townIndex || !climbs || Math.abs(d) > 22) return
+    const stone = shapes.boulder
+    if (!stone.boundingSphere) stone.computeBoundingSphere()
+    const sphere = stone.boundingSphere!
+    const radius = (sphere.radius + Math.hypot(sphere.center.x, sphere.center.z)) * Math.max(width, depth)
+    const clearance = 7.1 + radius
+    // The true shoulder can be much narrower than its track offset
+    // around a hairpin. Check the other arm too, and avoid the van pitches.
+    // At the mouth of a tunnel or beside a village the whole
+    // cross section may be reserved. Try nearby sites on the same bank.
+    for (const shift of [0, -4, 4, -10, 10, -20, 20]) {
+      const along = Math.max(0, Math.min(track.total, s + shift))
+      for (let offset = Math.max(clearance, Math.abs(d)); offset <= 28; offset += 1.5) {
+        const across = Math.sign(d) * offset
+        if (!onLand(across)) continue
+        const p = surface(along, across)
+        if (townIndex.distanceToLine(p.x, p.z, clearance).d < clearance ||
+            !canScatter('boulder', p.x, p.z, height)) continue
+        matrix.setPosition(p.x, p.y - burial, p.z)
+        return
+      }
+    }
+  }
+
   function fill(farGroup: THREE.Group, start: number, end: number) {
     // Verge tufts, both sides, thick by the road
     if (!limestoneCoast && !beach)
@@ -1969,9 +2004,8 @@ export function scenicLandscape(
         const sign = rand() < 0.5 ? -1 : 1
         const d = sign * (6 + Math.pow(rand(), 1.4) * 70)
         if (!onLand(d) || (gardena && Math.abs(d) < 8)) continue
-        const a = side(s, d)
         const k = (Math.abs(d) < 12 ? 0.9 : 1.2) * (0.8 + Math.pow(rand(), 2) * 2.6)
-        prop('boulder', a.x, meshY(s, d) - k * 0.15, a.z, k * 1.1, k * (0.75 + rand() * 0.4), k, boulderInk, rand() * 6)
+        bankStone(s, d, k * 1.1, k * (0.75 + rand() * 0.4), k, k * 0.15, rand() * 6)
       }
     // The big ones right by the road, in twos and threes on the uphill verge (the alpine frames' roadside)
     if (boulders >= 0.6)
@@ -1982,9 +2016,8 @@ export function scenicLandscape(
           const ss = s + i * (2.5 + rand() * 3)
           const d = sign * ((gardena ? 10 : 6.4) + rand() * 7)
           if (!onLand(d)) continue
-          const a = side(ss, d)
           const k = 1.3 + rand() * 1.9
-          prop('boulder', a.x, meshY(ss, d) - k * 0.2, a.z, k * 1.15, k * (0.7 + rand() * 0.35), k, boulderInk, rand() * 6)
+          bankStone(ss, d, k * 1.15, k * (0.7 + rand() * 0.35), k, k * 0.2, rand() * 6)
         }
       }
     // The Garraf headland: dense dark scrub and stone pine clumps over the pale rock

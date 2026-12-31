@@ -185,6 +185,26 @@ export function clipBatch(
   if (caster) pass(true)
 }
 
+// A plane that contains a whole band cannot reject any of its tiles.
+// Test crossing planes against the row of boxes while the plane is hot.
+// Bits use the same order as the packed index runs.
+function ribbonMask(view: THREE.Frustum, band: THREE.Box3, runs: Run[], first: number, end: number, mask: number) {
+  const { min, max } = band
+  for (let j = 0; j < 6; j++) {
+    const { normal: n, constant } = view.planes[j]
+    const x = n.x > 0, y = n.y > 0, z = n.z > 0
+    if (n.x * (x ? max : min).x + n.y * (y ? max : min).y + n.z * (z ? max : min).z + constant < 0) return 0
+    if (n.x * (x ? min : max).x + n.y * (y ? min : max).y + n.z * (z ? min : max).z + constant >= 0) continue
+    for (let i = first; i < end; i++) {
+      const { min: lo, max: hi } = runs[i].bounds
+      if (n.x * (x ? hi : lo).x + n.y * (y ? hi : lo).y + n.z * (z ? hi : lo).z + constant < 0)
+        mask &= ~(1 << (i - first))
+    }
+    if (!mask) return 0
+  }
+  return mask
+}
+
 // No decimation. Partition the original triangles into small tiles, keeping
 // shared normals and the simulation's complete, immutable road-contact index.
 export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
@@ -212,9 +232,14 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
   if (columns) {
     const row = (columns - 1) * 6,
       rows = source.length / row
-    for (let i = 0; i < rows; i += 24)
-      for (let j = 0; j < columns - 1; j += 6)
-        tile(i * row + j * 6, row, Math.min(6, columns - 1 - j) * 6, Math.min(24, rows - i))
+    // On dense valley grids draw the near slopes across the road
+    // before going deeper. Wider tiles keep the number of visibility
+    // checks close to that of the narrow ribbons.
+    const dense = columns > 48
+    const width = dense ? 14 : 6, height = dense ? 8 : 24
+    for (let i = 0; i < rows; i += height)
+      for (let j = 0; j < columns - 1; j += width)
+        tile(i * row + j * 6, row, Math.min(width, columns - 1 - j) * 6, Math.min(height, rows - i))
   } else {
     for (let j = 0; j < source.length; j += 768) tile(j, 0, Math.min(768, source.length - j), 1)
   }
@@ -240,10 +265,11 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
     for (let b = 0; b < groups; b++) {
       const first = b * bandSize
       const end = Math.min(first + bandSize, runs.length)
-      const band = bands && !world ? classify(frustum, bands[b]) : 0
       const all = (1 << (end - first)) - 1
-      let mask = band > 0 ? all : 0
-      if (!band) {
+      let mask = 0
+      if (bands && !world && frustum instanceof THREE.Frustum) {
+        mask = ribbonMask(frustum, bands[b], runs, first, end, all)
+      } else {
         for (let i = first; i < end; i++) if (inside(frustum, runs[i].bounds, world)) mask |= 1 << (i - first)
       }
       previous += sizes[b]
