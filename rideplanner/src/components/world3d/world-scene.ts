@@ -455,7 +455,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   setSceneSampling(det.tier)
   const direct = directView(renderer, scene, resolveDirect)
   const stageWater = stageSky && !opts.openWorld ? new StageWater() : undefined
-  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir, stageWater)
+  const covered = new WeakSet<THREE.WebGLRenderTarget>()
+  const refreshGrade = prepareRidePost(renderer, post, scene, camera, sunDir, stageWater, covered)
 
   // Sun shadows: desktop over ~140 m around the rider (trees, houses, rider), phones the rider only
   renderer.shadowMap.enabled = true
@@ -475,7 +476,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 })
     sun.shadow.camera.updateProjectionMatrix()
   }
-  const restoreClear = useDepthClear(renderer, sun.shadow)
+  const restoreClear = useDepthClear(renderer, sun.shadow, covered)
   shadowBox(det)
   sun.shadow.bias = stageSky ? -0.00014 : opts.openWorld || broadcast ? -0.00017 : -0.0006
   sun.shadow.normalBias = stageSky ? 0.043 : opts.openWorld || broadcast ? 0.055 : 0.10

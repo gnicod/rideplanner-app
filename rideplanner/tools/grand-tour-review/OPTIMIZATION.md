@@ -784,3 +784,38 @@ DISPLAY_TRACE=1 FRAME_RATE=30 DETAIL=ultra POST=full VIEWPORT=1408x792 \
 ```
 
 The optional trace adds `display` to each JSON result. Its `intervals` are milliseconds between consecutive, distinct `Display::FrameDisplayed` timestamps inside the ride sample. The top-level intervals still describe the animation callback that observed a draw. Keep `GPU_PROFILE` off for this test. Tracing itself has a cost. Chrome's compositor events are a proxy for delivery and cannot measure physical screen scanout. Compare multiple runs before drawing conclusions about stutter.
+
+## Village materials and the cost of clearing a buffer
+
+In the rider view, a horizontal ground texture turned into long vertical streaks on buildings. The new village shader maps its fine detail along the eaves and up the roof pitch. A single 256 × 256 RGBA tile stores masonry, timber, clay and limewash. Slate uses smaller masonry courses. The building mesh stores the finish in an unused byte of the existing window coordinates on opaque faces. Window groups, glazing and lamps keep their original coordinates. The shader substitutes this lookup for a fine ground sample. It keeps the broad painted wash.
+
+The visual check used two 1920 × 1080 summer views on each of the 42 routes, at the benchmark marker and 55 m before the line. The tracked spectator, camper, tree and rider counts matched in the two builds. A route count includes people beyond the camera.
+
+### Which clears can be skipped
+
+Only skip a clear on a private colour buffer that an opaque full-screen quad will completely overwrite. Check all destinations during preparation because the blur shader alternates targets. At draw time, keep the clear if a scissor is enabled or the viewport covers only a portion of the target. Preserve all scene and canvas clears. Leave the existing sun depth clear in place.
+
+On the HD 620 at 1080p, alternating clears on and off in the profiler reduced median ambient occlusion time from 0.793 to 0.710 ms at Laruns and from 0.782 to 0.716 ms at Mende. The four blur draws together saved about 0.02 ms. Differences elsewhere were mixed. The main scene alone took about 22–23 ms on those routes in an earlier GPU profile. These savings are small relative to a 33.3 ms frame budget.
+
+To check coverage in the running game, fill the destination with opaque green, draw the pass and read back its floating-point pixels. Repeat with transparent magenta and identical inputs. The two results agreed at every pixel across 48 draws on the four routes, with two camera positions per route and six eligible draws per position. This test isolated the clear behaviour from the intentional material changes.
+
+### Display timing with both changes
+
+Both builds used the 30 FPS refresh scheduler, Ultra, full effects, 4096 shadows, 40 racers, the same power and camera, and audio on. Each build had a fresh page per route, three seconds to warm up and 8.3 seconds of Chrome display tracing. The starting build alternated between stages. The second resolution reversed the route order. The combined rows pool the first four pairs per resolution. The final two rows repeat the climbs at 1080p with the starting order reversed. A smaller p95 means shorter gaps near the slow end of the sample.
+
+| Section | Before FPS | After FPS | Before p95 ms | After p95 ms | Before >50 ms | After >50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Laruns · 1080p | 22.32 | 20.97 | 60.5 | 66.6 | 25.4% | 40.5% |
+| Mende · 1080p | 23.13 | 24.06 | 61.6 | 59.6 | 24.5% | 17.6% |
+| Monte Zoncolan · 1080p | 22.71 | 22.62 | 61.8 | 62.7 | 22.3% | 25.1% |
+| Paris · 1080p | 25.52 | 26.91 | 53.6 | 49.9 | 9.5% | 4.9% |
+| All four · 1080p | 23.42 | 23.65 | 60.1 | 60.8 | 20.1% | 20.8% |
+| Laruns · 792p | 29.33 | 28.80 | 45.3 | 47.8 | 2.5% | 4.6% |
+| Mende · 792p | 28.72 | 29.01 | 51.1 | 48.5 | 5.5% | 4.2% |
+| Monte Zoncolan · 792p | 28.63 | 28.69 | 48.1 | 51.4 | 3.4% | 5.5% |
+| Paris · 792p | 29.79 | 29.48 | 44.5 | 47.5 | 1.6% | 3.7% |
+| All four · 792p | 29.12 | 28.99 | 47.3 | 48.5 | 3.2% | 4.5% |
+| Mende · 1080p repeat | 23.87 | 23.04 | 57.9 | 60.6 | 18.8% | 18.9% |
+| Laruns · 1080p repeat | 22.58 | 23.04 | 59.4 | 61.7 | 24.1% | 18.9% |
+
+The laptop’s thermal throttling counter advanced during the runs. Reversing the order flipped the FPS difference for both Laruns and Mende. The results show no repeatable whole-frame improvement. At 1408 × 792 the updated version averaged 28.99 displayed FPS with 4.47% of gaps over 50 ms, up from 3.21%. Mende recorded a 91.8 ms gap between draw starts and a 101.3 ms peak between displayed frames. Investigate both scheduling and drawing stalls before attributing the misses to presentation. At 1920 × 1080 about one in five gaps exceeded 50 ms in both versions. Neither resolution sustained a 30 FPS lock.

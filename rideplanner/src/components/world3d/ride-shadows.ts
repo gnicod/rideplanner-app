@@ -20,10 +20,20 @@ export function sunTarget(size: number, reversed: boolean) {
 // WebGLShadowMap calls renderer.clear() on every pass, including the
 // 4096² PCF map. Only depth is sampled there. Scope the fast path to
 // this sun's comparison texture and preserve explicit depth=false.
-export function useDepthClear(renderer: THREE.WebGLRenderer, sun: THREE.DirectionalLightShadow) {
+export function useDepthClear(
+  renderer: THREE.WebGLRenderer,
+  sun: THREE.DirectionalLightShadow,
+  covered?: WeakSet<THREE.WebGLRenderTarget>,
+) {
   const clear = renderer.clear
   renderer.clear = (color, depth, stencil) => {
     const target = renderer.getRenderTarget()
+    // The full-screen pass overwrites every pixel in these colour-only
+    // buffers. Leave partial viewports and all other render targets alone.
+    if (target && covered?.has(target) && !target.scissorTest) {
+      const v = target.viewport
+      if (v.x === 0 && v.y === 0 && v.z === target.width && v.w === target.height) return
+    }
     if (target && target === sun.map && target.depthTexture?.compareFunction != null)
       clear.call(renderer, false, depth, false)
     else clear.call(renderer, color, depth, stencil)

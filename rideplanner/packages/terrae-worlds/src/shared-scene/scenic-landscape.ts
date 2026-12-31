@@ -8,6 +8,7 @@ import { finishMeadow } from './finish-meadow'
 import { villageSite } from './village-site'
 import { stageRange, foothillRange, distantRange, outlooks } from './stage-range'
 import { markWindows } from './village-glass'
+import { markFinishes } from './village-finishes'
 import { detailedBuilding, hasJoinery } from './architecture'
 import { groveModel } from './grove-model'
 import { canopyMaterial, paintCrown, tintStand, weatherSpruce } from './canopy-light'
@@ -455,6 +456,7 @@ export function scenicLandscape(
       shapes[shape] = detailedBuilding(shape, base, localStyle)
       base.dispose()
       markWindows(shapes[shape])
+      markFinishes(shapes[shape], shape, localStyle?.wall)
       indexStageModel(shapes[shape])
     }
   }

@@ -272,6 +272,7 @@ export function prepareRidePost(
   camera: THREE.PerspectiveCamera,
   sun: THREE.Vector3,
   water?: StageWater,
+  covered?: WeakSet<THREE.WebGLRenderTarget>,
 ) {
   const target = renderer.getRenderTarget()
   const render = renderer.render
@@ -282,9 +283,22 @@ export function prepareRidePost(
     renderer.render = (pass, lens) => {
       if (pass === scene) return
       const material = (pass.children[0] as THREE.Mesh | undefined)?.material
-      if (!(material instanceof THREE.ShaderMaterial) || seen.has(material)) return
-      seen.add(material)
+      if (!(material instanceof THREE.ShaderMaterial)) return
       const buffer = renderer.getRenderTarget()
+      // The same blur quad visits several private targets. Identify each
+      // before deduplicating the shader warmup. The scene and presentation
+      // canvas still need their own clear, including during loading.
+      if (covered && buffer && buffer !== target && !buffer.depthTexture && !buffer.depthBuffer &&
+          !buffer.stencilBuffer && !material.depthTest && !material.depthWrite && material.colorWrite &&
+          !material.transparent && !material.alphaTest && !material.fragmentShader.includes('discard') &&
+          material.vertexShader.includes('gl_Position = vec4(position.xy, 0.0, 1.0);')) {
+        const quad = pass.children[0] as THREE.Mesh
+        const geometry = quad.geometry
+        if (geometry instanceof THREE.PlaneGeometry && geometry.parameters.width === 2 &&
+            geometry.parameters.height === 2 && !quad.frustumCulled) covered.add(buffer)
+      }
+      if (seen.has(material)) return
+      seen.add(material)
       // The AO resolve reads only red. Keep the same half-float precision
       // and bilinear sampling. The full-screen colour pass needs no depth.
       if (buffer && buffer !== target && !buffer.depthTexture) {

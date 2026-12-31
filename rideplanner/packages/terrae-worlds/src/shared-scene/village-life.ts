@@ -1,4 +1,5 @@
 import { glazeWindows } from './village-glass'
+import { villageFinishes } from './village-finishes'
 import { standMaterial } from './spectator'
 import * as THREE from 'three'
 import { WIND_UNIFORMS } from '@terrae/engine/scene-kit'
@@ -18,6 +19,7 @@ const PUFFS = 9
 /** One matrix per chimney, one point draw for the nearby roofs. The same
  * clock and wind drive the pasture, wisps and people in both landscape kits. */
 export function villageLife(root: THREE.Group) {
+  let finishes: THREE.DataTexture | undefined
   const hour = { value: 0 }
   const clock = { value: 0 }
   const motion = { value: 0 }
@@ -78,10 +80,11 @@ export function villageLife(root: THREE.Group) {
       return materials.get(key)!
     }
     const kind = name === 'roe' || name === 'fawn' ? 'deer' : name === 'cow' || name === 'montbeliarde' ? 'cow' : name === 'fan' || name === 'walker' || name === 'sheep' ? name : 'window'
-    const variant = glazed ? 'glazed' : kind
+    const variant = glazed ? 'glazed-finish' : kind
     const key = base.uuid + variant
     const old = materials.get(key)
     if (old) return old
+    if (glazed) finishes ??= villageFinishes()
     const mat = base.clone()
     // These materials keep all non-negative aPart vertices in model space.
     if (kind === 'fan' || kind === 'walker') mat.userData.rigidParts = true
@@ -166,7 +169,7 @@ export function villageLife(root: THREE.Group) {
       ` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + joint)
       if (kind === 'window') {
         sh.fragmentShader = 'varying vec3 vLamp;\n' + sh.fragmentShader
-        if (glazed) glazeWindows(sh)
+        if (glazed && finishes) glazeWindows(sh, finishes)
         else sh.fragmentShader = sh.fragmentShader.replace(
           '#include <emissivemap_fragment>',
           '#include <emissivemap_fragment>\n totalEmissiveRadiance += vLamp;',
@@ -234,6 +237,7 @@ export function villageLife(root: THREE.Group) {
       root.remove(plumes)
       geometry.dispose()
       smoke.dispose()
+      finishes?.dispose()
       for (const mat of materials.values()) mat.dispose()
       roof.clear()
     },

@@ -5,6 +5,7 @@ import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene
 import { RIDE_THEME } from './ride-theme'
 import { groupGradeSamples, creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
+import { useDepthClear } from './ride-shadows'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
 
@@ -275,6 +276,49 @@ describe('Ride display', () => {
     display.resize(780, 360, 2, true, true, post)
     expect(resize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
     expect(post.setSize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
+  })
+
+  it('skips clears only on fully overwritten offscreen buffers, including both blur targets', () => {
+    const { renderer, render, start } = mockRenderer()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), sun = new THREE.Vector3()
+    const covered = new WeakSet<THREE.WebGLRenderTarget>()
+    prepareRidePost(renderer, post, scene, camera, sun, undefined, covered)
+    const buffers = new Set<THREE.WebGLRenderTarget>()
+    const clear = vi.fn()
+    renderer.clear = clear
+    const restore = useDepthClear(renderer, new THREE.DirectionalLight().shadow, covered)
+    render.mockImplementation((pass: THREE.Scene) => {
+      const current = renderer.getRenderTarget()
+      clear.mockClear()
+      renderer.clear()
+      if (pass === scene || !current || current.depthBuffer) {
+        expect(clear).toHaveBeenCalledOnce()
+      } else if (covered.has(current)) {
+        expect(clear).not.toHaveBeenCalled()
+        buffers.add(current)
+      }
+    })
+    post.render(scene, camera, sun, 0, 0)
+    expect(buffers.size).toBeGreaterThanOrEqual(3)
+    expect([...buffers].some(b => b.texture.format === THREE.RedFormat)).toBe(true)
+    const buffer = [...buffers][0]
+    renderer.setRenderTarget(buffer)
+    clear.mockClear()
+    buffer.scissorTest = true
+    renderer.clear()
+    buffer.scissorTest = false
+    buffer.viewport.z--
+    renderer.clear()
+    expect(clear).toHaveBeenCalledTimes(2)
+    buffer.viewport.z++
+    renderer.clear()
+    expect(clear).toHaveBeenCalledTimes(2)
+    restore()
+    expect(renderer.clear).toBe(clear)
+    renderer.setRenderTarget(start)
+    post.dispose()
+    start.dispose()
   })
 
   it('uses a single half-float channel only for ambient occlusion', () => {
