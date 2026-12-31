@@ -522,3 +522,37 @@ For this comparison we built both versions from the v1.440.0 release source. The
 | Mean | 36.25 | 36.45 | 35.17 | 35.22 |
 
 Laruns ran slower in both short comparisons. With the starting order reversed, four seconds of warmup and 16 seconds of measurement per ride, the two runs averaged 35.55 FPS before and 35.45 after. The average p95 interval increased from 35.35 to 36.15 ms. The two longer pairs disagreed on which build was faster. The benefit demonstrated here is lower buffer memory. Frame pacing on busy climbs still needs work.
+
+## Roadside trees on the Tour and Giro
+
+The original depth pass needed 16 nearby trees in a batch of at least 24. At Laruns the spruce batch contained 163 trees, 15 within 65 m and several almost touching the road. It missed the cutoff. The coverage of the closest trees matters more than the size of the forest.
+
+Keep the longer prepass for dense groups. When three trees are within 24 m of the camera in a sparser group, write depth through the last tree within 46 m. The order can change around a hairpin, so retain any intervening instances. Both paths use the same matrices, geometry and wind as the colour pass. Every visible tree still gets the full colour pass. Dithered groups stay out of the depth pass. A separate experiment extending the depth pass to the entire terrain ribbon cost extra time at Mende and Laruns.
+
+Foliage now has a repeating pattern of smaller sprays, independent of the hillside paint. Generate it once from a fixed seed, then let each scene dispose of its own 256 × 256 single-channel tile. The base level costs 64 KiB. Filtering the smaller mip levels keeps the pattern stable in the distance. Mountain trees use a single texture sample. In Paris, Toulouse, Milan and Rome the rider can pass directly under the rounded tree crowns. Strokes stretched across those surfaces with a single projection. Blend the three local projections using the squared components of each vertex normal. Changing the gust or the camera leaves the strokes attached to the branches.
+
+### Check the depth pass separately
+
+Freeze the new foliage, camera, sunlight and rider positions. Draw once with the old depth threshold, repeat as a control and draw with the extra foreground pass. Compare all four floating-point channels before colour grading. The two comparisons each matched across 93,671,424 pixels in 84 rider views, covering the benchmark position and 55 m before the line on every 20-minute stage. Seeking to the line checks the scenery there without simulating the other racers riding the entire course. This comparison checks the depth shortcut in isolation. The new paint and branch shapes intentionally change the image.
+
+In the 14 views where the extra depth pass ran, alternate 18 draws per version and time all tree draws together, including depth. On Intel HD Graphics 620 the mean of the per-view medians went from 1.469 to 1.363 ms. Thirteen views improved. The remaining view changed by 0.002 ms. At Laruns the canopy took 1.806 ms before and 1.416 ms after. At Mende the gain was about 0.05 ms. These are tree timings in stationary views, so measure a separate moving ride.
+
+### Check for failed graphics before trusting FPS
+
+During the review Chromium failed to allocate a command buffer in a temporary directory that had hit a user quota. The simulation kept moving and the renderer still advanced its frame counter against a blank canvas. Moving the test browser profile to a different temporary filesystem restored the same hardware renderer. The review now listens for a lost WebGL context, checks it at the boundaries of the sample and rejects affected runs even after recovery. Intentional losses during startup and mid-ride each failed the test as expected. Keep GL queries and image readbacks outside the regular timed loop.
+
+### Moving rides with the new foliage
+
+Both builds used the compact rider buffers. Each stage ran twice per build in alternating order at 1408 × 792 on Intel HD Graphics 620 with fixed Ultra, 4096 shadows, all effects, live audio, 40 racers and 445 W. Use the same race positions with 2.5 seconds of warmup and 7.5 seconds of measurement. The Paris pairs were repeated after the final change to the avenue trees. The table uses those final pairs. Counts for spectators, riders, placards, bells and campers matched. None of the 16 samples had an interval over 100 ms.
+
+| Stage | Before FPS | After FPS | Before p95 ms | After p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 35.80 | 34.85 | 35.65 | 36.70 |
+| Ossau · Laruns | 34.30 | 35.70 | 39.40 | 36.65 |
+| Carnia · Monte Zoncolan | 36.50 | 36.40 | 34.75 | 34.85 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 41.05 | 40.65 | 32.35 | 30.75 |
+| Mean | 36.91 | 36.90 | 35.54 | 34.74 |
+
+One Paris control sample coincided with an increase in the CPU thermal throttle counter. The average p95 interval across the four stages improved slightly. The small overall FPS difference and the variation between repeats leave the effect on sustained frame rate uncertain.
+
+Mende looked slower in the short test. With the starting order reversed and two 18-second rides per version after four seconds of warmup, the control averaged 37.00 FPS and the update averaged 36.65. The new build lost one pair and won the other. The average p95 interval moved from 34.25 to 33.60 ms. These measurements justify the improvement in visible detail and the saving in tree shading time in close views. They do not establish an overall frame rate gain.

@@ -149,6 +149,40 @@ describe('Scenery draw sharing', () => {
     solid.dispose()
   })
 
+  it('primes only the nearby trees of a sparse bend while keeping every tree in colour', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(7, 1, 21)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    trees.geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(trees.geometry.attributes.position.count), 1))
+    for (let i = 3; i < trees.count; i++) trees.setMatrixAt(i, new THREE.Matrix4().makeTranslation(140 + i, 0, 0))
+    // Another bend puts one tree back in view, after several distant stands.
+    trees.setMatrixAt(9, new THREE.Matrix4().makeTranslation(39, 0, 0))
+    const eye = new THREE.PerspectiveCamera()
+    function prepare(x: number) {
+      eye.position.x = x
+      eye.updateMatrixWorld()
+      queue.begin(eye)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh
+      queue.end()
+      expect(page.count).toBe(21)
+      const cover = page.children[0] as THREE.InstancedMesh
+      if (!cover.intersectsFrustum(camera)) return 0
+      expect(cover.instanceMatrix).toBe(page.instanceMatrix)
+      expect(cover.instanceColor).toBe(page.instanceColor)
+      expect(cover.castShadow).toBe(false)
+      return cover.count
+    }
+    expect(prepare(0)).toBe(10)
+    expect(prepare(-9)).toBe(3)
+    expect(prepare(-15)).toBe(0)
+    expect(prepare(0)).toBe(10)
+    queue.dispose()
+    solid.dispose()
+  })
+
   it('trims just the depth pass beyond the last close tree and restores it as the rider moves', () => {
     const { queue, make, camera } = stands(true)
     const solid = new THREE.MeshLambertMaterial()

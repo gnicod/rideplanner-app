@@ -1,3 +1,4 @@
+import { branchTile } from './branch-tile'
 import { galleryShift } from '../../portet-profile'
 import { balconyColours, cafeFront, cafeTable } from './village-frontages'
 import { stageStands } from './stage-stands'
@@ -293,13 +294,15 @@ export function scenicLandscape(
   let paving: THREE.MeshLambertMaterial | undefined
   rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
   const terrainPaint = biome && paintHillsides(land, biome)
-  const leaves = canopyMaterial(toon, true, terrainPaint || undefined)
-  const solidLeaves = canopyMaterial(toon, false, terrainPaint || undefined)
+  const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
+  const branchPaint = site ? branchTile() : undefined
+  const paintLeaves = branchPaint ?? (terrainPaint || undefined)
+  const leaves = canopyMaterial(toon, true, paintLeaves, city)
+  const solidLeaves = canopyMaterial(toon, false, paintLeaves, city)
   leaves.userData.fullCoverage = solidLeaves
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
   const hero = heroMaterial(toon, false, terrainPaint || undefined)
   const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
-  const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
   const monument = typeof setting === 'object' ? setting.landmark : undefined
   const stand = monument && stageFlora[monument]
   const range = alpine && monument ? stageRange(monument, season) : undefined
@@ -2796,6 +2799,7 @@ export function scenicLandscape(
       paving?.dispose()
       contacts.dispose()
       terrainPaint?.dispose()
+      branchPaint?.dispose()
       world.remove(root)
       root.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose()

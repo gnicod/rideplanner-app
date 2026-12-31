@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Color, Matrix4, Vector3 } from 'three'
+import { Color, LinearMipmapLinearFilter, Matrix4, RedFormat, RepeatWrapping, Vector3 } from 'three'
+import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
 import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
 import { treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
@@ -84,6 +85,25 @@ describe('Regional vegetation', () => {
       g.dispose()
     },
   )
+  it('uses the same mip-filtered light pattern in independently disposable tree materials', () => {
+    const a = branchTile(), b = branchTile()
+    expect(a).not.toBe(b)
+    expect(a.format).toBe(RedFormat)
+    expect(a.generateMipmaps).toBe(true)
+    expect(a.minFilter).toBe(LinearMipmapLinearFilter)
+    expect([a.wrapS, a.wrapT]).toEqual([RepeatWrapping, RepeatWrapping])
+    const pixels = a.image.data, other = b.image.data
+    if (!(pixels instanceof Uint8Array && other instanceof Uint8Array)) throw Error('Expected single channel byte data')
+    expect(pixels.byteLength).toBe(256 * 256)
+    expect(pixels.some(v => v < 70)).toBe(true)
+    expect(pixels.some(v => v > 200)).toBe(true)
+    expect(pixels.every((v, i) => v === other[i])).toBe(true)
+    pixels[0] = 0
+    a.dispose()
+    expect(other[0]).toBeGreaterThan(0)
+    b.dispose()
+  })
+
   it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {
     const tree = new Matrix4()
       .makeRotationY(0.2)

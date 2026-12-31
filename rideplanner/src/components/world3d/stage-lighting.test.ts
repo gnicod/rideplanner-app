@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { expect, it } from 'vitest'
 import { FX, makeToon } from '@terrae/engine/scene'
+import { branchTile } from '../../../packages/terrae-worlds/src/shared-scene/branch-tile'
+import { canopyMaterial } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
 import { standMaterial } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
 import { StageLighting } from './stage-lighting'
 
@@ -95,4 +97,24 @@ it('preserves shadow receivers with a custom diffuse response', () => {
   expect(shader).toContain('saturate( 0.25 + dot(')
   expect(shader).toContain('#include <lights_fragment_begin>')
   base.dispose()
+})
+
+it('wraps the street foliage around rounded crowns and keeps the single lookup on mountain trees', () => {
+  const tile = branchTile()
+  const toon = makeToon()
+  const slope = canopyMaterial(toon, false, tile)
+  const avenue = canopyMaterial(toon, false, tile, true)
+  const fade = canopyMaterial(toon, true, tile, true)
+  expect(new Set([slope, avenue, fade].map(m => m.customProgramCacheKey())).size).toBe(3)
+  const mountain = compile(slope)
+  expect(mountain.fragmentShader.match(/texture2D\(leafMarks,/g)).toHaveLength(1)
+  for (const surface of [avenue, fade]) {
+    const sh = compile(surface)
+    expect(sh.uniforms.leafMarks.value).toBe(tile)
+    expect(sh.vertexShader).toContain('vBlend = normal * normal')
+    expect(sh.fragmentShader.match(/texture2D\(leafMarks,/g)).toHaveLength(3)
+    expect(sh.fragmentShader).toContain('tips,vTwig.w')
+  }
+  for (const surface of [slope, avenue, fade]) surface.dispose()
+  tile.dispose()
 })
