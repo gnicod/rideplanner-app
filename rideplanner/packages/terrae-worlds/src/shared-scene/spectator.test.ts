@@ -134,3 +134,34 @@ it.each([true, false])('keeps the shorts under the shirt in all three rows, clap
   }
   g.dispose()
 })
+
+it.each([true, false])('fits the chest stripe, waistband and collar to the bent shirt, clapping %s', (clap) => {
+  const shape = supporter(clap)
+  const detail = shape.userData.frontRow as THREE.BufferGeometry
+  const { position, aPart } = detail.attributes
+  const index = detail.index!
+  const points = Array.from({ length: position.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(position, i))
+  const origin = new THREE.Vector3()
+  const ray = new THREE.Ray()
+  const hit = new THREE.Vector3()
+  let checked = 0
+  for (let i = 0; i < points.length; i++) {
+    if (aPart.getX(i) !== 6) continue
+    const point = points[i]
+    origin.set(0, point.y, 0)
+    ray.set(origin, point.clone().sub(origin).normalize())
+    let radius = 0
+    for (let k = 0; k < index.count; k += 3) {
+      const a = index.getX(k)
+      if (aPart.getX(a) !== 1 || points[a].y < .8) continue
+      if (ray.intersectTriangle(points[a], points[index.getX(k + 1)], points[index.getX(k + 2)], false, hit))
+        radius = Math.max(radius, origin.distanceTo(hit))
+    }
+    const gap = origin.distanceTo(point) - radius
+    expect(gap).toBeGreaterThan(.001)
+    expect(gap).toBeLessThan(.008)
+    checked++
+  }
+  expect(checked).toBe(48)
+  shape.dispose()
+})

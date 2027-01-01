@@ -2225,3 +2225,56 @@ The short paired runs had no increase in the CPU throttle counter. The average r
 Repeat Zoncolan for 30 seconds in reverse order. The deployed version had 17 of 877 gaps over 50 ms, averaging 29.30 FPS with a 45.80 ms p95. The update had 17 of 875, averaging 29.19 FPS with a 45.69 ms p95. The CPU throttle counter increased by 62 during the deployed run and by 66 during the updated run, including browser startup and teardown. Keep that pair separate. The short-run increase in long gaps did not repeat, but sustained thermal load remains a confounder.
 
 Keep this change local for now. A stronger verification would use the physical display at 100% scaling in the full app, including the dashboard. These measurements cover selected rider sections in the review harness.
+
+## Spectator visibility and fitted team jerseys
+
+### Why can a frame with no long WebGL call still take 20 ms?
+
+The Intel HD 620 shares a package with the i7-7500U CPU. On the Zoncolan approach we measured Chrome on a private 1920 × 1080 Wayland display. Three separate short investigations informed the next change.
+
+- During 9.5 seconds of riding, four of the instrumented WebGL calls exceeded 0.65 ms. Together they accounted for about 4.2 ms out of 4,265 ms spent inside the frame callbacks. Timing the calls changes their cost. This does not measure asynchronous GPU execution.
+- On another ride, the fastest 50 callbacks averaged 7.05 ms and the slowest 50 averaged 22.69 ms. The latter spent longer updating the world, collecting objects, rendering the sun and drawing the scene. The largest single game function by self samples in a separate JavaScript profile sorted spectators for the camera.
+- Sample the four Linux CPU frequency readings about every 16 ms. For each draw, average the highest reported core frequency in samples from 6 ms before the draw until 10 ms after it. The quickest 50 callbacks averaged 4.84 ms at 3.25 GHz. The slowest 50 averaged 20.61 ms at 0.84 GHz. This is a correlation. Sampling cannot identify the frequency of a specific instruction or establish the reason for a clock change.
+
+Two trial schedulers estimated when the next draw would finish from previous draw durations capped at 24 ms. Both kept a 22 ms minimum spacing, a 10 ms catch-up limit and the existing animation callbacks. Across Mende and Monte Zoncolan, the existing limiter had 12 of 562 display intervals above 50 ms. Smoothing with a weight of 0.35 on the latest duration and a 6 ms early window gave 16 of 562. A weight of 0.65 with the original 4 ms early window gave 17 of 557. Keep the existing 30 FPS limiter.
+
+### Reuse the order of the stands
+
+A spectator's moving body fits a sphere about the local point (0, 1, 0). In [the camera pass](../../src/components/world3d/facing-instances.ts), cache the minimum and maximum transformed centres for each run of 16 when the pose changes. This costs 48 bytes per run. For each of the six planes, test the corner with the smallest signed distance. When all six distances are nonnegative, every centre is inside and every sphere passes. For any partial run, test each original transformed sphere, including its lean, scale and shear. The shortcut never rejects a spectator. The sun pass uses its own selection.
+
+Keep checking the viewing direction, distance, projected size and whether the fan is following the rider. When all the assignments in a retained prefix are unchanged, each directional draw still holds its own prefix in source order. The counts suffice. A longer stand, changed pose or colour, or even one changed assignment takes the original packing path. A camera cut can change the people in two buckets without changing either count.
+
+Replay the approach 34 metres beyond each review marker. Record the source transforms, colours, view planes, eye, projected depth and rider. In Node, move the eye and planes together in increments of 3.2 cm over 64 steps, cycling for 224 updates per batch. Alternate the old and new ordering over 18 pairs. Also compare the page, count, colour and transform of every selected instance at 12 offsets including camera cuts. Both versions use the same supporter models. The table shows median microseconds per update and the median change across paired batches.
+
+| Approach | Instances | Before (µs) | After (µs) | Paired change |
+| --- | ---: | ---: | ---: | ---: |
+| Lombardia · Piani di Bobbio | 1466 | 120.3 | 88.9 | -26.1% |
+| Carnia · Monte Zoncolan | 1575 | 133.3 | 95.8 | -26.2% |
+| Misano · Adriatico | 210 | 18.5 | 14.0 | -24.1% |
+| Mende · Croix Neuve | 989 | 79.6 | 59.9 | -24.5% |
+| Ossau · Laruns | 1014 | 81.3 | 61.4 | -24.3% |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 180 | 14.5 | 13.3 | -8.3% |
+
+This measures CPU sorting alone. The absolute saving is a few hundredths of a millisecond on the crowded approaches. It cannot close a multi-millisecond frame deficit by itself.
+
+### Keep the trim on the fabric
+
+The shared [spectator model](../../packages/terrae-worlds/src/shared-scene/spectator.ts) now shapes folds over the waistband and dips at the neck. A separate ring for the chest stripe could sit 30 mm above the shirt at one edge and sink 10 mm inside it at another. Interpolate each trim vertex along the corresponding shirt edge and offset it outwards by 4 mm. Check the actual triangles by casting horizontal rays through the stripe, collar and hem on both stances. The front row still has 1,284 cheering triangles or 1,308 clapping triangles. The cap panels, shaded cheekbones, lens highlights and colour variations use existing attributes and dyes. No extra texture, geometry layer or draw is needed.
+
+For a separate visibility check, run the previous and current camera routines side by side using the same updated models. On each of the 42 summer stages at 20 minutes, seek 34 m beyond the approach marker, then to 55 m before the line. In 84 views at 1920 × 1080 the routines visited 171 stand pages covering 50,799 input instances, including repeated spectators across views. They agreed on the fallback decision, visible buckets, counts and all 49,512 submitted transforms and colours in draw order. The finish cameras seek away from the test peloton. Use the moving climb measurements for the cost of the full race field. The visibility comparison does not imply identical pixels after changing the clothing and faces.
+
+### What reached Chrome on the four climbs
+
+Compare two production review builds with the same tree models. Use the [shared benchmark](README.md#shared-renderer-benchmark) with `RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DISPLAY_TRACE=1 RIDE_AUDIO=1 FRAME_RATE=30 DETAIL=ultra POST=full` and 40 racers. For each of the 20-minute approach markers, run one course at a time with 2.5 seconds of warmup and 13.5 seconds of measured riding. Start the new build first at Mende and Laruns and the previous build first on Zoncolan and Piani di Bobbio. Compare the output, scene and display dimensions, Ultra settings, 4096² sun texture, full effects, audio, field, spectators and props.
+
+| Approach | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 29.38 | 29.38 | 47.53 | 47.73 | 10 of 396 | 14 of 396 |
+| Carnia · Monte Zoncolan | 29.39 | 29.53 | 49.80 | 48.91 | 19 of 396 | 17 of 397 |
+| Ossau · Laruns | 29.26 | 29.48 | 47.55 | 47.05 | 12 of 394 | 11 of 397 |
+| Lombardia · Piani di Bobbio | 29.58 | 29.56 | 46.11 | 46.81 | 12 of 399 | 7 of 399 |
+| All four | 29.40 | 29.49 | 47.61 | 47.21 | 53 of 1585 | 49 of 1589 |
+
+The pooled average rose by 0.09 FPS, and intervals over 50 ms fell from 3.34% to 3.08%. The share between 30 and 37 ms went from 39.8% to 39.4%. Mende had four more long intervals and the same mean FPS. The CPU throttle counter advanced during seven of the eight browser sessions, including both Mende samples. On six of those seven runs, the first observed increase came in the last 1.2 seconds of the browser session. The heat logs cover startup and shutdown as well as riding, so the counter alone cannot explain a hitch. These small differences do not establish an overall speedup.
+
+Chrome used a virtual 60 Hz Wayland output on the laptop, with the viewport and both render buffers at 1920 × 1080 and DPR 1. The private compositor logged DMA-BUF feedback warnings. The physical panel was also active for part of the test. The timing trace covers Chrome display events in the review harness, excluding the full dashboard. It does not measure physical presentation on the panel or establish sustained 30 FPS.

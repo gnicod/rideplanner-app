@@ -41,6 +41,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
   const sides = close ? 8 : 5
   const head = close ? 12 : 5
   const limb = close ? 7 : distant ? 3 : 4
+  let jersey: THREE.Vector3[][] | undefined
   function section(rings: Ring[], count: number, id: number, color: string, caps = 0, upright = true) {
     rgb.set(color)
     const first = rings[0],
@@ -75,9 +76,25 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           const side = Math.abs(c)
           light *= 1 - .34 * side ** 6
           if (y > 1.36) light *= .82
+          if (close) {
+            // Let the fabric bunch above the waistband. The outer
+            // seams rise towards the sleeves. The collar dips in front.
+            if (y === 1.021) {
+              p.y += .026 * c - .011 * Math.cos(3 * angle)
+              p.z -= .014 * s * (1 + c)
+              light *= .91 + .14 * Math.sin(3 * angle)
+            } else if (y > 1.4) p.y -= .025 * Math.max(0, s) ** 2
+          }
         } else if (id === 2 && count === head && y > 1.46) {
           if (y < 1.5) light *= .58
           if (y > 1.61 && !clap) light *= 1 - .43 * Math.max(0, s)
+          // Keep the jaw narrower than the cheekbones. Round off
+          // the temples and shade under the fringe or peak.
+          if (close) {
+            if (y === 1.465) p.x *= .84
+            if (y === 1.635) light *= .77 + .17 * Math.abs(c)
+            if (y === 1.535) light *= .81 + .26 * Math.max(0, s)
+          }
           // A little warmth over each cheek, without tinting the jaw.
           if (y > 1.5 && y < 1.56) flush = Math.max(0, s) * Math.abs(c) * .32
         } else if (close && id === 2 && first[1] > 1.46) {
@@ -87,8 +104,10 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           p.y += .017 * s - .009 * c * c
           light *= y === first[1] ? .45 : .79 + .21 * s
         } else if (id === 3) {
-          // Lighter front panels on the cycling cap.
-          light *= s > .82 ? 1.18 : .68 + .18 * Math.max(0, s)
+          // Sink the crown seams and shade the two side panels.
+          const seam = close && s > 0 && Math.abs(c) > .6 && Math.abs(c) < .8
+          if (seam) p.y -= .008
+          light *= seam ? .44 : s > .82 ? 1.24 : .68 + .18 * Math.max(0, s)
         } else if (hair) {
           // Sweep the fringe across the forehead and taper behind the ears.
           if (y === first[1]) p.y += .013 * c * Math.max(0, s) - .042 * Math.max(0, -s)
@@ -97,15 +116,41 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
             p.z -= .016 * Math.max(0, s)
           }
           light *= .83 + .28 * Math.sin(4 * angle + y * 12)
+        } else if (close && id === 6 && y >= 1.4) {
+          // Follow the V at the neck with both edges of the ribbing.
+          p.y -= .025 * Math.max(0, s) ** 2
+          light *= y === first[1] ? .69 : 1.08
+        } else if (close && id === 2 && y < .6) {
+          // A soft shadow under the shorts, with a warmer knee.
+          if (y === .488) flush = .14 * Math.max(0, s)
+          if (y === .328) light *= .73 + .33 * Math.max(0, s)
         } else if (id === 5 && !upright) {
           // A narrow kick of reflected light on the outside of each thigh.
           light *= .76 + .65 * Math.max(0, Math.sign(x) * normal.x) ** 4
+        } else if (close && id === -1) {
+          // Cloth under the raised arm stays darker than the shoulder.
+          light *= .86 + .24 * normal.y
         } else if (id === 7) {
-          light *= .38 + .93 * (y - first[1]) / (last[1] - first[1])
+          light *= .26 + 1.41 * (y - first[1]) / (last[1] - first[1])
         }
         return { p, normal, a: light, flush, wall: -1, cap: -1 }
       }),
     )
+    // Fit the trim along the shirt's vertical edges. Separate rings
+    // float on one side of a leaning torso and sink into the other.
+    if (close && upright && first[1] > .8 && id === 1) jersey = pts.map(ring => ring.map(point => point.p))
+    if (jersey && upright && id === 6 && jersey[0].length === count) {
+      for (const ring of pts) {
+        for (let i = 0; i < count; i++) {
+          const { p, normal } = ring[i]
+          let j = 1
+          while (j < jersey.length - 1 && p.y > jersey[j][i].y) j++
+          const a = jersey[j - 1][i], b = jersey[j][i]
+          const t = THREE.MathUtils.clamp((p.y - a.y) / (b.y - a.y), 0, 1)
+          p.lerpVectors(a, b, t).addScaledVector(normal, .004)
+        }
+      }
+    }
     // A flared shoulder, the curve of a cheek and the taper from
     // elbow to wrist need the longitudinal slope as well as a radial
     // normal. Hard caps still own their separate end-facing normals.
@@ -694,7 +739,13 @@ const palette = `
     vColor.rgb *= position.y > .14 ? sock : position.y < .024 ? vec3(.68) : upper;
   }
   if (band==2.) vColor.rgb *= mix(vec3(.29,.19,.19),vec3(1.5,1.77,1.99),smoothstep(-.05,1.14,shade));
-  if (band==3.) vColor.rgb *= style<.32 ? vec3(.02,.04,.08) : style<.65 ? dye : vec3(1.,.96,.89);
+  if (band==3.) {
+    // Match the centre panel of the casquette to the jersey. Reuse
+    // the same colour seed on the visor and through all row changes.
+    vec3 cap = style < .32 ? vec3(.02,.04,.08) : style < .65 ? dye : vec3(1.,.96,.89);
+    bool front = abs(position.x) < .065 && position.z < -.13 && position.y > 1.69;
+    vColor.rgb *= front && kit < .67 ? (style < .65 ? vec3(1.,.95,.81) : dye) : cap;
+  }
   if (band==4.) vColor.rgb *= mix(vec3(.23,.25,.32),vec3(5.,4.7,3.8),smoothstep(.2,1.,style));
   if (band==5.) {
     // Independent trouser fabric, from dark twill to faded denim,
@@ -735,7 +786,13 @@ const palette = `
     }
     if (band==9.) transformed = anchor;
   }
-  if (band==6.) vColor.rgb *= style<.23 ? vec3(.027,.047,.09) : style<.54 ? dye : vec3(1.);
+  if (band==6.) {
+    vec3 trim = style<.23 ? vec3(.027,.047,.09) : style<.54 ? dye : vec3(1.);
+    // Keep a contrasting collar and cuffs while letting some shirts
+    // carry just the flag crest on a tone-on-tone chest panel.
+    bool chest = aPart == 6. && position.y > 1. && position.y < 1.3;
+    vColor.rgb *= chest && kit < .45 ? dye : trim;
+  }
 `
 
 // The cheering stand borrows two panels of the stage flag sheet. It

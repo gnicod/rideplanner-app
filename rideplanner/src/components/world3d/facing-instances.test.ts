@@ -692,3 +692,62 @@ it.each([false, true])('protects turning heads when the rider passes a remote ca
   shape.dispose()
   material.dispose()
 })
+
+it('matches individual clipping through camera cuts, growing runs and repainted or moved fans', () => {
+  const shape = supporter(true)
+  const stand = new THREE.InstancedMesh(shape, new THREE.MeshLambertMaterial(), 81)
+  const eye = new THREE.Vector3()
+  const camera = new THREE.PerspectiveCamera(54, 16 / 9, 0.1, 150)
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(camera.projectionMatrix)
+  const individual = new FrontRowView()
+  const place = (i: number, x: number) => {
+    const pose = new THREE.Matrix4().makeRotationZ(i * .05)
+      .scale(new THREE.Vector3(.73, 1.43, 1.15)).setPosition(x, i % 3, -18)
+    stand.setMatrixAt(i, pose)
+  }
+  for (let i = 0; i < stand.count; i++) {
+    place(i, i < 32 ? 3 : (i - 52) * 1.2)
+    stand.setColorAt(i, new THREE.Color(i, 0, 0))
+  }
+  useFacingInstances(stand, eye, shape.userData.frontRow, shape.userData.backRow, new THREE.Vector4())
+  function check(count: number, pan: number) {
+    stand.count = count
+    stand.matrixWorld.makeTranslation(pan, -1, 0)
+    individual.set(frustum, stand.matrixWorld)
+    const expected = []
+    for (let i = 0; i < count; i++) {
+      if (individual.visible(stand.instanceMatrix.array, i * 16)) expected.push(i)
+    }
+    expect(stand.intersectsFrustum(frustum)).toBe(false)
+    const actual: number[] = []
+    for (const page of stand.children as THREE.InstancedMesh[]) {
+      if (!page.visible) continue
+      for (let j = 0; j < page.count; j++) {
+        const color = page.instanceColor!
+        const i = color.getX(j)
+        expect(color.getY(j)).toBe(stand.instanceColor!.getY(i))
+        expect(page.instanceMatrix.getComponent(j, 12)).toBe(stand.instanceMatrix.getComponent(i, 12))
+        actual.push(i)
+      }
+    }
+    expect(actual.sort((a, b) => a - b)).toEqual(expected)
+  }
+  check(11, 0)
+  check(81, 0)
+  check(81, 0)
+  check(79, 0)
+  check(35, 29)
+  check(81, -24)
+  check(81, 0)
+  stand.setColorAt(3, new THREE.Color(3, 1, 0))
+  stand.instanceColor!.needsUpdate = true
+  check(81, 0)
+  place(5, 47)
+  place(80, 2)
+  stand.instanceMatrix.needsUpdate = true
+  check(8, 0)
+  check(81, 0)
+  stand.dispose()
+  shape.dispose()
+  stand.material.dispose()
+})
