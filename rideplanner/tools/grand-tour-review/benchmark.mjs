@@ -152,7 +152,13 @@ async function openFullscreen(page) {
   }
   await page.waitForFunction(() => matchMedia('(display-mode: fullscreen)').matches &&
     innerWidth === screen.width && innerHeight === screen.height, null, { timeout: 5000 })
-  const size = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
+  // Chrome can report the new dimensions before dispatching the resize
+  // from setWindowBounds. Let that event clear before arming watchWindow.
+  // Keep the full measurement, including scene loading, under the guard.
+  const size = await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return [innerWidth, innerHeight, devicePixelRatio]
+  })
   if (size[0] !== viewport.width || size[1] !== viewport.height || size[2] !== 1)
     throw Error('Set VIEWPORT to the fullscreen size at DPR 1. Got ' + size.join(' × '))
 }
