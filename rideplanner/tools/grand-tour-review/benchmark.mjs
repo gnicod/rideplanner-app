@@ -1,6 +1,7 @@
 // Use a Vite server on localhost and the same GPU, window and settings for both revisions.
 import { chromium } from '../../e2e/node_modules/playwright/index.mjs'
-import { displayedIntervals, summarize, verifyFullscreen } from '../ride-performance/metrics.mjs'
+import { readFileSync } from 'node:fs'
+import { packageThrottles, displayedIntervals, summarize, verifyFullscreen } from '../ride-performance/metrics.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -9,6 +10,9 @@ const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
 // Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
 const gpuProfile = process.env.GPU_PROFILE === '1'
 const displayTrace = process.env.DISPLAY_TRACE === '1'
+const thermalTrace = process.env.THERMAL_TRACE === '1'
+if (thermalTrace && (!displayTrace || process.platform !== 'linux'))
+  throw Error('THERMAL_TRACE=1 requires Linux and DISPLAY_TRACE=1')
 const fullscreen = process.env.RIDE_FULLSCREEN === '1'
 if (displayTrace && gpuProfile) throw Error('Run DISPLAY_TRACE and GPU_PROFILE separately')
 const frameRate = process.env.FRAME_RATE
@@ -83,6 +87,7 @@ try {
     const position = fraction ?? (!race ? 0.36 : index === 3 && (mixed || process.env.FLAT) ? 0.46 : approaches[index])
     if (fullscreen) await page.evaluate(watchWindow)
     const finishTrace = displayTrace ? await traceDisplay(page) : null
+    const thermal = thermalTrace ? samplePackage() : null
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
       options: {
@@ -96,9 +101,11 @@ try {
         jersey: 'yellow',
         high: true,
       },
-    })
+    }).finally(() => thermal?.stop())
     if (finishTrace) {
-      const gaps = await finishTrace()
+      const events = await finishTrace()
+      if (thermal) info.packageThrottles = packageThrottles(events, thermal.readings)
+      const gaps = displayedIntervals(events)
       const summary = summarize(gaps)
       console.log(index, 'Chrome displayed', summary)
       info.display = { ...summary, intervals: gaps }
@@ -193,6 +200,37 @@ async function traceDisplay(page) {
     const result = await complete
     await session.detach()
     if (result.dataLossOccurred) throw Error('Display trace overflowed. Shorten SAMPLE_MS.')
-    return displayedIntervals(events)
+    return events
+  }
+}
+
+// Sample from the driver process, never from the game loop. This is the
+// CPU package that contains CPU 0. Other packages have separate counters.
+function samplePackage() {
+  const path = '/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count'
+  const us = () => Number(process.hrtime.bigint() / 1000n)
+  const readings = []
+  function read() {
+    const begin = us()
+    const value = readFileSync(path, 'utf8').trim()
+    readings.push({ begin, end: us(), count: value ? Number(value) : NaN })
+  }
+  read()
+  let failure
+  const timer = setInterval(() => {
+    try { read() } catch (error) {
+      // A CPU can go offline between reads. Surface the failure on
+      // the benchmark promise so the browser still shuts down cleanly.
+      failure = error
+      clearInterval(timer)
+    }
+  }, 100)
+  return {
+    readings,
+    stop() {
+      clearInterval(timer)
+      if (failure) throw failure
+      read()
+    },
   }
 }

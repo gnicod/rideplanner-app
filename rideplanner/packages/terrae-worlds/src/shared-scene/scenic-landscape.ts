@@ -12,7 +12,7 @@ import { stageRange, foothillRange, distantRange, outlooks } from './stage-range
 import { markWindows } from './village-glass'
 import { markFinishes } from './village-finishes'
 import { detailedBuilding, hasJoinery } from './architecture'
-import { groveModel } from './grove-model'
+import { groveModel, vergePlant } from './grove-model'
 import { canopyPair, paintCrown, tintStand, weatherSpruce } from './canopy-light'
 import { StageBox } from '../../stage-box'
 import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
@@ -400,14 +400,14 @@ export function scenicLandscape(
     mesa: rideModel('mesa'),
     towers: dolomites && range ? range.geometry : rideModel('towers'),
     boulder: rideModel('boulder'),
-    shrub: groveModel('shrub'),
+    shrub: vergePlant('shrub'),
     garrigue: groveModel('garrigue'),
     cypress: groveModel('cypress'),
     olive: groveModel('olive'),
     'holm-oak': groveModel('holm-oak'),
     fir: groveModel('fir'),
     poplar: groveModel('poplar'),
-    hedge: groveModel('hedge'),
+    hedge: vergePlant('hedge'),
     roof: new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4),
     sloop: rideModel('sloop'),
     casa_torre: rideModel('casa_torre'),
@@ -1146,6 +1146,7 @@ export function scenicLandscape(
       const material = wood && shapes[shape].hasAttribute('aTimber') ? wood : roadsideStone(shape) ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
+        : shape === 'shrub' || shape === 'hedge' ? solidLeaves
         : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
         : site && (shape === 'fan' || shape === 'walker') ? village.material(shape === 'fan' ? 'cheering' : 'clapping', material)
         : geometry.hasAttribute('aPart') ? village.material(shape, material, geometry.hasAttribute('aPane')) : material

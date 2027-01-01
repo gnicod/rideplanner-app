@@ -13,6 +13,7 @@ import slopeModels from './slope-models.json'
 import { makePigmentToon } from './pigment-shade'
 import { branchTile } from './branch-tile'
 import { canopyPair, paintCrown, weatherSpruce } from './canopy-light'
+import { vergePlant } from './grove-model'
 import { farTree, isTreeModel, treeModel } from './tree-models'
 import { ICE_MODELS, thaw, weather } from './ice-models'
 import { icefield, type Icefield } from './icefield'
@@ -241,8 +242,10 @@ export function openWorldLandscape(
       else if (isTreeModel(k)) {
         g = treeModel(k)
         if (whorls(k)) weatherSpruce(g)
-        if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
+        if (k === 'shrub') paintCrown(g, false)
+        else if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
       }
+      else if (k === 'hedge') g = vergePlant(k)
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -593,7 +596,7 @@ export function openWorldLandscape(
       : roadsideStone(k) ? vergeStone
       : HEROES.has(k) || k === 'hacienda' || k === 'watchtower' || isLandmark(k) || Object.hasOwn(SIGHT_MODELS, k) || Object.hasOwn(DISTRICT_MODELS, k) || Object.hasOwn(REVERMONT_MODELS, k) ? hero : geo.hasAttribute('color') ? painted : lit
     const street = frontage && litFrontage(k) ? frontage : undefined
-    const finish = street ?? material
+    const finish = k === 'hedge' || k === 'shrub' ? sprays.solidLeaves : street ?? material
     const mesh = new THREE.InstancedMesh(geo, geo.hasAttribute('aPart') ? village.material(k, finish) : finish, list.length)
     // Let the opaque houses occlude terrain and trees before their expensive
     // lighting passes. The sky and transparent effects keep their normal order.

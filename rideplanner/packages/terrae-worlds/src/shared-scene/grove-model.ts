@@ -1,3 +1,4 @@
+import { paintCrown } from './canopy-light'
 import { BufferGeometry, Float32BufferAttribute, Color, Vector3 } from 'three'
 import { models } from './world-model'
 
@@ -45,4 +46,35 @@ export function groveModel(name: keyof typeof models) {
     n.setXYZ(i, v.x, v.y, v.z)
   }
   return geo
+}
+
+// The short verge plants have the same closed, white leaf clusters and
+// separate bark as the trees. Bake their shelter and brush coordinates
+// once per species, before dividing them into camera and sunlight batches.
+export function vergePlant(name: 'hedge' | 'shrub') {
+  const g = groveModel(name)
+  // Each clump has three perfectly horizontal rings. Break the straight
+  // seams between them without moving the supporting wood, adding any
+  // faces or stretching a root out past the edge of its original plot.
+  const { position, aCrown } = g.attributes
+  const size = name === 'hedge' ? 1 : .45
+  for (let i = 0; i < position.count; i++) {
+    if (!aCrown.getX(i)) continue
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    const curl = Math.sin((x * 4.7 + z * 3.76 + y * 1.21) / size)
+    const shoot = Math.cos((x * 3.4 - z * 6.7 - y * .92) / size)
+    const scale = .94 + .06 * curl
+    position.setXYZ(i, x * scale, y + size * (.14 * shoot + .09 * curl - .08), z * scale)
+  }
+  g.computeVertexNormals()
+  paintCrown(g, false)
+  // Shrubs are much smaller than the tree crowns that share the tile.
+  // Keep the brush marks in scale with their leaves, even in a long hedge.
+  const leaf = g.attributes.aLeaf
+  for (let i = 0; i < leaf.count; i++) {
+    if (!leaf.getX(i)) continue
+    leaf.setY(i, leaf.getY(i) * 1.76 / size)
+    leaf.setZ(i, leaf.getZ(i) * 1.23 / size)
+  }
+  return g
 }

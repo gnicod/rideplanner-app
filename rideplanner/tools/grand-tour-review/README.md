@@ -300,6 +300,14 @@ DETAIL=ultra POST=full VIEWPORT=1920x1080 GPU_PROFILE=1 node tools/grand-tour-re
 
 For displayed frame times, replace `GPU_PROFILE=1` with `DISPLAY_TRACE=1 FRAME_RATE=30` and use a separate output directory.
 
+With `FRAME_RATE=30`, inspect `pacing.lastSkipped[i]` for the final callback the limiter declined between draws *i* and *i + 1*. Its value is milliseconds after submission *i*, or `null` if no callback was declined. Add `pacing.work[i]` to a non-null value to measure spacing from the previous draw start. Subtract it from `pacing.wait[i]` to see how long the browser took to offer the next opportunity.
+
+### Throttling during a ride
+
+On Linux with a readable `/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count`, add `THERMAL_TRACE=1` to a `DISPLAY_TRACE=1` run. The driver reads the counter every 100 ms. Use a sample of at least one second. A missing counter or incomplete timing coverage fails this optional diagnostic.
+
+`packageThrottles.minimum` counts increments between the first and last complete reads inside the marked ride. `maximum` includes the intervals straddling its boundaries. The two durations in milliseconds describe these inner and outer windows. An increase after the last read cannot affect the result. A counter increase alone cannot explain an individual missed frame. This measures the package containing CPU 0, including other processes.
+
 ### Fullscreen desktop timing
 
 The default benchmark runs headless. Use a separate output directory for a real browser window. This opens a temporary fullscreen Chromium window and closes it after the run. Set `VIEWPORT` to the display dimensions at 100% scaling. The example runs the three crowded climbs with the audio mixer active.

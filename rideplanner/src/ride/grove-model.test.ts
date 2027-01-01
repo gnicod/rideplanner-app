@@ -2,12 +2,51 @@ import { describe, expect, it } from 'vitest'
 import { BufferGeometry, Color, Float32BufferAttribute, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
 import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
-import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
+import { groveModel, vergePlant } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
 import { Stage, livingMaterial } from '../../packages/terrae-worlds/src/shared-scene/living-stage'
 import { stageTree, treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
 import { crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
 
 describe('Regional vegetation', () => {
+  it.each(['shrub', 'hedge'] as const)('paints and shapes %s leaves without detaching the wood or reversing a face', name => {
+    const original = groveModel(name)
+    const plant = vergePlant(name)
+    const { position, color, aLeaf } = plant.attributes
+    const base = original.attributes
+    expect(plant.index!.array).toEqual(original.index!.array)
+    expect(position.count).toBeLessThan(plant.index!.count / 4)
+    expect(crownTips(plant)).toBeUndefined()
+    const before = new Vector3()
+    const after = new Vector3()
+    let shoots = 0
+    for (let i = 0; i < position.count; i++) {
+      before.fromBufferAttribute(base.position, i)
+      after.fromBufferAttribute(position, i)
+      expect(aLeaf.getX(i)).toBe(base.aCrown.getX(i))
+      if (aLeaf.getX(i)) {
+        expect(after.y).toBeGreaterThan(0)
+        expect(Math.abs(after.x)).toBeLessThanOrEqual(Math.abs(before.x))
+        expect(Math.abs(after.z)).toBeLessThanOrEqual(Math.abs(before.z))
+        if (after.y !== before.y) shoots++
+      } else {
+        expect(after).toEqual(before)
+        expect(after.fromBufferAttribute(color, i)).toEqual(before.fromBufferAttribute(base.color, i))
+      }
+    }
+    expect(shoots).toBeGreaterThan(60)
+    for (const attr of [aLeaf, color, plant.attributes.normal])
+      expect(attr.array.every(Number.isFinite)).toBe(true)
+    const face = (g: BufferGeometry, i: number) => {
+      const vertex = (j: number) => new Vector3().fromBufferAttribute(g.attributes.position, g.index!.getX(i + j))
+      const a = vertex(0)
+      return vertex(1).sub(a).cross(vertex(2).sub(a)).normalize()
+    }
+    for (let i = 0; i < plant.index!.count; i += 3)
+      expect(face(plant, i).dot(face(original, i))).toBeGreaterThan(.5)
+    original.dispose()
+    plant.dispose()
+  })
+
   it('keeps every exported triangle, its winding and its face pigment across ink seams', () => {
     for (const name of [
       'fir',
