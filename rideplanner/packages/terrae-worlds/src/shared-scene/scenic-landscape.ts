@@ -469,8 +469,9 @@ export function scenicLandscape(
       indexStageModel(shapes['cafe-front'])
       indexStageModel(shapes['cafe-tables'])
       indexStageModel(shapes['balcony-colours'])
+      for (const shape of ['rail', 'pot', 'lamp'] as const) indexStageModel(shapes[shape])
     }
-    for (const shape of ['walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock'] as const) {
+    for (const shape of ['walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock', 'boulder', 'crag', 'cow'] as const) {
       indexStageModel(shapes[shape])
     }
   }

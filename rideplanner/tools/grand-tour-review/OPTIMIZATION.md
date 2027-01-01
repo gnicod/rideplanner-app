@@ -2005,3 +2005,93 @@ In a separate 11.5-second diagnostic on the new build, record each animation cal
 At 792p, drawing on every second callback is normal on a 60 Hz display. For nine of the 19 long gaps the game declined two callbacks, so compare the browser’s refresh phase with the actual callback start when testing the 30 FPS gate. Keep the simulation on elapsed time. At 1080p the first callback arrived over 33.33 ms after the preceding submission in 57 of the 80 long gaps. A change to the gate alone cannot fill that time.
 
 Counting the callback intervals from the first accepted draw start to the last gives 56.17 callbacks per second in Mende and 57.74 in Norway at 792p. At 1080p those rates fell to 28.21 and 24.93 respectively. In Norway at native resolution, the limiter accepted every one. These rates describe the game under load. They do not measure the physical panel’s refresh rate.
+
+## Share shadow geometry across race stages and free rides
+
+A boulder in this kit uses 240 face corners to draw 80 triangles. It has only 42 distinct positions. At a colour seam, two corners in exactly the same place can have different normals and different pigments. The ordinary opaque sun shader only needs their positions.
+
+[Model indexing](../../packages/terrae-worlds/src/shared-scene/tour-visibility.ts) already built a separate depth mesh for some large race batches. [Shared sun draws](../../src/components/world3d/scenery-draws.ts) can now also use it for small groups. Look up the source position buffer and require the same index buffer. A view with a different index can contain a different selection of triangles. Keep custom shadow shaders, crowd animation, alpha cutouts, draw ranges and the camera's material seams intact.
+
+Prepare the shared indices once when building roadside stone, railings and flowering bushes in the free rides, and for more of the race scenery including camper vans, street lamps and pots. For the camera, reuse a corner only when every attribute matches. Neither pass removes triangles or changes their order. A camper still has 1,476 triangles. Its 4,428 face corners now refer to 812 distinct shadow positions.
+
+The deliberate art change is separate. [Shared trees](../../packages/terrae-worlds/src/shared-scene/tree-models.ts) spread the buried trunk ring unevenly before computing normals. A tree with its next ring just above the ground can flare more than a fir or distant tree with one long first segment. This leaves the crown and ground height intact, with no extra vertices, textures or per-frame updates.
+
+### Measure the shadow pass separately
+
+Freeze the rider camera 34 metres beyond the review approach on each route, holding the new trunk shape, weather, animation and lighting constant. Compare the old and new index paths inside the same scene. Read the full floating-point HDR camera buffer and the 4096 × 4096 sun depth map, including a repeat control. For timing, alternate the order of the two paths over 24 pairs of WebGL timer queries per view. Scope the query to the shadow pass and keep readback outside it.
+
+| Rider camera | Shadow ms before | After | Shadow positions before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Carnia · Monte Zoncolan | 1.823 | 1.851 | 234,103 | 184,719 |
+| Mende · Croix Neuve | 1.699 | 1.545 | 220,414 | 181,582 |
+| Ossau · Laruns | 1.831 | 1.824 | 218,744 | 164,095 |
+| Paris | 2.007 | 2.010 | 53,473 | 43,427 |
+| Alps | 0.883 | 0.692 | 108,017 | 42,689 |
+| Japan | 1.062 | 0.995 | 151,976 | 101,387 |
+| Norway | 1.132 | 1.036 | 170,865 | 123,815 |
+| Costa Brava | 0.648 | 0.633 | 22,904 | 22,904 |
+
+The shadow counts sum the number of distinct referenced indices in each tracked draw times the number of instances. They describe the input to the GPU. They cannot tell us the exact number of cache hits. Identical triangle counts in each pair and identical pixel values at every checked position are separate checks.
+
+Across these eight views, the tracked shadow draws referenced 1,180,496 positions before and 864,618 after. The mean of their scene-wide shadow medians fell from 1.386 to 1.323 ms. Zoncolan and Paris were slightly slower. All 134,217,728 depth samples and 8,921,088 HDR pixels matched. These results isolate the indexing change. The moving runs below also include the change to tree roots.
+
+Across the same views in reverse order, the mean of the per-scene medians fell from 1.366 to 1.300 ms. Zoncolan rose slightly in both runs. The other seven views improved on the second run. Keep both samples and avoid attributing variation in whole-frame delivery to a fraction of a millisecond of shadow work.
+
+### Test a returning group after the first group grew
+
+At the Aprica finish, one comparison matched and the next repeat of the same view changed about 4,350 pixels. Switching only the camera indices did not trigger it. With the shadow grouping switched, a six-instance batch could overwrite the beginning of a neighbouring batch. On return, that neighbour still had the same object ID, source version, offset and count. Those keys were all correct, yet part of its destination buffer belonged to the previous group.
+
+Keep the allocated slots but only reuse entries from the last nonempty layout. In the [regression test](../../src/components/world3d/scenery-root.test.ts), show A and B with three and six instances, then C with six, then A and B again. Check both sets of transforms, the camera colours and the fade mask. Also hide the entire page for one frame. It can reuse the previous layout on return because no other group wrote to the page.
+
+Use the rider camera at the approach and 55 metres from the finish on all 42 race stages in their 20-minute versions. Add the 36% and 69% positions in the Alps, Japan, Jura, Norway, Outback, Costa Brava and Tuscany. After the slot fix, the Aprica finish matched across four full shadow-map comparisons. All 98 views matched through a new–old–new comparison of the index paths. The 109,283,328 HDR pixels, triangle counts per view and tracked roadside inventories matched. The paired screenshots include the separate tree change and may differ in animation timing. These checks cover selected points along each ride.
+
+### Identify the first available callback
+
+On a laptop with a 30 FPS limit a 50 ms gap can have several causes. Add the optional [skipped refresh callback](../../src/components/world3d/world-scene.ts) to the review harness and use the same monotonic clock as the draw observer. The normal ride does no sample collection. The [gap measurements](../ride-performance/metrics.mjs) report three aligned series.
+
+- `pacing.wait[i]` measures the time from submission i until draw i + 1 begins.
+- `pacing.firstRefresh[i]` measures the time from that submission to the first callback, whether accepted or declined.
+- `pacing.skipped[i]` counts callbacks the limiter declined in between. A zero means the next draw began on the first opportunity.
+
+The difference between wait and first refresh includes time until another browser callback arrives. It does not measure work done by the limiter. A late first callback can reflect GPU load, browser scheduling or other work. Keep Chrome display events separate from these submission times.
+
+Two experiments changed the admission rule at 1408 × 792 on Mende and Norway. Following the browser timestamp while enforcing minimum spacing on the wall clock pushed Mende’s displayed p95 from 48.61 to 51.78 ms. Allowing an earlier callback only after a skip gave 47.77 and 47.58 ms respectively on Mende, but the proportion of display gaps over 50 ms rose from 2.72% to 3.64%. Neither change was retained. Ride timing, the 30 FPS default and the uncapped option are unchanged.
+
+### Moving rides on the laptop
+
+On the Intel HD 620 laptop use the [mixed benchmark](README.md#shared-renderer-benchmark) with `FRAME_RATE=30 DETAIL=ultra POST=full DISPLAY_TRACE=1 RIDE_AUDIO=1` and 40 racers. The zero-based route arguments were `--mixed 19 norway 34 alps 39 japan`. Alternate independent production review builds between each climb and free ride, and reverse which build starts the Mende pair. Reverse the starting order at native 1080p. Use 2.5 seconds of warmup and 8.8 seconds per recording. Run the 19-second Mende repeats in reverse order at each resolution. The combined figures pool Chrome display intervals within each six-ride sample. The race and solo rows are subsets. The 4096² sun texture, output resolution, recorded crowds, field sizes and effects matched within each pair.
+
+| Ultra sample | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 792p · Combined | 29.30 | 29.11 | 46.42 | 46.62 | 2.72% | 2.61% |
+| 792p · Races | 29.00 | 28.75 | 46.50 | 46.94 | 2.35% | 2.64% |
+| 792p · Carnia · Monte Zoncolan | 28.06 | 28.22 | 47.71 | 47.16 | 4.05% | 3.23% |
+| 792p · Free rides | 29.61 | 29.48 | 46.38 | 46.23 | 3.08% | 2.58% |
+| 792p · Norway | 29.54 | 28.83 | 48.62 | 49.51 | 3.86% | 4.37% |
+| 792p · Mende · Croix Neuve | 29.76 | 28.70 | 43.78 | 47.68 | 1.53% | 3.17% |
+| 792p · Alps | 29.60 | 29.77 | 45.99 | 43.97 | 2.69% | 1.53% |
+| 792p · Ossau · Laruns | 29.18 | 29.33 | 47.10 | 46.08 | 1.56% | 1.55% |
+| 792p · Japan | 29.68 | 29.82 | 43.23 | 43.97 | 2.68% | 1.91% |
+| 1080p · Combined | 24.61 | 25.05 | 57.37 | 56.60 | 16.45% | 14.09% |
+| 1080p · Races | 23.69 | 24.12 | 58.11 | 57.97 | 18.46% | 17.92% |
+| 1080p · Carnia · Monte Zoncolan | 22.75 | 23.55 | 61.40 | 61.16 | 23.12% | 24.64% |
+| 1080p · Free rides | 25.53 | 25.98 | 55.64 | 53.57 | 14.58% | 10.53% |
+| 1080p · Norway | 24.94 | 25.09 | 55.07 | 53.98 | 18.26% | 13.18% |
+| 1080p · Mende · Croix Neuve | 24.62 | 24.97 | 56.95 | 54.12 | 14.35% | 12.33% |
+| 1080p · Alps | 24.80 | 25.33 | 58.10 | 56.81 | 17.05% | 13.51% |
+| 1080p · Ossau · Laruns | 23.69 | 23.85 | 57.37 | 57.21 | 18.27% | 17.14% |
+| 1080p · Japan | 26.84 | 27.53 | 53.24 | 50.04 | 8.90% | 5.37% |
+| 1080p · Mende 19 s | 24.79 | 25.28 | 54.41 | 56.75 | 14.44% | 14.38% |
+| 792p · Mende 19 s | 29.36 | 29.53 | 47.30 | 44.01 | 3.05% | 2.50% |
+| 1080p · Mende 13.5 s | 24.66 | 24.26 | 56.07 | 58.61 | 15.06% | 17.74% |
+| 792p · Mende 13.5 s | 29.77 | 29.47 | 41.85 | 46.05 | 1.75% | 2.27% |
+
+### What still delays the next frame
+
+At 1408 × 792, the six rides showed a small drop in average FPS. The proportion of long displayed intervals fell on the free rides but increased on the climbs. Median CPU work on the climbs fell from 12.85 to 12.00 ms. At 1920 × 1080 it fell from 16.30 to 13.00 ms. Every 1080p route improved slightly in average FPS, although Zoncolan had more gaps above 50 ms.
+
+On the new build at 1080p, 128 of the 195 submission gaps over 50 ms had no skipped refresh at all. In 118 cases the first available callback arrived more than 33.3 ms after the previous submission. Only four of those 195 draws took more than 33.3 ms of measured work. At 792p the pattern was different. Only three of the 44 long submission gaps had no skipped refresh. The next 1080p investigation should measure GPU and compositor delays together.
+
+The 19-second Mende repeats improved average FPS at both resolutions, with a worse 1080p p95. The processor throttle counter advanced during both older-build repeats. The six-route samples had no such increases. The short and 19-second runs preceded the extra checks for restricted geometry views and the returning-slot fix. After those fixes we ran an additional comparison in separate browser sessions with a cooldown before every measurement.
+
+Those final 13.5-second runs showed no increase in the CPU throttle counter during the timed windows. Mende was slower in both pairs, with the biggest increase in p95 at 792p. In the 1080p run, 49 of 53 long submission intervals had no skipped callback. This is a geometry and correctness improvement. Frame delivery on this laptop still varies, particularly on Mende, and no sample here establishes a stable 30 FPS lock.

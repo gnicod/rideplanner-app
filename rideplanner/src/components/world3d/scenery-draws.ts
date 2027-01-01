@@ -1,4 +1,4 @@
-import { CameraInstances, crownTips } from '../../../packages/terrae-worlds/scenery'
+import { CameraInstances, crownTips, stageDepth } from '../../../packages/terrae-worlds/scenery'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
@@ -197,11 +197,12 @@ class DrawPage {
   private readonly fade?: THREE.InstancedBufferAttribute
   private readonly slots: Slot[] = []
   private used = 0
+  private reusable = 0
 
-  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial, capacity: number, shadow: boolean) {
+  constructor(mesh: Mesh, model: Geometry, material: THREE.MeshLambertMaterial, capacity: number, shadow: boolean) {
     this.material = material
     const geo = new THREE.BufferGeometry()
-    for (const [key, attribute] of Object.entries(mesh.geometry.attributes)) {
+    for (const [key, attribute] of Object.entries(model.attributes)) {
       if (key === 'aFade') {
         // Keep the layout for compatible(). Neither the sun nor the
         // solid camera shader reads the per-stand transition mask.
@@ -213,7 +214,7 @@ class DrawPage {
         geo.setAttribute(key, this.fade)
       } else geo.setAttribute(key, attribute)
     }
-    geo.setIndex(mesh.geometry.index)
+    geo.setIndex(model.index)
     const draw = (this.draw = new THREE.InstancedMesh(geo, material, capacity))
     draw.name = 'Scenery · ' + mesh.name
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
@@ -227,6 +228,10 @@ class DrawPage {
   }
 
   reset() {
+    // A longer first group can overwrite an absent second group's range.
+    // Only reuse slots from the last nonempty layout. Keep the spare slot
+    // objects allocated for when the camera or the sun brings a group back.
+    if (this.used) this.reusable = this.used
     this.used = this.draw.count = 0
     this.draw.visible = false
   }
@@ -250,7 +255,8 @@ class DrawPage {
     const fade = this.fade ? source.geometry.attributes.aFade.getX(0) : 1
     // Slots retain numbers only. Retiring a tile releases all of its meshes.
     const slot = (this.slots[this.used] ??= { id: -1, revision, offset, count, matrices: -1, colors: -1, fade: 0 })
-    const moved = revision !== slot.revision || source.id !== slot.id || offset !== slot.offset || count !== slot.count
+    const moved = this.used >= this.reusable || revision !== slot.revision ||
+      source.id !== slot.id || offset !== slot.offset || count !== slot.count
     if (moved || mat.version !== slot.matrices) {
       if (selection) selection.copy(mat, draw.instanceMatrix, offset)
       else draw.instanceMatrix.array.set(mat.count === count ? mat.array : mat.array.subarray(0, count * 16), offset * 16)
@@ -423,9 +429,9 @@ export class SceneryDraws extends THREE.Group {
       (mesh.count > pageSize && !mesh.geometry.userData.crowd)
     )
       return false
-    const g = mesh.geometry
-    if (g.drawRange.start || g.drawRange.count !== Infinity) return false
-    const fade = g.attributes.aFade
+    const source = mesh.geometry
+    if (source.drawRange.start || source.drawRange.count !== Infinity) return false
+    const fade = source.attributes.aFade
     if (fade && (!(fade instanceof THREE.InstancedBufferAttribute) || fade.meshPerAttribute < mesh.count)) return false
     const depth = mesh.customDepthMaterial
     if (shadow && (
@@ -439,12 +445,15 @@ export class SceneryDraws extends THREE.Group {
     // give all plain pages one uncoloured layout of their own so the
     // direct, coloured casters never have to switch programs.
     const caster = shadow && depth?.userData.sharedDepth ? this.sunDepth : depth
+    // Only the plain sun material can discard the source colour seams.
+    // Keep the original geometry for every camera and animated draw.
+    const g = shadow && caster === this.sunDepth ? stageDepth(source) : source
     const views = shadow ? this.sunViews : this.views
     const groups = shadow ? this.sunPages : this.pages
     let pages = views.get(g)
     if (!pages) {
       const attrs = g.attributes
-      if (g.groups.length || !attrs.position || Object.keys(g.morphAttributes).length) return false
+      if (source.groups.length || !attrs.position || Object.keys(source.morphAttributes).length) return false
       for (const key in attrs) {
         const a = attrs[key]
         if (
@@ -478,7 +487,7 @@ export class SceneryDraws extends THREE.Group {
     // models only need a handful of slots for all nearby casters.
     const capacity = shadow ? Math.max(m.userData.crowdDepth ? pageSize : 256, THREE.MathUtils.ceilPowerOfTwo(mesh.count))
       : mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
-    const page = new DrawPage(mesh, material, capacity, shadow)
+    const page = new DrawPage(mesh, g, material, capacity, shadow)
     if (shadow) {
       // The world precedes this group in the scene. The camera has
       // already built its render list when Three visits the sun casters.

@@ -1,4 +1,4 @@
-import { clipPlacements } from './tour-visibility'
+import { clipPlacements, indexStageModel } from './tour-visibility'
 import { timberFinish } from './timber'
 import { horizonTiles, type HorizonTile } from './horizon-tiles'
 import { clipGrid } from './grid-visibility'
@@ -256,6 +256,9 @@ export function openWorldLandscape(
       }
       if (!g) throw Error('Missing open world model ' + k)
       lightWindows(k,g)
+      // Static roadside models have many hard edges. Build both views
+      // once per model, before splitting the placements into world tiles.
+      if (roadsideStone(k) || k === 'rail' || k === 'flower-bush') indexStageModel(g)
       shapes.set(k, g)
     }
     return g

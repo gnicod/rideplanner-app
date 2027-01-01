@@ -140,6 +140,8 @@ export interface WorldOptions extends BaseOptions {
   frameRate?: () => RideFrameRate
   /** Optional benchmark clock, before the next browser refresh. */
   onRideDraw?: (started: number) => void
+  /** Benchmark only. Wall time of a refresh declined by the frame limiter. */
+  onRideSkip?: (now: number) => void
   tvAlways?: () => boolean
   riderKit?: RiderKit
   scenic?: ScenicStyle
@@ -1859,7 +1861,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // performance.now(), not the rAF timestamp: some engines hand rAF a different clock,
     // and a negative step froze the HUD. Clamped to [0, 50 ms]
     const now = performance.now()
-    if (!pacer.due(now, visible && readyOnce && !state.paused && !waiting && !state.finished)) return
+    const riding = visible && readyOnce && !state.paused && !waiting && !state.finished
+    if (!pacer.due(now, riding)) {
+      opts.onRideSkip?.(now)
+      return
+    }
     const rawMs = now - last
     const dt = Math.max(0, Math.min(0.05, rawMs / 1000))
     last = now

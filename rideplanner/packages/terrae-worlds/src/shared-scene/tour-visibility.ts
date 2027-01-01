@@ -135,7 +135,7 @@ export function clipBatch(
     // A standard, opaque depth pass only reads XYZ, so seams at the
     // borders of different pigments need not invoke the shader twice.
     const model = source.geometry
-    const geometry = !depth ? model : model instanceof StageBox ? model.depth : depthModels.get(model.attributes.position) ?? model
+    const geometry = !depth ? model : model instanceof StageBox ? model.depth : stageDepth(model)
     const draw = new THREE.InstancedMesh(geometry, source.material, 0)
     draw.name = source.name + (depth ? '/depth' : '/view')
     draw.userData.caster = depth
@@ -456,10 +456,24 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
   }
 }
 
+const depthModels = new WeakMap<THREE.BufferGeometry['attributes'][string], {
+  index: THREE.BufferGeometry['index']
+  depth: THREE.BufferGeometry
+}>()
+
+// A short stand may go straight to the shared sun draw without clipBatch.
+// Its colour and depth indices must still describe the same triangles.
+// A view with its own index can select a different subset of the model.
+export function stageDepth(model: THREE.BufferGeometry) {
+  const view = depthModels.get(model.attributes.position)
+  if (!view || view.index !== model.index || model.groups.length || model.morphAttributes.position) return model
+  if (model.drawRange.start || model.drawRange.count !== Infinity) return model
+  return view.depth
+}
+
 // Blender exports face corners. Reuse an existing corner only if *every*
 // attribute matches (including normals, joint IDs and material colours).
 // Keep the full vertex attributes for the engine's seasonal colour passes.
-const depthModels = new WeakMap<THREE.BufferGeometry['attributes'][string], THREE.BufferGeometry>()
 export function indexStageModel(g: THREE.BufferGeometry) {
   if (g.index || g.attributes.position.count < 48) return
   const pos = g.attributes.position
@@ -516,7 +530,7 @@ export function indexStageModel(g: THREE.BufferGeometry) {
     depth.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
     if (g.userData.crowd) depth.setAttribute('aPart', new THREE.Float32BufferAttribute(depthPose, 1))
     depth.setIndex(depthIndex)
-    depthModels.set(pos, depth)
+    depthModels.set(pos, { index: g.index, depth })
     g.addEventListener('dispose', () => {
       depthModels.delete(pos)
       depth.dispose()

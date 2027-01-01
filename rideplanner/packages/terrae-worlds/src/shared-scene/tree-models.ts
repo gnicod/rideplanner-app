@@ -13,6 +13,20 @@ type Species = Exclude<Tree, `${string}-far` | Plant>
 export function treeModel(name: Tree) {
   const { p, f, c } = source[name]
   const position = new Float32BufferAttribute(p, 3)
+  // The buried ring on the Blender trunks is a metre below the origin.
+  // Splay the roots along the trunk's own axes before computing normals.
+  // Broadleaf trunks taper again at ankle height. Firs and distant trees
+  // have one long first segment, so keep their flare shallower.
+  if (isTreeModel(name) || name.endsWith('-far')) {
+    const short = !name.endsWith('-far') && !/fir|spruce|larch/.test(name)
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) !== -1) continue
+      const x = position.getX(i), z = position.getZ(i)
+      const ridge = Math.cos(2 * Math.atan2(z, x) + .7)
+      const flare = short ? 1.65 + .35 * ridge : 1.19 + .11 * ridge
+      position.setXYZ(i, x * flare, -1, z * flare)
+    }
+  }
   const inks = c.map((hex) => new Color('#' + hex))
   const colour = new Float32Array(p.length)
   const crown = new Float32Array(p.length / 3)

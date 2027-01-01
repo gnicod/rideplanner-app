@@ -26,6 +26,30 @@ describe('Blender trees', () => {
     }
   })
 
+  it('flares only the buried roots and leaves the shared Blender data intact', () => {
+    for (const name of ['oak', 'oak-far', 'jura-spruce', 'jura-spruce-far', 'orchard-elm'] as const) {
+      const { p, f } = source[name]
+      const original = new Float32Array(p)
+      const tree = treeModel(name)
+      const points = tree.attributes.position
+      let roots = 0
+      for (let i = 0; i < points.count; i++) {
+        const [x, y, z] = original.subarray(i * 3, i * 3 + 3)
+        if (y === -1) {
+          expect(points.getY(i)).toBe(y)
+          expect(Math.hypot(points.getX(i), points.getZ(i))).toBeGreaterThan(Math.hypot(x, z))
+          expect(tree.attributes.aCrown.getX(i)).toBe(0)
+          roots++
+        } else if (points.getX(i) !== x || points.getY(i) !== y || points.getZ(i) !== z) {
+          throw Error('Changed a branch or leaf on ' + name)
+        }
+      }
+      expect(roots).toBeGreaterThan(0)
+      expect(tree.index!.count).toBe(f.length * 3 / 4)
+      expect(new Float32Array(p)).toEqual(original)
+    }
+  })
+
   it('keeps plants out of the tree material', () => {
     expect(isTreeModel('wild-bank')).toBe(false)
     expect(plantModel('wild-bank').getAttribute('position').count).toBeGreaterThan(0)

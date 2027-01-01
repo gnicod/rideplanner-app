@@ -1,7 +1,7 @@
 import { crownTips, paintCrown, weatherSpruce } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
 import { treeModel } from '../../../packages/terrae-worlds/src/shared-scene/tree-models'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
-import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
+import { clipBatch, indexStageModel, stageDepth } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { ShadowBounds } from './shadow-bounds'
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
@@ -774,6 +774,99 @@ it('reuses camera instances for nearby solid houses and skips distant or translu
 })
 
 describe('Shared sun draws', () => {
+  it('restores a returning group after its range was overwritten by a larger first group', () => {
+    const { queue, light, camera, make } = stands()
+    const shadows = new RideShadows()
+    const a = make(10, .25, 3), b = make(20, .5, 6), c = make(30, .75, 6)
+    b.setColorAt(0, new THREE.Color('blue'))
+    c.setColorAt(3, new THREE.Color('red'))
+    for (const mesh of [a, b, c]) {
+      mesh.castShadow = true
+      shadows.prepare(mesh)
+    }
+    const show = (...groups: THREE.InstancedMesh[]) => {
+      queue.begin()
+      for (const mesh of groups) {
+        expect(mesh.intersectsFrustum(camera)).toBe(false)
+        expect(mesh.intersectsFrustum(light)).toBe(false)
+      }
+      queue.end()
+    }
+    show(a, b)
+    const [eye, sun] = queue.children as THREE.InstancedMesh[]
+    show(c)
+    expect(sun.instanceMatrix.array[3 * 16 + 12]).toBe(33)
+    show(a, b)
+    for (const draw of [eye, sun]) {
+      expect(draw.count).toBe(9)
+      expect(draw.instanceMatrix.array[3 * 16 + 12]).toBe(20)
+    }
+    expect(eye.instanceColor!.getZ(3)).toBe(1)
+    expect(eye.geometry.attributes.aFade.getX(3)).toBe(.5)
+    const version = sun.instanceMatrix.version
+    show()
+    show(a, b)
+    expect(sun.instanceMatrix.version).toBe(version)
+    queue.dispose()
+    shadows.dispose()
+  })
+
+  it('uses the same compact stone shadow for short stands and preserves camera seams', () => {
+    const { queue, light, camera } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.IcosahedronGeometry(1, 0)
+    model.computeVertexNormals()
+    const original = model.attributes.position
+    indexStageModel(model)
+    const depth = stageDepth(model)
+    expect(depth.attributes.position.count).toBe(12)
+    expect(depth.index!.count).toBe(original.count)
+    const released = vi.fn()
+    depth.addEventListener('dispose', released)
+    const material = new THREE.MeshLambertMaterial()
+    const rows = [2, 4].map(count => {
+      const row = new THREE.InstancedMesh(model, material, count)
+      row.castShadow = row.userData.caster = true
+      row.setColorAt(0, new THREE.Color('red'))
+      row.intersectsFrustum = () => true
+      clipBatch(row, light)
+      shadows.prepare(row)
+      queue.track(row)
+      return row
+    })
+    queue.begin()
+    for (const row of rows) {
+      expect(row.intersectsFrustum(camera)).toBe(false)
+      expect(row.intersectsFrustum(light)).toBe(false)
+    }
+    const [eye, sun] = queue.children as THREE.InstancedMesh[]
+    expect(eye.geometry.attributes.position).toBe(original)
+    expect(eye.geometry.index).toBe(model.index)
+    expect(sun.count).toBe(6)
+    expect(sun.geometry.attributes.position).toBe(depth.attributes.position)
+    for (let i = 0; i < original.count; i++) {
+      const at = sun.geometry.index!.getX(i)
+      expect(new THREE.Vector3().fromBufferAttribute(sun.geometry.attributes.position, at))
+        .toEqual(new THREE.Vector3().fromBufferAttribute(original, i))
+    }
+    const subset = new THREE.BufferGeometry().setAttribute('position', original).setIndex([0, 1, 2])
+    expect(stageDepth(subset)).toBe(subset)
+    subset.setIndex(model.index)
+    subset.setDrawRange(3, 6)
+    expect(stageDepth(subset)).toBe(subset)
+    subset.setDrawRange(0, Infinity)
+    subset.addGroup(0, 3)
+    expect(stageDepth(subset)).toBe(subset)
+    subset.clearGroups()
+    subset.morphAttributes.position = [original.clone()]
+    expect(stageDepth(subset)).toBe(subset)
+    queue.dispose()
+    shadows.dispose()
+    model.dispose()
+    expect(released).toHaveBeenCalledOnce()
+    expect(stageDepth(model)).toBe(model)
+  })
+
   it('keeps all caster poses and uploads colours and fade masks only for the camera', () => {
     const { queue, light, camera, make } = stands()
     const shadows = new RideShadows()
