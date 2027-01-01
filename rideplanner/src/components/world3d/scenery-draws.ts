@@ -117,17 +117,34 @@ function drawTips(draw: Mesh, detail: Geometry, eye: THREE.Vector3) {
   draw.addEventListener('dispose', () => tips.dispose())
 }
 
+// Only the index differs. Borrow the original buffers and keep every
+// visible triangle in its camera sector, including the animated face.
+// The sun uses its own silhouette and never passes through this path.
+function frontRowDepth(sector: Geometry, model?: Geometry) {
+  const corners = model?.userData.depthCorners
+  if (!(corners instanceof Uint16Array) || !sector.index ||
+    model?.attributes.position !== sector.attributes.position ||
+    model?.attributes.aPart !== sector.attributes.aPart) return sector
+  const view = new THREE.BufferGeometry()
+  view.setAttribute('position', sector.attributes.position)
+  view.setAttribute('aPart', sector.attributes.aPart)
+  view.setIndex(new THREE.BufferAttribute(sector.index.array.map(i => corners[i]), 1))
+  // Growing an instance buffer disposes the mesh but keeps its sector.
+  sector.addEventListener('dispose', () => view.dispose())
+  return view
+}
+
 function sceneryDepth(
   draw: Mesh,
   surface: THREE.MeshLambertMaterial,
   eye: THREE.Vector3,
   shared?: THREE.MeshLambertMaterial,
+  geo = draw.geometry instanceof StageBox ? draw.geometry.depth : draw.geometry,
 ) {
   const house = draw.geometry.hasAttribute('aPane')
   const crowd = !!surface.userData.crowdDepth
   const canopy = shared && !house && !crowd
   const depth = shared ?? depthMaterial(surface)
-  const geo = draw.geometry instanceof StageBox ? draw.geometry.depth : draw.geometry
   const cover = new THREE.InstancedMesh(geo, depth, 0)
   // Shader preparation runs before the first sector has been clipped.
   // Advertise the RGB instance layout even before the draw has a buffer.
@@ -531,7 +548,8 @@ export class SceneryDraws extends THREE.Group {
         g.userData.frontRow,
         g.userData.backRow,
         this.projection,
-        depth ? (draw) => sceneryDepth(draw, material, this.eye, depth.material) : undefined,
+        depth ? (draw) => sceneryDepth(draw, material, this.eye, depth.material,
+          frontRowDepth(draw.geometry, g.userData.frontRow)) : undefined,
       )
     }
     pages.push(page)

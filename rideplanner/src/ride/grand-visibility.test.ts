@@ -300,6 +300,31 @@ describe('Grand Tour rendering', () => {
     verify(main, view, ids.filter(i => x(i) >= 0))
   })
 
+  it('rechecks the world matrix for both stand passes and respects custom object tests', () => {
+    const row = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 12)
+    row.userData.caster = true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i - 6, 0, 0))
+      row.setColorAt(i, new THREE.Color())
+    }
+    const eye = look(0), sun = look(60)
+    clipBatch(row, sun)
+    const [main, depth] = row.children as THREE.InstancedMesh[]
+    for (const x of [0, 60, 0]) {
+      row.matrixWorld.makeTranslation(x, 0, 0)
+      expect(main.intersectsFrustum(eye)).toBe(x === 0)
+      expect(depth.intersectsFrustum(sun)).toBe(x === 60)
+    }
+    const reject = vi.spyOn(eye, 'intersectsObject').mockReturnValue(false)
+    expect(main.intersectsFrustum(eye)).toBe(false)
+    expect(reject).toHaveBeenCalledWith(main)
+    row.geometry.dispose()
+    row.material.dispose()
+    main.dispose()
+    depth.dispose()
+    row.dispose()
+  })
+
   it('checks the previous tree against each new eye and preserves the full transform for rotated rows', () => {
     const geo = new THREE.BoxGeometry()
     const trees = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 3)

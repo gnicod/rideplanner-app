@@ -31,6 +31,10 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
   // Only the main model becomes a shadow caster. The two camera models
   // can share each ring vertex directly, with separate normals at the caps.
   const triangles: number[] = []
+  // Ring walls are emitted before their caps. The depth pass can reuse
+  // a wall corner for the cap because position and joint ID are identical.
+  // Keep the separate normals and colours on the lit mesh.
+  const depthCorners: number[] = []
   const pos: number[] = [],
     colors: number[] = [],
     joints: number[] = [],
@@ -75,6 +79,13 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         if (id === 1 && y > .8) {
           const side = Math.abs(c)
           light *= 1 - .34 * side ** 6
+          if (close) {
+            // Shade the folds below each arm and the tucked side of
+            // the waist. Leave the chest clear for the club print.
+            if (y === 1.283) light *= 1.13 - .61 * side ** 4
+            if (y === 1.375) light *= 1.16 - .44 * side ** 4
+            if (y === .867) light *= .96 + .18 * Math.sin(3 * angle)
+          }
           if (y > 1.36) light *= .82
           if (close) {
             // Let the fabric bunch above the waistband. The outer
@@ -91,14 +102,21 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           // Keep the jaw narrower than the cheekbones. Round off
           // the temples and shade under the fringe or peak.
           if (close) {
-            if (y === 1.465) p.x *= .84
-            if (y === 1.635) light *= .77 + .17 * Math.abs(c)
-            if (y === 1.535) light *= .81 + .26 * Math.max(0, s)
+            if (y === 1.465) {
+              p.x *= .81
+              p.y += .014 * (1 - s)
+            }
+            if (y === 1.635) light *= .76 + .13 * Math.abs(c)
+            if (y === 1.535) light *= .81 + .31 * Math.max(0, s)
           }
           // A little warmth over each cheek, without tinting the jaw.
           if (y > 1.5 && y < 1.56) flush = Math.max(0, s) * Math.abs(c) * .32
         } else if (close && id === 2 && first[1] > 1.46) {
-          flush = .12 // tips of the ears and nose
+          flush = .21 // tips of the ears and nose
+          light *= y === first[1] ? .65 : .95
+        } else if (close && id === 2 && first[1] > 1.38 && first[1] < 1.4) {
+          // Occlusion under the jaw and reflected light from the jersey.
+          light *= y === first[1] ? .89 : .58
         } else if (visor) {
           // A curled peak and a dark underside. Keep it attached at the brow.
           p.y += .017 * s - .009 * c * c
@@ -106,16 +124,47 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         } else if (id === 3) {
           // Sink the crown seams and shade the two side panels.
           const seam = close && s > 0 && Math.abs(c) > .6 && Math.abs(c) < .8
-          if (seam) p.y -= .008
-          light *= seam ? .44 : s > .82 ? 1.24 : .68 + .18 * Math.max(0, s)
+          if (close && count === head) {
+            // A soft low cycling cap with a pinched seam and a band
+            // that dips behind the ears. Round off the flat top.
+            if (y === first[1]) {
+              p.y -= .035 * Math.max(0, -s)
+              light *= .57
+            } else if (y === last[1]) {
+              p.x *= .58
+              p.z = z + (p.z - z) * .67
+              p.y -= .009
+            } else {
+              p.y -= seam ? .016 : .008
+              p.x *= seam ? .975 : .995
+              light *= 1.15
+            }
+          }
+          light *= seam ? .39 : s > .82 ? 1.24 : .65 + .22 * Math.max(0, s)
         } else if (hair) {
           // Sweep the fringe across the forehead and taper behind the ears.
-          if (y === first[1]) p.y += .013 * c * Math.max(0, s) - .042 * Math.max(0, -s)
-          else {
-            p.x += .018 * Math.max(0, s)
-            p.z -= .016 * Math.max(0, s)
+          const fringe = Math.max(0, s)
+          if (y === first[1]) {
+            p.y += .022 * c * fringe - .068 * Math.max(0, -s)
+            if (close) {
+              p.y += .007 * Math.cos(5 * angle)
+              p.x *= 1.026
+              p.z -= .014 * fringe
+              light *= .52
+            }
+          } else {
+            p.x += .021 * fringe
+            p.z -= .017 * fringe
+            if (close) {
+              p.y += .009 * Math.sin(3 * angle) + .009 * fringe
+              p.x += .006 * Math.cos(4 * angle)
+              if (y === last[1]) {
+                p.x *= .77
+                p.z = z + (p.z - z) * .79
+              }
+            }
           }
-          light *= .83 + .28 * Math.sin(4 * angle + y * 12)
+          light *= 1.03 + .49 * Math.sin(4 * angle + y * 12)
         } else if (close && id === 6 && y >= 1.4) {
           // Follow the V at the neck with both edges of the ribbing.
           p.y -= .025 * Math.max(0, s) ** 2
@@ -174,6 +223,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           return
         }
         point[face] = joints.length
+        if (close) depthCorners.push(point.wall)
         triangles.push(point[face])
       }
       const { p, normal, a, flush } = point
@@ -453,7 +503,8 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         [0, 1.465, -0.094, 0.073, 0.086, 0.63],
         [0, 1.535, -0.061, 0.119, 0.127, 0.91],
         [0, 1.635, -0.062, 0.122, 0.137, 1],
-        [0, 1.709, -0.059, 0.098, 0.102, 0.69],
+        // The upper skull stays inside the crown as it tapers.
+        [0, close ? 1.682 : 1.709, -0.059, close ? 0.088 : 0.098, close ? 0.09 : 0.102, 0.69],
       ],
       head,
       2,
@@ -484,13 +535,13 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
       )
     if (close) {
       for (const sign of [-1, 1]) {
-        round(sign * 0.119, 1.564, -0.032, 0.023, 0.04, 0.025, 2, skin)
+        round(sign * 0.117, 1.566, -0.032, 0.018, 0.032, 0.022, 2, skin)
         // Tinted lenses with a narrow sky reflection and a wraparound temple.
         round(sign * 0.053, 1.596, -0.183, 0.055, 0.033, 0.024, 7, ink)
         round(sign * 0.052, 1.611, -0.205, 0.038, 0.007, 0.004, 8, '#5489a4', 4)
         link([sign * 0.092, 1.603, -0.186], [sign * 0.128, 1.611, -0.02], 0.011, 0.008, 9, ink)
       }
-      round(0, 1.562, -0.188, 0.02, 0.026, 0.027, 2, skin)
+      round(0, 1.559, -0.187, 0.016, 0.022, 0.023, 2, skin)
       round(0, 1.514, -0.181, 0.037, 0.015, 0.008, 10, '#602e2a')
       round(0, 1.52, -0.186, 0.027, 0.005, 0.006, 10, sole)
       if (clap) round(0, 1.594, 0.079, 0.093, 0.106, 0.08, 4, '#472d28')
@@ -573,6 +624,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
   g.setAttribute('aPart', new THREE.Float32BufferAttribute(joints, 1))
   if (triangles.length) g.setIndex(triangles)
   if (close) {
+    g.userData.depthCorners = Uint16Array.from(depthCorners)
     g.userData.crowdPose = poseCorner
     g.userData.clapping = clap
   }

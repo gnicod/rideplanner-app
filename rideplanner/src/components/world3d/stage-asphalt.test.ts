@@ -196,3 +196,23 @@ it('varies gravel without adding texture reads or sharing pigments between rides
     expect(road.fragmentShader).toContain('float rag = rpNoise(')
   }
 })
+
+it('beds gravel in local stone and keeps it off the city kerbs', () => {
+  for (const [region, { colours }] of Object.entries(REGIONAL_GROUND)) {
+    const road = roadShading(new THREE.MeshLambertMaterial())
+    const tile = stageAsphalt(road, undefined, roadGround(region))
+    const { uniforms, fragmentShader } = compile(road)
+    const chips = uniforms.stageChips.value as THREE.Color
+    const mineral = new THREE.Color(colours[2]).lerp(new THREE.Color(colours[3]), .62)
+    expect(chips.toArray()).toEqual(mineral.multiplyScalar(.81).toArray())
+    expect(fragmentShader).toContain('float grass = smoothstep(.19, .54')
+    expect(fragmentShader.match(/texture2D\(stageGrit,/g)).toHaveLength(6)
+    tile.dispose()
+    road.dispose()
+  }
+  const road = roadShading(new THREE.MeshLambertMaterial())
+  const tile = stageAsphalt(road, undefined, roadGround('city'))
+  expect(compile(road).fragmentShader).not.toContain('float grass = smoothstep(.19, .54')
+  tile.dispose()
+  road.dispose()
+})
