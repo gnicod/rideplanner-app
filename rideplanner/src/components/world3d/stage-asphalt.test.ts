@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import * as THREE from 'three'
+import { REGIONAL_GROUND, roadGround } from '../../../packages/terrae-worlds/src/shared-scene/regional-ground'
+import { GRAND_TOURS } from '../../ride/grand-tours'
 import { CLOUD_SHADOW, roadShading } from '@terrae/engine/scene'
 import { aggregateTile, stageAsphalt, stagePaving } from './stage-asphalt'
 
@@ -88,4 +90,85 @@ it('preserves unfamiliar margin and tone functions without partially rewriting t
   expect(s).not.toContain('vec4 stone = texture2D(stageGrit')
   expect(s).toContain('vec4 wear = texture2D(stageGrit, uv')
   road.dispose()
+})
+
+it('separates sealed patches and narrow splits without branching over screen derivatives', () => {
+  const road = roadShading(new THREE.MeshLambertMaterial())
+  const original = compile(road).fragmentShader
+  const s = stagePaving(original)
+  const width = s.indexOf('float edgeWidth = clamp(fwidth(')
+  const fill = s.indexOf('if (key >= .77)')
+  const cut = s.indexOf('else if (key >= .54 && key < .74)')
+  const end = s.indexOf('float grit = ', cut)
+  expect(width).toBeGreaterThan(0)
+  expect(fill).toBeGreaterThan(width)
+  expect(cut).toBeGreaterThan(fill)
+  expect(end).toBeGreaterThan(cut)
+  expect(s.slice(fill, cut)).toContain('seal = (')
+  expect(s.slice(fill, cut)).toContain('bead = (')
+  expect(s.slice(cut, end)).toContain('crack = (')
+  expect(s.slice(fill, end)).not.toMatch(/fwidth|dFdx|dFdy|texture|\bstep\(/)
+  // A new engine may change either the activation range or the kind
+  // of sample in the patch. Preserve the complete original repair then.
+  for (const alternate of [
+    original.replace('step(.77, key)', 'step(.8, key)'),
+    original.replace('float jog = abs(', 'float jog = fwidth('),
+  ]) {
+    const changed = stagePaving(alternate)
+    const panel = (shader: string) => shader.slice(shader.indexOf('float station = uv.y'), shader.indexOf('float grit = ')).trimEnd()
+    expect(panel(changed)).toBe(panel(alternate))
+  }
+  road.dispose()
+})
+
+it('shares shoulder colours with all stage and world palettes and leaves unknown sites alone', () => {
+  for (const [region, profile] of Object.entries(REGIONAL_GROUND))
+    expect(roadGround(region)).toBe(profile.colours)
+  const roads = GRAND_TOURS.flatMap(tour => tour.stages)
+  expect(roads).toHaveLength(42)
+  for (const { style } of roads) expect(roadGround(style.biome)).toBeDefined()
+  expect(roadGround('uluru')).toBe(roadGround('outback'))
+  expect(roadGround('gardena')).toBe(roadGround('dolomites'))
+  expect(roadGround('galibier')).toBe(roadGround('alps'))
+  expect(roadGround('massif')).toBe(roadGround('catalunya'))
+  expect(roadGround('cingles')).toBe(roadGround('catalunya'))
+  expect(roadGround('city')).toBe('city')
+  expect(roadGround('toString')).toBeUndefined()
+  expect(roadGround()).toBeUndefined()
+})
+
+it('varies gravel without adding texture reads or sharing pigments between rides', () => {
+  function surface(id?: string) {
+    const road = roadShading(new THREE.MeshLambertMaterial())
+    const tile = stageAsphalt(road, undefined, roadGround(id))
+    const { uniforms, fragmentShader } = compile(road)
+    const key = road.customProgramCacheKey()
+    const bank = uniforms.stageVerge.value as THREE.Color
+    expect(compile(road).uniforms.stageVerge.value).toBe(bank)
+    const reads = fragmentShader.match(/texture2D\(stageGrit,/g)?.length
+    tile.dispose()
+    road.dispose()
+    return { key, fragmentShader, bank, reads }
+  }
+  const ordinary = surface()
+  const inland = surface('outback')
+  const firs = surface('japan')
+  const city = surface('city')
+  expect(inland.key).toBe(firs.key)
+  expect(inland.bank.r).toBeGreaterThan(inland.bank.g * 2)
+  expect(firs.bank.g).toBeGreaterThan(firs.bank.r)
+  expect(inland.fragmentShader).toBe(firs.fragmentShader)
+  expect(city.key).not.toBe(firs.key)
+  expect(city.fragmentShader).toContain('float arris = ')
+  expect(city.fragmentShader).not.toContain('float gravel = smoothstep(.08, .37')
+  expect(ordinary.key).not.toBe(firs.key)
+  expect(ordinary.fragmentShader).toContain('vec3 bank = mix(vec3(')
+  expect(firs.fragmentShader).toContain('vec3 bank = mix(stageShoulder, stageVerge, verge)')
+  expect(ordinary.reads).toBe(6)
+  for (const road of [inland, firs, city]) {
+    expect(road.reads).toBe(ordinary.reads)
+    expect(road.fragmentShader).toContain('float joint = ')
+    expect(road.fragmentShader).toContain('float gutter = ')
+    expect(road.fragmentShader).toContain('float rag = rpNoise(')
+  }
 })

@@ -1373,3 +1373,81 @@ For moving rides, compare independent builds at 30 FPS with Ultra, full post-pro
 The short GPU samples disagreed with the longer climb tests. Repeating the fixed poses saved 0.71 ms at Mende and 0.84 ms at Laruns in the median main-scene draw. A separate three-way test projected the sunlight at each vertex and interpolated across the triangles. Over 30 queries per variant in six scenes, the vertex version averaged 17.42 ms, compared with 17.13 ms per fragment and 17.95 ms with the old lighting. It also introduced small interpolation differences. The per-fragment projection stays.
 
 Across the six moving rides at 1408 × 792 the average dropped by 0.19 FPS and the proportion of frames over 50 ms rose from 1.35% to 2.19%. In the longer climb repeat, Mende lost 0.14 FPS and Laruns gained 0.32 FPS. At 1080p the four rides gained 0.10 FPS overall. These runs show a lighting improvement with mixed performance. A steady 30 FPS still needs shorter slow frames. Keep the 33.3 ms target, the full race field and the same visual settings when comparing further work.
+
+## Road repairs and regional shoulders
+
+The road shader evaluated a rectangular patch, its tar rim and a narrow repaired crack for every asphalt fragment. The authored hash makes these features mutually exclusive. Keep the existing hash, widths, feathering, weather and per-panel placement. Evaluate the screen-space width before diverging. A key of at least 0.77 needs the patch and rim. A key in [0.54, 0.74) needs the crack. All other keys skip both. A different shader layout or a derivative inside a candidate branch keeps the original calculation.
+
+The Outback previously had the same olive shoulder as green pastures. Use the landscape’s two ground colours and two rock colours to mix the gravel once when creating the material. The inner edge retains the tint supplied by the mesh. City stages have a stone lip, gutter and transverse slab joints. Existing pavement and cobbled sections are preserved. Routes with no terrain profile keep the engine’s bank colour. The change uses the same geometry, the same aggregate tile and the same number of texture reads.
+
+### Separate the rendering shortcut from the new colours
+
+Use the Ultra rider camera in summer at 1408 × 792 on Intel HD Graphics 620. For the 42 short courses take the benchmark position and 55 m before the line. Use 36% and 69% in the Alps, Costa Brava, Japan, Jura, Norway, Outback and Tuscany. Freeze the simulation tick and shadow map. Compare the four HDR channels before post-processing, then render the same revision again to measure repeatability.
+
+The first comparison includes the new colours. The second keeps the new colours and evaluates every repair as a reference. The camera checks cover two positions in each ride. The previous and updated builds had matching recorded counts of roadside spectators, placards, bells, campers and trees for every route. Racer counts within camera range matched at both positions, including time trials.
+
+| Area | Poses | HDR pixels | Changed by update | Changed by branching alone | Changed on repeat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Giro | 42 | 46,835,712 | 1,839,586 | 533 | 0 |
+| Tour | 42 | 46,835,712 | 1,841,537 | 369 | 0 |
+| Free ride | 14 | 15,611,904 | 872,260 | 37 | 0 |
+| Total | 98 | 109,283,328 | 4,553,383 | 939 | 0 |
+
+The largest channel difference from branching was 0.000244. The repeat maximum was 0.000000. The authored Paris street covered the generic shoulder in both sampled views.
+
+### Measure the visible road on its own
+
+Hold the camera, simulation and sun map fixed at 1920 × 1080. Use a WebGL timer query around each main-camera draw of the base road material. Sum the visible road sections within each sample. The separate paint strips and full-screen effects are outside these queries. Rotate the first variant on every iteration for 27 samples per variant. The middle column of timings shows the new palette with the previous repair shader.
+
+| Route | Draws | Previous road in ms | Regional colours in ms | Regional colours with repair branches in ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 1 | 2.064 | 2.066 | 1.925 |
+| Alps | 14 | 3.538 | 3.500 | 3.353 |
+| Ossau · Laruns | 1 | 2.087 | 2.078 | 1.954 |
+| Norway | 15 | 2.987 | 2.966 | 2.888 |
+| Carnia · Monte Zoncolan | 1 | 2.025 | 2.016 | 1.893 |
+| Japan | 6 | 3.001 | 3.022 | 2.846 |
+| Monza → Milano | 1 | 2.376 | 2.349 | 2.201 |
+| Outback | 5 | 3.662 | 2.976 | 3.002 |
+
+All eight poses had lower medians than the previous road. The median of the eight differences was 0.147 ms. In the Outback the palette-only sample was faster than the version with both changes. The other seven views improved when skipping unused repair work.
+
+In separate experiments, compiling only asphalt changed rendered pixels and made little difference to total scene time. Grouping all six FXAA search steps increased the mean of the per-view medians from 3.48 to 4.04 ms across eight 1080p scenes. Keep the existing surface selection and antialiasing.
+
+### Check frame pacing on moving rides
+
+Use the production review bundles with Ultra detail, full post-processing, 4096² sun shadows, a 30 FPS cap and live audio. Compare the same camera and location in the 20-minute courses with 40 riders on race days. Verify identical spectator inventories and output dimensions. Use Chrome display intervals and omit GPU timers while riding. Pool the intervals within each group.
+
+At 1408 × 792 take 7.8 seconds per route after 2.5 seconds of warmup. Rotate the order of three variants across the six rides. In the results files `old` is the previous road, `new` is the updated road, and `bound` is an experimental scheduler with the updated road. The experiment anchored scheduling to the browser’s refresh timestamp with at most 8 ms of correction, keeping at least 22 ms between draw starts. It ran at 29.65 FPS with 2.31% of display intervals over 50 ms, compared with 29.70 FPS and 1.51% on the existing scheduler. Keep the existing scheduler.
+
+The 1080p runs alternate build order and sample 7.5 seconds after 2.5 seconds of warmup. Repeat the three climbs at 1408 × 792 with build order reversed, 3.9 seconds of warmup and 17.2 seconds of measurement. For Mende and Norway at 1080p reverse the first run’s order and record another 17.3 seconds after 4.2 seconds of warmup. Keep the repeats separate. Weather and the course are fixed. Clock frequency and browser scheduling still vary between runs.
+
+| Sample | FPS before → after | p95 display interval in ms | Intervals over 50 ms |
+| --- | ---: | ---: | ---: |
+| 1408 × 792, combined | 29.15 → 29.70 | 46.70 → 43.62 | 2.65% → 1.51% |
+| 1408 × 792, races | 28.81 → 29.58 | 47.70 → 44.40 | 2.82% → 2.02% |
+| 1408 × 792, free rides | 29.50 → 29.82 | 45.01 → 42.39 | 2.47% → 1.00% |
+| 1408 × 792, Mende | 28.46 → 29.02 | 48.87 → 47.14 | 4.50% → 3.54% |
+| 1408 × 792, Laruns | 29.42 → 29.88 | 44.58 → 41.76 | 0.87% → 1.72% |
+| 1408 × 792, Monte Zoncolan | 28.55 → 29.85 | 48.49 → 42.81 | 3.15% → 0.86% |
+| 1408 × 792, Norway | 29.23 → 29.51 | 45.94 → 44.42 | 2.20% → 1.30% |
+| 1408 × 792, Alps | 29.70 → 30.08 | 44.75 → 40.44 | 2.16% → 1.28% |
+| 1408 × 792, Japan | 29.56 → 29.86 | 45.85 → 42.29 | 3.04% → 0.43% |
+| 1920 × 1080, combined | 24.08 → 23.47 | 57.61 → 58.67 | 17.36% → 20.94% |
+| 1920 × 1080, races | 24.42 → 23.57 | 57.16 → 58.27 | 15.89% → 21.02% |
+| 1920 × 1080, free rides | 23.74 → 23.37 | 57.75 → 60.81 | 18.87% → 20.86% |
+| 1920 × 1080, Mende | 25.09 → 24.08 | 56.64 → 56.24 | 16.49% → 20.00% |
+| 1920 × 1080, Laruns | 23.74 → 23.05 | 58.37 → 58.66 | 15.25% → 22.09% |
+| 1920 × 1080, Norway | 22.73 → 22.64 | 61.59 → 64.00 | 22.94% → 22.94% |
+| 1920 × 1080, Alps | 24.76 → 24.10 | 53.96 → 56.71 | 15.14% → 18.89% |
+| 1408 × 792 repeat, combined | 29.41 → 29.22 | 44.67 → 46.42 | 1.65% → 2.39% |
+| 1408 × 792 repeat, Mende | 29.65 → 29.30 | 44.01 → 47.76 | 0.98% → 2.58% |
+| 1408 × 792 repeat, Laruns | 29.55 → 29.33 | 44.30 → 45.39 | 1.97% → 1.59% |
+| 1408 × 792 repeat, Monte Zoncolan | 29.03 → 29.05 | 45.53 → 47.16 | 2.00% → 3.01% |
+| 1920 × 1080 repeat, combined | 23.54 → 23.83 | 58.87 → 57.72 | 20.79% → 17.84% |
+| 1920 × 1080 repeat, Mende | 23.99 → 24.47 | 57.73 → 56.49 | 19.81% → 14.89% |
+| 1920 × 1080 repeat, Norway | 23.09 → 23.20 | 59.23 → 58.89 | 21.80% → 20.95% |
+
+The six short laptop rides improved by 0.55 FPS and had fewer intervals over 50 ms, but the longer climbs lost 0.19 FPS and had more long gaps. Mende was particularly variable. The longer ride on the updated road averaged 842 MHz on the GPU, compared with 911 MHz before. On Monte Zoncolan the GPU ran faster in the updated build, yet the 95th percentile still worsened. Record both temperature and clock alongside each result.
+
+At 1080p the four short runs lost 0.61 FPS. In the reverse-order retest on Mende and Norway the combined result gained 0.29 FPS, with fewer frames over 50 ms but a longer worst frame in Norway. The native panel remains below 30 FPS. The measurable benefit is a lower cost for rendering the road in the eight fixed views. A steadier ride still needs more time saved across the rest of the frame.

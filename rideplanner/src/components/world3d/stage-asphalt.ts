@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { roadGround } from '../../../packages/terrae-worlds/scenery'
 import { withCloudShadow } from '@terrae/engine/scene'
 
 // One tile for the full stage. Each channel has a different grain size.
@@ -77,19 +78,87 @@ const filteredTone = `float roadTone(vec2 w) {
   return (.965 + flecks * .07) * (.965 + tone * .07);
 }`
 
+// Patches and repaired cracks use disjoint intervals of the same hash.
+// Let an entire unpatched road panel skip both. Derivatives must stay
+// above the branch. Keep the engine's distances for both panel lengths.
+function panelRepair(source: string) {
+  const seam = source.indexOf('float seam = max(')
+  const width = source.indexOf('float edgeWidth = clamp(fwidth(')
+  const seal = source.indexOf('float seal = ')
+  const bead = source.indexOf('float bead = ')
+  const split = source.indexOf('float splitY = ')
+  const crack = source.indexOf('float crack = ')
+  const panel = ' * step(0.77, key);'
+  const rim = ' * step(.77, key);'
+  const gap = ' * step(.54, key) * (1. - step(.74, key))'
+  if (seam < 0 || width <= seam || seal <= width || bead <= seal || split <= bead || crack <= split ||
+      !source.slice(seal, bead).includes(panel) || !source.slice(bead, split).includes(rim) ||
+      !source.slice(crack).includes(gap) || /fwidth|dFdx|dFdy|texture/.test(source.slice(seam, width) + source.slice(seal)))
+    return source
+
+  const patch = source.slice(seam, width) + source.slice(seal, split)
+    .replace('float seal =', 'seal =').replace('float bead =', 'bead =')
+    .replace(panel, ';').replace(rim, ';')
+  const line = source.slice(split).replace('float crack =', 'crack =').replace(gap, '')
+  return source.slice(0, seam) + source.slice(width, seal) + `
+    float crack = 0., seal = 0., bead = 0.;
+    if (key >= .77) {
+      ${patch}
+    } else if (key >= .54 && key < .74) {
+      ${line}
+    }
+    `
+}
+
+type Ground = ReturnType<typeof roadGround>
+
+// Work in linear light. The bank multiplies the mesh's shoulder colour,
+// so the warm stone supplied by some courses stays visible. Its pebbles
+// use reflected colour directly. Both are uniform for the whole ride.
+function shoulderColours(ground?: Ground) {
+  const inner = new THREE.Color(.74, .71, .66)
+  const outer = new THREE.Color()
+  const chip = new THREE.Color(.38, .32, .25)
+  if (ground === 'city') {
+    outer.setRGB(.63, .63, .67)
+  } else if (ground) {
+    const [shade, sun, dark, light] = ground
+    const mineral = new THREE.Color(dark).lerp(new THREE.Color(light), .62)
+    const cover = new THREE.Color(shade).lerp(new THREE.Color(sun), .51)
+    outer.copy(cover).lerp(mineral, .26).multiplyScalar(1.54)
+    inner.lerp(mineral.multiplyScalar(1.47), .53)
+    chip.lerp(new THREE.Color(light), .76)
+  }
+  return { stageShoulder: { value: inner }, stageVerge: { value: outer }, stageChips: { value: chip } }
+}
+
 // Keep the gutter and transverse joints. Use the same stone size in
 // every landscape while retaining the local shoulder colour and any
 // authored paving. The coarser layer breaks up the gravel line in patches.
-function weatherMargin(source: string) {
+function weatherMargin(source: string, ground: Ground) {
   const dust = source.indexOf('float dust = rpHash(floor(vRoadW.xz * 12.))')
   const gutter = source.indexOf('float gutter = ', dust)
-  const bank = source.indexOf('diffuseColor.rgb *= bank * (', gutter)
+  const bed = source.indexOf('vec3 bank = mix(', gutter)
+  const bank = source.indexOf('diffuseColor.rgb *= bank * (', bed)
   const end = source.indexOf(';', bank)
   // Both supported engine revisions have this gutter and bank but
   // different verge widths. Skip the entire change on another layout.
-  if (dust < 0 || gutter <= dust || bank <= gutter || end <= bank ||
+  if (dust < 0 || gutter <= dust || bed <= gutter || bank <= bed || end <= bank ||
     !source.slice(dust, gutter).includes('float verge = smoothstep(') ||
     !source.slice(bank, end).endsWith('- .18 * joint)')) return source
+
+  const bankColour = ground ? 'vec3 bank = mix(stageShoulder, stageVerge, verge);' : source.slice(bed, bank)
+  const dressing = ground === 'city' ? `
+    // A sawn kerb catches light along its top arris. Dirt darkens
+    // the foot of the kerb, and the original slab cuts cross it.
+    float arris = 1. - smoothstep(.008, .041 + spread, abs(side - .209));
+    vec3 paving = diffuseColor.rgb * bank;
+    diffuseColor.rgb = paving * (.84 + .16 * seam + .19 * pebbles + .22 * wash
+      - .33 * gutter + .24 * arris - .29 * joint);` : `
+    float gravel = smoothstep(.08, .37, pebbles + wash * .41);
+    vec3 chips = mix(diffuseColor.rgb, stageChips, .34);
+    vec3 bed = mix(diffuseColor.rgb * bank, chips, gravel * .89);
+    diffuseColor.rgb = bed * max(.18, .54 + .46 * seam + .59 * pebbles + .32 * wash - .21 * gutter - .18 * joint);`
 
   return source.slice(0, dust) + `
   vec4 stone = texture2D(stageGrit, vRoadW.xz * .133) - .5;
@@ -98,15 +167,12 @@ function weatherMargin(source: string) {
   float wash = silt.g * .72 + stone.b * .5;
   float seam = smoothstep(.0, .18, side + .085 * pebbles);
   float verge = smoothstep(.18, .79, side + pebbles * .47 + wash * .82);
-  ` + source.slice(gutter, bank) + `float gravel = smoothstep(.08, .37, pebbles + wash * .41);
-    vec3 chips = mix(diffuseColor.rgb, vec3(.38, .32, .25), .34);
-    vec3 bed = mix(diffuseColor.rgb * bank, chips, gravel * .89);
-    diffuseColor.rgb = bed * max(.18, .54 + .46 * seam + .59 * pebbles + .32 * wash - .21 * gutter - .18 * joint);` + source.slice(end + 1)
+  ` + source.slice(gutter, bed) + bankColour + dressing + source.slice(end + 1)
 }
 
 // Keep the engine's cuts, repairs, wet reflections, winter verges and
 // non-asphalt surfaces. Ignore unrecognised or unpainted shader variants.
-export function stagePaving(source: string) {
+export function stagePaving(source: string, ground?: Ground) {
   const start = source.indexOf('vec3 roadSurface(float id, vec2 uv, float halfW, vec3 asph, vec2 w) {')
   const brush = source.indexOf('float brush = ', start)
   const cuts = source.indexOf('float station = uv.y / ', brush)
@@ -120,8 +186,8 @@ export function stagePaving(source: string) {
   return (0.965 + gr * 0.07) * (0.965 + 0.07 * rpNoise(w / 28.0)); }`,
     filteredTone,
   )
-  return 'uniform sampler2D stageGrit;\n' + prefix + aggregate
-    + source.slice(cuts, grit) + relief + weatherMargin(source.slice(finish))
+  return 'uniform sampler2D stageGrit;\nuniform vec3 stageShoulder, stageVerge, stageChips;\n' + prefix + aggregate
+    + panelRepair(source.slice(cuts, grit)) + relief + weatherMargin(source.slice(finish), ground)
 }
 
 // The marking strips already have paint colour and broad fading per
@@ -152,15 +218,18 @@ function roadPaint(lines: THREE.Material, texture: THREE.DataTexture) {
   }
 }
 
-export function stageAsphalt(material: THREE.Material, lines?: THREE.Material) {
+export function stageAsphalt(material: THREE.Material, lines?: THREE.Material, ground?: Ground) {
   const before = material.onBeforeCompile
   const key = material.customProgramCacheKey()
   const texture = aggregateTile()
   if (lines) roadPaint(lines, texture)
-  material.customProgramCacheKey = () => key + '/stage-asphalt'
+  const palette = shoulderColours(ground)
+  const suffix = ground === 'city' ? '-kerb' : ground ? '-local' : ''
+  material.customProgramCacheKey = () => key + '/stage-asphalt' + suffix
   material.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)
-    shader.fragmentShader = stagePaving(shader.fragmentShader)
+    shader.fragmentShader = stagePaving(shader.fragmentShader, ground)
+    Object.assign(shader.uniforms, palette)
     shader.uniforms.stageGrit = { value: texture }
   }
   return texture

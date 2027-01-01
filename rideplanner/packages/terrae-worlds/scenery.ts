@@ -3,3 +3,4 @@ export { type ScenicStyle, type StageStyle, scenicLandscape } from './src/shared
 export { SCENIC_FOG, scenicAmount, scenicLight, scenicDaylight, livingLight } from '@terrae/engine/scene-kit'
 export { tourAtmosphere } from './src/shared-scene/tour-atmosphere'
 export { CameraInstances } from './src/shared-scene/tour-visibility'
+export { roadGround } from './src/shared-scene/regional-ground'

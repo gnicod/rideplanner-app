@@ -78,3 +78,19 @@ export const REGIONAL_GROUND: Record<LivingRegion, Profile> = {
 export function groundProfile(id: string) {
   return Object.hasOwn(REGIONAL_GROUND, id) ? REGIONAL_GROUND[id as LivingRegion] : undefined
 }
+
+// The stage supplies a region directly. Standalone scenic courses use
+// their older route names. Ordinary GPS ribbons have no authored region.
+const scenicGround: Record<string, LivingRegion> = {
+  gardena: 'dolomites', galibier: 'alps', uluru: 'outback',
+  chalain: 'jura', herisson: 'jura', clairvaux: 'jura', sapins: 'jura',
+  faucille: 'jura', baume: 'jura', cingles: 'catalunya',
+  massif: 'catalunya', coast: 'catalunya', maresme: 'catalunya', garraf: 'catalunya',
+  montserrat: 'catalunya', tossa: 'catalunya', montseny: 'catalunya',
+}
+
+export function roadGround(id?: string) {
+  if (!id) return undefined
+  if (id === 'city') return 'city' as const
+  return groundProfile(Object.hasOwn(scenicGround, id) ? scenicGround[id] : id)?.colours
+}

@@ -52,7 +52,7 @@ import { buildTraffic } from '../../../packages/terrae-cycling/riders'
 // terrain mesh per chunk, one far layer, road/houses/trees in culled cells, a cap on houses and
 // trees per chunk and tier, no shadows but the rider's, pixel ratio capped.
 
-import { scenicLandscape, openWorldLandscape, SCENIC_FOG, scenicDaylight } from '../../../packages/terrae-worlds/scenery'
+import { roadGround, scenicLandscape, openWorldLandscape, SCENIC_FOG, scenicDaylight } from '../../../packages/terrae-worlds/scenery'
 import { livingWeek } from '../../lib/free-ride/living-week'
 import { nightOfSpec, nightWeather, v2NightLightForSpec, ShaderWarm, snapShadowCentre, type CameraMode } from '@terrae/engine/graphics'
 import { BodyMeter, BUDGET_FLOOR_MS, FRAME_TARGET_MS, type RoutePoint, hiresTemplate, setEngineDebug } from '@terrae/engine/core'
@@ -555,7 +555,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   // The asphalt and sky belong to the ride renderer. Keep local weather,
   // biomes and route-specific landmarks independent of the surface style.
   const detailedRide = !!stageSky || theme === RIDE_THEME
-  if (detailedRide) own(stageAsphalt(mats.ourBase, mats.ourOver))
+  if (detailedRide) {
+    const biome = opts.openWorld?.world.def.id ?? (typeof opts.scenic === 'object' ? opts.scenic.biome : opts.scenic)
+    own(stageAsphalt(mats.ourBase, mats.ourOver, roadGround(biome)))
+  }
   // One material tag for procedural foliage leaf textures without touching bareCrowns source
   mats.tree.userData.isFoliage = true
   const tiles = new TileStore(route.proj, opts.endpoints)
