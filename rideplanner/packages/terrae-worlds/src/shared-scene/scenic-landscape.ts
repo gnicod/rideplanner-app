@@ -1,3 +1,4 @@
+import { timberFinish } from './timber'
 import { RidgeCover } from './ridge-cover'
 import { branchTile } from './branch-tile'
 import { galleryShift } from '../../portet-profile'
@@ -303,6 +304,7 @@ export function scenicLandscape(
   const { leaves, solidLeaves } = canopyPair(toon, paintLeaves, city)
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
   const hero = heroMaterial(toon, false, terrainPaint || undefined)
+  const wood = terrainPaint && timberFinish(withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true))), terrainPaint)
   const vergeStone = heroMaterial(toon, false, terrainPaint || undefined, true)
   const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
   const monument = typeof setting === 'object' ? setting.landmark : undefined
@@ -1127,7 +1129,7 @@ export function scenicLandscape(
   function flush(parent: THREE.Group, mid?: number) {
     for (const [shape, props] of batch) {
       const tree = ['oak-far', 'jura-spruce-far', 'arolla', 'jura-spruce', 'wind-larch', 'parasol-far', 'parasol', 'cypress', 'spruce', 'beech', 'broadleaf', 'gum', 'ghost-gum-far', 'palm', 'olive', 'holm-oak', 'fir', 'poplar'].includes(shape)
-      const material = roadsideStone(shape) ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
+      const material = wood && shapes[shape].hasAttribute('aTimber') ? wood : roadsideStone(shape) ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
         : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
@@ -2845,6 +2847,7 @@ export function scenicLandscape(
       paving?.dispose()
       contacts.dispose()
       hero.dispose()
+      if (wood) wood.dispose()
       vergeStone.dispose()
       terrainPaint?.dispose()
       branchPaint?.dispose()

@@ -1144,3 +1144,54 @@ Jura was slower on the first pass. Repeat Jura, Laruns and Mende at 1408 × 792 
 The reliable gain here is less hidden geometry in the free rides. The change in delivered frames is small relative to the variation between runs. On crowded stages most vegetation was already clipped. For the next performance pass separate the GPU cost of visible geometry and shading from CPU submission and Chrome presentation delays. Keep measuring the slower frames against 33.3 ms.
 
 The timed and full-gallery runs preceded a public re-export and an import alias for the Three.js helper. The final bundle has a different hash. Recheck Norway, the Alps, Jura, Laruns, Mende, Zoncolan and Paris on that bundle. Each had the same census, camera triangle count and draw count as the timed build at the same marker, with no changed pixels when toggling the filter in that bundle.
+
+## Batch distant terrain and weather the timber
+
+An extra terrain depth pass helped some views and hurt others on the HD 620. The free-ride renderer had another cost we could remove. It submitted each visible 800 m cell separately even when dozens of cells shared one material.
+
+Keep the terrain at both original resolutions, including the skirts, colours and normals. Store the vertices of each arriving cell in a reusable slot. Test the original boxes against the camera after applying the ride origin. Assemble the visible triangles in depth order and upload only the changed span of indices. Do this even if the number of tiles stays constant. A swap between the two grid sizes can shift every following offset. Keep the fine mesh separate for stream cutouts and band clipping.
+
+The first version changed 67 pixels in the Alps because overlapping surfaces can tie in depth. Sorting the coarse tiles near to far resolved those differences in the test views. A long seek can temporarily fill a page, so another page can receive the incoming tiles. Retired slots become available again. A 289-slot page reserves about 5.7 MiB for vertex and index arrays before counting the per-tile CPU index copies and driver storage.
+
+### What changes in both types of ride
+
+Free rides and races share the regional cedar, bamboo, chestnut and pasture gate models. Their new finish follows each post, plank and diagonal brace. Metal bands and fasteners keep their own paint. The shader reuses the terrain atlas with a local projection and a stable offset per placement. The three distance levels share the grain attribute. There is no extra geometry pass. Races use a continuous terrain ribbon, so the tile batching applies only to free rides.
+
+### Frozen camera check
+
+Hold the updated art, camera, shadows and animation fixed. Compare each original terrain mesh with the batched draw in the same frame. Read back all four HDR channels before tone mapping, including a second control read. For each of Norway, the Alps, Japan, Jura, the Outback and Tuscany, capture 36% and 69% of the route at 1920 × 1080.
+
+| Sum of 12 views | Separate tiles | Batched tiles |
+| --- | ---: | ---: |
+| Distant terrain draws | 668 | 13 |
+| Main camera draws | 1,607 | 952 |
+| Distant terrain triangles | 384,480 | 384,480 |
+| All camera triangles | 3,469,060 | 3,469,060 |
+
+None of the 24,883,200 pixels changed when switching the terrain path. The 40.76% reduction in camera draws excludes the shadow pass. The separate visual comparison includes the intentional change to the wood finish.
+
+### Moving benchmark
+
+Compare the previous local build and this full update on Intel HD Graphics 620. Use the [mixed benchmark](README.md#shared-renderer-benchmark) with FRAME_RATE=30, DISPLAY_TRACE=1, DETAIL=ultra, POST=full, RIDE_AUDIO=1 and 4096 px shadows. Alternate the build order by route. Check the actual buffer sizes, rider counts and scenery inventories for every pair. Use 2.5 seconds of warm-up before each timed section.
+
+The 1408 × 792 samples ran for 7.5 seconds each on the Alps, Laruns, Norway, Mende, Japan, Jura, the Outback and Tuscany. The 1920 × 1080 samples ran for 7 seconds each on Norway, the Alps, Japan and Jura. Pool displayed frame intervals by group. Draw work includes time in the driver. Scene calls include shadows.
+
+| Chrome display | FPS | p95 gap (ms) | Over 50 ms (%) | Median draw work (ms) | Mean scene calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 792p · Free rides | 29.57 → 29.53 | 44.74 → 43.96 | 1.73 → 1.36 | 9.9 → 8.5 | 176.8 → 126.5 |
+| 792p · Races | 28.33 → 28.51 | 49.05 → 50.17 | 4.72 → 5.16 | 12.4 → 11.8 | 204.0 → 204.0 |
+| 792p · All | 29.26 → 29.27 | 45.83 → 45.72 | 2.45 → 2.28 | 10.5 → 9.5 | 183.6 → 145.9 |
+| 1080p · Free rides | 24.70 → 24.60 | 56.48 → 56.31 | 15.80 → 14.10 | 12.9 → 12.6 | 183.2 → 133.2 |
+
+Mende was slower on the first pass. The Alps had a longer maximum frame gap. Repeat Mende, the Alps and Laruns with the build order reversed. Pool both passes below.
+
+| Chrome display | FPS | p95 gap (ms) | Over 50 ms (%) | Median draw work (ms) | Mean scene calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 792p · Mende | 29.33 → 29.18 | 45.22 → 47.51 | 1.59 → 4.12 | 12.7 → 12.8 | 211.5 → 212.0 |
+| 792p · Laruns | 28.32 → 28.77 | 49.05 → 47.52 | 4.49 → 2.33 | 12.8 → 13.3 | 195.5 → 195.5 |
+| 792p · Alps | 29.35 → 29.52 | 44.69 → 46.12 | 2.05 → 2.04 | 10.3 → 12.6 | 187.0 → 133.0 |
+| 792p · Races combined | 28.83 → 28.98 | 47.45 → 47.51 | 3.01 → 3.23 | 12.8 → 13.1 | 203.5 → 203.8 |
+
+Mende measured 29.25 → 28.74 FPS in the first pair and 29.41 → 29.61 FPS in the second. Its longest gap went from 58.95 to 71.00 ms. Across the two runs, the share of gaps over 50 ms rose from 1.59% to 4.12% on Mende and fell from 4.49% to 2.33% on Laruns. Both race views retained all 40 riders. These runs include variation in GPU clock and thermal throttling. Avoid attributing a race timing change to the free-ride terrain code.
+
+At 1408 × 792 on the six free rides, median draw work fell from 9.9 to 8.5 ms. The longest gap grew from 71.20 to 84.45 ms. At 1920 × 1080 across four free rides the proportion above 50 ms fell from 15.8% to 14.1%, with a small decline in mean frame rate. A reduction in calls does not translate directly into a faster displayed frame. Keep measuring display intervals and draw work independently. These measurements do not establish a stable 30 FPS lock.

@@ -1,3 +1,5 @@
+import { timberFinish } from './timber'
+import { horizonTiles, type HorizonTile } from './horizon-tiles'
 import { clipGrid } from './grid-visibility'
 import { blossomDrift } from './blossom-drift'
 import { fjordFerry } from './fjord-ferry'
@@ -214,10 +216,12 @@ export function openWorldLandscape(
   }
   const brushwork = paintHillsides(land, w.def.id)
   const hero = heroMaterial(toon, false, brushwork)
+  const wood = brushwork && timberFinish(withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true))), brushwork)
   const vergeStone = heroMaterial(toon, false, brushwork, true)
   const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
   if (snowyRegion) {
     snowy(hero, 0.56, caps, true)
+    if (wood) snowy(wood, 0.32, caps, true)
     snowy(vergeStone, 0.32, caps, true)
     if (frontage) snowy(frontage, 0.56, caps, true)
   }
@@ -317,7 +321,7 @@ export function openWorldLandscape(
   const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare)
   const highRoad = highRoadScene(root,w,H,living.plan)
 
-  function tileMesh(ix: number, iz: number, step: number): THREE.Mesh {
+  function tileGeometry(ix: number, iz: number, step: number) {
     const n = Math.round(TILE / step)
     const ox = ix * TILE
     const oz = iz * TILE
@@ -370,6 +374,11 @@ export function openWorldLandscape(
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
     geo.setIndex(idx)
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+    return geo
+  }
+
+  function nearTile(ix: number, iz: number) {
+    const geo = tileGeometry(ix, iz, NEAR_STEP)
     geo.computeBoundingSphere()
     const mesh = new THREE.Mesh(geo, land)
     // Flat tiles have very loose spheres. Draw opaque foreground first so
@@ -378,7 +387,8 @@ export function openWorldLandscape(
     geo.computeBoundingBox()
     const bounds = new THREE.Box3()
     mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds.copy(geo.boundingBox!).applyMatrix4(mesh.matrixWorld))
-    if (step === NEAR_STEP) clipGrid(mesh, m - 1, m - 1)
+    const side = TILE / NEAR_STEP + 2
+    clipGrid(mesh, side, side)
     mesh.matrixAutoUpdate = false
     mesh.receiveShadow = true
     return mesh
@@ -390,7 +400,7 @@ export function openWorldLandscape(
     cx: number
     cz: number
     step: number
-    far: THREE.Mesh | null
+    far: HorizonTile | null
     near: THREE.Mesh | null
     props: THREE.Group | null
     trees: number
@@ -573,6 +583,7 @@ export function openWorldLandscape(
       : k === 'spinifex' ? tussocks
       : k === 'savagnin' && vineyard ? vineyard
       : k === 'lavandin' ? lavender
+      : wood && geo.hasAttribute('aTimber') ? wood
       : roadsideStone(k) ? vergeStone
       : HEROES.has(k) || k === 'hacienda' || k === 'watchtower' || isLandmark(k) || Object.hasOwn(SIGHT_MODELS, k) || Object.hasOwn(DISTRICT_MODELS, k) || Object.hasOwn(REVERMONT_MODELS, k) ? hero : geo.hasAttribute('color') ? painted : lit
     const street = frontage && litFrontage(k) ? frontage : undefined
@@ -642,7 +653,7 @@ export function openWorldLandscape(
     }
     // The geometry and instance attributes are shared by static tile batches.
     // Boats need their own moving transforms and independent reflections.
-    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit || material === vergeStone)) {
+    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit || material === vergeStone || material === wood)) {
       mesh.userData.sharedScenery = true
       // Only fixed placements here. Animated parts and moving vehicles
       // need their own swept bounds. Tree twins carry the same transforms.
@@ -933,11 +944,14 @@ export function openWorldLandscape(
     }
     if (balloons) floats.position.set(Math.sin(time * 0.014) * 145, 12 * Math.sin(time * 0.058), Math.sin(time * 0.024) * 65)
   }
+  // Include the skirt ring and the extra tile kept for streaming at
+  // either edge of the horizon. Both far resolutions fit this grid.
+  const horizon = 5500
+  const across = Math.ceil(2 * horizon / TILE + 3)
+  const addHorizon = horizonTiles(ground, land, TILE / FAR_STEP + 3, across ** 2)
   function buildFar(t: Tile, visible: boolean) {
-    t.far = tileMesh(t.ix, t.iz, t.step)
-    t.far.position.y = -.6
+    t.far = addHorizon(tileGeometry(t.ix, t.iz, t.step))
     t.far.visible = visible
-    ground.add(t.far)
   }
   let built = false
   let streaming = false
@@ -958,7 +972,6 @@ export function openWorldLandscape(
       const limit = mesh.geometry === near ? 640 : 590
       mesh.geometry = dx * dx + dz * dz < limit * limit ? near : far
     }
-    const horizon = 5500
     for (const section of sections) {
       const box = section.geometry.boundingBox!
       // Above 3.8 km a six-metre ribbon projects to about one pixel at
@@ -981,7 +994,7 @@ export function openWorldLandscape(
         todo = t
       }
       if (!built && nearOn && !t.near) {
-        t.near = tileMesh(t.ix, t.iz, NEAR_STEP)
+        t.near = nearTile(t.ix, t.iz)
         ground.add(t.near)
       }
       if (!built && d < PROPS_R && !t.props) {
@@ -1009,8 +1022,7 @@ export function openWorldLandscape(
       if (t.far) {
         t.far.visible = showFar
         if (d > horizon + TILE) {
-          ground.remove(t.far)
-          t.far.geometry.dispose()
+          t.far.release()
           t.far = null
         }
       }
@@ -1018,7 +1030,7 @@ export function openWorldLandscape(
     }
     filling = !built || !!todo || !!ahead
     if (built && todo) {
-      todo.near = tileMesh(todo.ix, todo.iz, NEAR_STEP)
+      todo.near = nearTile(todo.ix, todo.iz)
       ground.add(todo.near)
       if (todo.far) todo.far.visible = false
     } else if (built) {
@@ -1121,6 +1133,7 @@ export function openWorldLandscape(
         samples.push(mesh)
       }
       sample('boulder', vergeStone)
+      if (wood && style) sample('rail', wood)
       if (kit.sea || lake) sample('sailboat', canvas)
       if (hasDeer(w.def.id)) sample('roe', village.material('roe', painted))
       if (frontage) sample('tile-house', village.material('tile-house', frontage))
@@ -1198,6 +1211,7 @@ export function openWorldLandscape(
       brushwork?.dispose()
       land.dispose()
       hero.dispose()
+      if (wood) wood.dispose()
       vergeStone.dispose()
       frontage?.dispose()
     },
