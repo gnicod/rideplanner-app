@@ -8,7 +8,9 @@ import { paintHillsides } from './hillside-paint'
 import { hillsideClusters } from './hillside-clusters'
 import slopeModels from './slope-models.json'
 import { makePigmentToon } from './pigment-shade'
-import { farTree, isTreeModel, leafDabs, treeModel } from './tree-models'
+import { branchTile } from './branch-tile'
+import { canopyPair, paintCrown, weatherSpruce } from './canopy-light'
+import { farTree, isTreeModel, treeModel } from './tree-models'
 import { ICE_MODELS, thaw, weather } from './ice-models'
 import { icefield, type Icefield } from './icefield'
 import { highRoadScene } from './high-road-scene'
@@ -180,14 +182,12 @@ export function openWorldLandscape(
   const lit = withCloudShadow(toon({}, true))
   const painted = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
   const vineyard = w.def.id === 'jura' ? withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false }))) : null
-  const foliage = (flatShading: boolean) => {
-    const m = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading }, true)), .00042, 'stand')))
-    m.userData.isFoliage = true
-    return m
-  }
-  const canopy = foliage(true)
-  // The Blender trees carry their own soft crown normals.
-  const grove = leafDabs(foliage(false))
+  const canopy = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading: true }, true)), .00042, 'stand')))
+  canopy.userData.isFoliage = true
+  const branches = branchTile()
+  const sprays = canopyPair(toon, branches)
+  const rounded = canopyPair(toon, branches, true)
+  const whorls = (k: Shape) => /fir|spruce|larch/.test(k)
   const lavender = withCloudShadow(lavenderPaint(toon({ vertexColors: true, flatShading: false, side: THREE.DoubleSide })))
   const tussocks = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })), .12, 'plant'))
   const flowers = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true }, true)), 0.12, 'plant'))
@@ -205,7 +205,10 @@ export function openWorldLandscape(
     snowy(land, 0.55, undefined, true)
     snowy(painted, 0.32, caps, true)
     snowy(canopy, 0.32, caps, true)
-    snowy(grove, 0.32, caps, true)
+    for (const { leaves, solidLeaves } of [sprays, rounded]) {
+      snowy(leaves, 0.32, caps, true)
+      snowy(solidLeaves, 0.32, caps, true)
+    }
     snowy(hero, 0.56, caps, true)
     if (frontage) snowy(frontage, 0.56, caps, true)
   } else rangeAir(land)
@@ -223,7 +226,11 @@ export function openWorldLandscape(
     if (!g) {
       if (isLandmark(k)) g = k.startsWith('ice-vault') ? thaw(landmarkModel(k)) : k === 'granite-spire' ? weather(landmarkModel(k)) : landmarkModel(k)
       else if (vineyardRide && k === 'savagnin') g = harvestVines()
-      else if (isTreeModel(k)) g = treeModel(k)
+      else if (isTreeModel(k)) {
+        g = treeModel(k)
+        if (whorls(k)) weatherSpruce(g)
+        if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
+      }
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -250,7 +257,11 @@ export function openWorldLandscape(
       // actual species even beyond the detail radius.
       const own = isTreeModel(k) ? farTree(k) : null
       g = fitTreeSilhouette(shape(k), own ?? shape(far))
-      own?.dispose()
+      // Paint after fitting so both levels share the tree's scale.
+      if (own) {
+        paintCrown(g)
+        own.dispose()
+      }
       silhouettes.set(k, g)
     }
     return g
@@ -606,7 +617,7 @@ export function openWorldLandscape(
         } else mesh.geometry = shape(d > 48 ? 'savagnin-far' : season === 'spring' ? 'savagnin-leaf' : k)
       } })
     } else if (far && TREES.has(k)) {
-      mesh.material = isTreeModel(k) ? grove : canopy
+      mesh.material = isTreeModel(k) ? (whorls(k) ? sprays : rounded).leaves : canopy
       batches.set(mesh, { k, reach, transition: treeTransition(mesh, silhouette(k, far), 100, 150) })
     } else if (levels) {
       batches.set(mesh, { k, reach, transition: d => { mesh.geometry = levels.at(d) } })
@@ -1165,7 +1176,11 @@ export function openWorldLandscape(
       lavender.dispose()
       painted.dispose()
       canopy.dispose()
-      grove.dispose()
+      for (const { leaves, solidLeaves } of [sprays, rounded]) {
+        leaves.dispose()
+        solidLeaves.dispose()
+      }
+      branches.dispose()
       lit.dispose()
       canvas.dispose()
       brushwork?.dispose()

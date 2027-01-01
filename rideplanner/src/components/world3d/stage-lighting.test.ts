@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { expect, it } from 'vitest'
 import { FX, makeToon, patchFogChunks } from '@terrae/engine/scene'
 import { branchTile } from '../../../packages/terrae-worlds/src/shared-scene/branch-tile'
-import { canopyMaterial } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
+import { canopyMaterial, canopyPair } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
 import { standMaterial } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
 import { StageLighting } from './stage-lighting'
 
@@ -97,6 +97,31 @@ it('preserves shadow receivers with a custom diffuse response', () => {
   expect(shader).toContain('saturate( 0.25 + dot(')
   expect(shader).toContain('#include <lights_fragment_begin>')
   base.dispose()
+})
+
+it('shares wind, pigment and sky between solid and dissolving crowns', () => {
+  const tile = branchTile()
+  for (const rounded of [true, false]) {
+    const { leaves, solidLeaves } = canopyPair(makeToon(), tile, rounded)
+    expect(leaves.userData.fullCoverage).toBe(solidLeaves)
+    expect(leaves.customProgramCacheKey()).not.toBe(solidLeaves.customProgramCacheKey())
+    const solid = compile(solidLeaves)
+    const fading = compile(leaves)
+    expect(solid.vertexShader).not.toContain('aFade')
+    expect(fading.vertexShader).toContain('aFade')
+    expect(fading.fragmentShader).toContain('vLodFade')
+    expect(solid.fragmentShader).not.toContain('vLodFade')
+    for (const key of ['leafMarks', 'windK', 'lifeTime', 'windDir']) {
+      expect(solid.uniforms[key].value).toBe(fading.uniforms[key].value)
+    }
+    for (const sh of [solid, fading]) {
+      expect(sh.vertexShader).toContain('instanceColor.rgb,aLeaf')
+      expect(sh.fragmentShader.match(/texture2D\(leafMarks,/g)).toHaveLength(rounded ? 3 : 1)
+    }
+    leaves.dispose()
+    solidLeaves.dispose()
+  }
+  tile.dispose()
 })
 
 it('wraps the street foliage around rounded crowns and keeps the single lookup on mountain trees', () => {

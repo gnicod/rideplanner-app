@@ -149,6 +149,12 @@ class DrawPage {
     const geo = new THREE.BufferGeometry()
     for (const [key, attribute] of Object.entries(mesh.geometry.attributes)) {
       if (key === 'aFade') {
+        // Keep the attribute layout for compatible(), but a solid program
+        // never reads the mask. Skip allocating and filling its page buffer.
+        if (material !== mesh.material) {
+          geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array([1]), 1, false, capacity))
+          continue
+        }
         this.fade = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage)
         geo.setAttribute(key, this.fade)
       } else geo.setAttribute(key, attribute)
@@ -367,7 +373,10 @@ export class SceneryDraws extends THREE.Group {
     // A single stand crossing the fade boundary used to force every
     // foreground tree of the species through a shader with discard. Keep
     // dithered stands separate, so opaque crowns can use early depth tests.
-    const solid = fade && fade.getX(0) === 1 && m.userData.fullCoverage
+    // lodFade uses 1 for a fully visible near stand and -2 for a fully
+    // visible distant twin. Intermediate values need complementary masks.
+    const coverage = fade?.getX(0)
+    const solid = (coverage === 1 || coverage === -2) && m.userData.fullCoverage
     const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
     for (const page of pages) if (page.append(mesh, material)) return true
     // A long straight can bring more than one normal page of supporters

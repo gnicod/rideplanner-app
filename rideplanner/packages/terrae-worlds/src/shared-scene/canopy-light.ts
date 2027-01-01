@@ -44,16 +44,18 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer)
     if (atlas) {
-      // The rider passes directly under the rounded crowns in the city.
+      // Light strokes bunch into vertical furrows down a trunk. Reuse
+      // the same samples as the needles, with a gentler value range.
+      // The rider passes directly under rounded crowns and street trees.
       // Blend three local projections there so the strokes wrap underneath.
       // Unit normals give weights summing to one before interpolation.
       sh.uniforms.leafMarks = { value: atlas }
       const decl = wrap ? 'varying vec4 vTwig;\nvarying vec3 vBlend;\n' : 'varying vec3 vBranch;\n'
       const stroke = wrap
-        ? `vTwig = vec4(position * .46, aLeaf);
+        ? `vTwig = vec4(position * mix(vec3(1.7,.095,1.7), vec3(.46), aLeaf), aLeaf);
            vBlend = normal * normal;`
         : `vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf);
-           ${branches ? 'vBranch.xy *= .61;' : ''}`
+           ${branches ? 'vBranch.xy = mix(vec2(position.x*1.63 + position.z*.92, position.y*.095), vBranch.xy*.61, aLeaf);' : ''}`
       const pigment = wrap
         ? `float pad = dot(vBlend, vec3(texture2D(leafMarks, vTwig.zy).r,
                   texture2D(leafMarks, vTwig.xz).r, texture2D(leafMarks, vTwig.xy).r));`
@@ -70,7 +72,7 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
         {
           ${pigment}
           vec3 tips = mix(vec3(.32,.54,.79),vec3(2.07,1.68,1.14),smoothstep(.26,.77,pad));
-          diffuseColor.rgb *= mix(vec3(1.),tips,${wrap ? 'vTwig.w' : 'vBranch.z'});
+          diffuseColor.rgb *= mix(${branches ? 'vec3(.55 + .96*pad)' : 'vec3(1.)'},tips,${wrap ? 'vTwig.w' : 'vBranch.z'});
         }`,
         )
     }
@@ -109,6 +111,16 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
   return withCloudShadow(fading ? lodFade(m) : m)
 }
 
+// The solid partner uses the very same wind and pigment, but does not
+// have to discard pixels. Both canopy levels spend most of a ride outside
+// the small distance band in which they dissolve into one another.
+export function canopyPair(toon: ReturnType<typeof makeToon>, atlas?: THREE.Texture, avenue = false) {
+  const leaves = canopyMaterial(toon, true, atlas, avenue)
+  const solidLeaves = canopyMaterial(toon, false, atlas, avenue)
+  leaves.userData.fullCoverage = solidLeaves
+  return { leaves, solidLeaves }
+}
+
 // Broad groups follow the terrain. A smaller variation between trees
 // prevents rows of identical crowns without advancing the course RNG.
 export function tintStand(c: THREE.Color, matrix: THREE.Matrix4, biome: string | undefined, season: string) {
@@ -136,14 +148,17 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
   const top = g.boundingBox!.max.y
   let axis = -1, ring = 0, spoke = 0
   for (let j = 0; j + 5 < index.count; j += 6) {
-    const hub = index.getX(j), i = index.getX(j + 1)
+    // The older course fir lists the lower fan first. Its seam also
+    // starts in a fork instead of at a tip.
+    const lowerFirst = p.getY(index.getX(j)) < p.getY(index.getX(j + 3))
+    const hub = index.getX(j + (lowerFirst ? 3 : 0)), i = index.getX(j + 1)
     if (!crown.getX(hub) || index.getX(j + 5) !== i || index.getX(j + 4) !== index.getX(j + 2)) continue
     if (hub !== axis) {
       axis = hub
       spoke = 0
       ring++
     }
-    const tip = spoke++ % 2 === 0
+    const tip = spoke++ % 2 === (lowerFirst ? 1 : 0)
     const bx = p.getX(hub), by = p.getY(hub), bz = p.getZ(hub)
     const x = p.getX(i) - bx, y = p.getY(i), z = p.getZ(i) - bz
     const r = Math.hypot(x, z)

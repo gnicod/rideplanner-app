@@ -55,6 +55,28 @@ describe('Regional vegetation', () => {
       g.dispose()
     }
   })
+  it('shapes the course fir with the same treatment even when the lower fan comes first', () => {
+    const tree = groveModel('fir')
+    const { position, aCrown } = tree.attributes
+    tree.computeBoundingBox()
+    const top = tree.boundingBox!.max.y
+    const start = position.array.slice()
+    const index = tree.index!.array.slice()
+    weatherSpruce(tree)
+    expect(tree.index!.array).toEqual(index)
+    expect(tree.boundingBox!.max.y).toBe(top)
+    expect(tree.boundingSphere!.radius).toBeGreaterThan(0)
+    let changed = 0
+    for (let i = 0; i < position.count; i++) {
+      const before = start.slice(3 * i, 3 * i + 3)
+      const after = position.array.slice(3 * i, 3 * i + 3)
+      if (!aCrown.getX(i)) expect(after).toEqual(before)
+      else if (after.some((x, j) => x !== before[j])) changed++
+    }
+    expect(changed).toBeGreaterThan(60)
+    tree.dispose()
+  })
+
   it.each(['silver-fir', 'fir', 'wind-larch', 'larch', 'jura-spruce'] as const)(
     'preserves the root, apex, bark and triangle count for %s',
     (name) => {

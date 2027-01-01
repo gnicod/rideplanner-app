@@ -12,7 +12,7 @@ import { markWindows } from './village-glass'
 import { markFinishes } from './village-finishes'
 import { detailedBuilding, hasJoinery } from './architecture'
 import { groveModel } from './grove-model'
-import { canopyMaterial, paintCrown, tintStand, weatherSpruce } from './canopy-light'
+import { canopyPair, paintCrown, tintStand, weatherSpruce } from './canopy-light'
 import { StageBox } from '../../stage-box'
 import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
 import { champsElysees } from './champs-elysees'
@@ -300,9 +300,7 @@ export function scenicLandscape(
   const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
   const branchPaint = site ? branchTile() : undefined
   const paintLeaves = branchPaint ?? (terrainPaint || undefined)
-  const leaves = canopyMaterial(toon, true, paintLeaves, city)
-  const solidLeaves = canopyMaterial(toon, false, paintLeaves, city)
-  leaves.userData.fullCoverage = solidLeaves
+  const { leaves, solidLeaves } = canopyPair(toon, paintLeaves, city)
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
   const hero = heroMaterial(toon, false, terrainPaint || undefined)
   const vergeStone = site && boulders ? heroMaterial(toon, false, terrainPaint || undefined, true) : undefined
@@ -461,6 +459,7 @@ export function scenicLandscape(
       indexStageModel(shapes[shape])
     }
   }
+  weatherSpruce(shapes.fir)
   if (shadowFrustum || site) {
     if (site) {
       indexStageModel(shapes.fan)

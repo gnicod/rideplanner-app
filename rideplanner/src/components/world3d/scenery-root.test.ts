@@ -107,6 +107,44 @@ describe('Scenery draw sharing', () => {
     solid.dispose()
   })
 
+  it('keeps fully visible distant crowns opaque and both halves of a crossfade dithered', () => {
+    const { queue, make, camera, light } = stands()
+    const near = make(2, 1)
+    const far = make(7, -2)
+    const solid = new THREE.MeshLambertMaterial()
+    near.material.userData.fullCoverage = solid
+    const render = (share: number) => {
+      near.geometry.attributes.aFade.setX(0, share)
+      far.geometry.attributes.aFade.setX(0, share - 2)
+      queue.begin()
+      for (const mesh of share === 0 ? [far] : share === 1 ? [near] : [near, far]) {
+        expect(mesh.intersectsFrustum(camera)).toBe(false)
+        expect(mesh.intersectsFrustum(light)).toBe(true)
+      }
+      const active = queue.children.filter(c => c.visible) as THREE.InstancedMesh[]
+      expect(active).toHaveLength(1)
+      queue.end()
+      return active[0]
+    }
+    for (const amount of [1, 0.75, 0.25, 0, 0.5, 1]) {
+      const draw = render(amount)
+      const fade = draw.geometry.attributes.aFade
+      if (amount === 1 || amount === 0) {
+        expect(draw.material).toBe(solid)
+        expect(draw.count).toBe(3)
+        expect(draw.instanceMatrix.array[12]).toBe(amount ? 2 : 7)
+        expect(fade.count).toBe(1)
+      } else {
+        expect(draw.material).toBe(near.material)
+        expect(draw.count).toBe(6)
+        expect(fade.getX(0)).toEqual(amount)
+        expect(fade.getX(3)).toEqual(amount - 2)
+      }
+    }
+    queue.dispose()
+    solid.dispose()
+  })
+
   it('prefills only dense, opaque nearby stands with the exact camera transforms', () => {
     const { queue, make, camera } = stands(true)
     const solid = new THREE.MeshLambertMaterial()

@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Vector3, type Material } from 'three'
+import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import source from './tree-models.json'
 
@@ -103,29 +103,4 @@ export function stageTree(name: string): Baked | undefined {
     baked.set(name, tree)
   }
   return tree
-}
-
-// Leaf dabs in the painted style: soft-edged clumps that follow the crown, and
-// that fade out before they get small enough to shimmer.
-export function leafDabs<M extends Material>(m: M): M {
-  const prev = m.onBeforeCompile
-  const key = m.customProgramCacheKey()
-  m.onBeforeCompile = (sh, r) => {
-    prev.call(m, sh, r)
-    sh.vertexShader = 'attribute float aCrown;\nvarying vec4 vLeaf;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nvLeaf = vec4(position, abs(aCrown));')
-    sh.fragmentShader = 'varying vec4 vLeaf;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        float near = vLeaf.w * (1. - smoothstep(24., 85., vViewPosition.z));
-        vec3 q = vLeaf.xyz * vec3(3.1, 4.3, 3.1);
-        q += 1.1 * sin(q.yzx * .73 + 1.7);
-        float clump = sin(q.x) + sin(q.y) + sin(q.z);
-        q = q.zxy * 2.3 + clump;
-        float leaf = sin(q.x) + sin(q.y) * sin(q.z);
-        float dab = smoothstep(-.35, .25, clump) * .6 + smoothstep(-.2, .3, leaf) * .4;
-        diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.66, .74, .82), vec3(1.2, 1.15, .98), dab), near);
-      }`)
-  }
-  m.customProgramCacheKey = () => key + '|leaf-dabs'
-  return m
 }
