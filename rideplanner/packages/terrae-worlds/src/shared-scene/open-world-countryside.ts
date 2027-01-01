@@ -1,3 +1,4 @@
+import { groundColour } from './ground-colour'
 import { canopyScale } from '@terrae/engine/simulation'
 import { bankDrift, type MeadowSite } from '@terrae/engine/scene-kit'
 import { horizonVerge } from './horizon-kit'
@@ -144,21 +145,21 @@ function countryKit(id: string): WorldKit {
       if (ranges) return frontierGround(id, x, z, y, slope, w.def.waterLevel ?? 0, out)
       const field = Math.floor((x + z * 0.52) / 182) + 5 * Math.floor((z - x * 0.41) / 123)
       const zone = Math.abs(field) % c.grass.length
-      if (jura && x > -965 && x < -775 && z > 500 && z < 723) out.set(patch(x, z) > 0.4 ? '#506e3b' : '#718342')
-      else if (jura && Math.hypot(x - 301, z + 3350) < 21) out.set('#c6b388')
-      else if (jura && y < 498) out.set('#b6b18a')
+      if (jura && x > -965 && x < -775 && z > 500 && z < 723) out.copy(groundColour(patch(x, z) > 0.4 ? '#506e3b' : '#718342'))
+      else if (jura && Math.hypot(x - 301, z + 3350) < 21) out.copy(groundColour('#c6b388'))
+      else if (jura && y < 498) out.copy(groundColour('#b6b18a'))
       else if (jura && revermontSite(x, z) === 'chalon') {
         const band = Math.floor((z - .17*x) / 8) % 3
-        out.set(slope > .38 ? band ? '#e2cbaa' : '#bea686' : ['#869345','#7d8a44','#959945'][zone])
+        out.copy(groundColour(slope > .38 ? band ? '#e2cbaa' : '#bea686' : ['#869345','#7d8a44','#959945'][zone]))
       } else if (jura && revermontSite(x, z) === 'salins') {
         const face = slope > .66 + .14 * Math.sin(z/31 + x/19)
-        out.set(face ? '#baaa91' : patch(x,z) > .3 ? '#739049' : '#668147')
+        out.copy(groundColour(face ? '#baaa91' : patch(x,z) > .3 ? '#739049' : '#668147'))
       } else if (jura && chalainReserve(x, z)) {
         const canopy = Math.sin(x / 78 - z / 44) + patch(x, z)
-        out.set(canopy < -0.65 ? '#6d8039' : '#829343')
-      } else if (alpine && y > 1720 + patch(x, z) * 28) out.set('#e5e9f2')
-      else if (slope > 0.4 || (alpine && y > 1580)) out.set(c.stone)
-      else out.set(c.grass[zone])
+        out.copy(groundColour(canopy < -0.65 ? '#6d8039' : '#829343'))
+      } else if (alpine && y > 1720 + patch(x, z) * 28) out.copy(groundColour('#e5e9f2'))
+      else if (slope > 0.4 || (alpine && y > 1580)) out.copy(groundColour(c.stone))
+      else out.copy(groundColour(c.grass[zone]))
       const shade = Math.max(0, patch(x, z)) * canopyScale(x, z)
       out.multiplyScalar(0.91 - .13 * shade + .058 * Math.sin(x / 19 + z / 32))
     },

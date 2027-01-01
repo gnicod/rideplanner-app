@@ -1,3 +1,4 @@
+import { groundColour } from './ground-colour'
 import { Color } from 'three'
 import { passes, type Crossing } from '../shared/open-world/worlds/crossings'
 import type { CompiledWorld } from '../shared/open-world/world-map'
@@ -52,8 +53,7 @@ function crossingKit(id: Crossing): WorldKit {
   const [a, b] = landscape[id]
   const winter = id === 'lyngen' || id === 'siljan'
   const high = winter || id === 'verdon' || id === 'leman' || id === 'garda'
-  const tint = new Color(),
-    face = new Color()
+  const face = new Color()
   return {
     tarmac: '#55535b',
     sea: true,
@@ -78,10 +78,10 @@ function crossingKit(id: Crossing): WorldKit {
     ground(x, z, y, slope, _w, out) {
       const field = vnoise(x / 147, z / 164)
       const k = smoothstep(-2010, 1980, x + 470 * field)
-      out.set(a[0]).lerp(tint.set(b[0]), k)
-      face.set(a[3]).lerp(tint.set(b[3]), k)
+      out.copy(groundColour(a[0])).lerp(groundColour(b[0]), k)
+      face.copy(groundColour(a[3])).lerp(groundColour(b[3]), k)
       out.lerp(face, smoothstep(0.22, 0.74, slope + field * 0.18))
-      if (high) out.lerp(tint.set('#f5faff'), smoothstep(winter ? 244 : 571, winter ? 440 : 890, y + field * 71))
+      if (high) out.lerp(groundColour('#f5faff'), smoothstep(winter ? 244 : 571, winter ? 440 : 890, y + field * 71))
       out.multiplyScalar(0.94 + field * 0.16)
     },
     scatter(x0, z0, size, { H, rand, w, prop }) {

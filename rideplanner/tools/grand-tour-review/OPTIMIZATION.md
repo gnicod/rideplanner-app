@@ -2533,3 +2533,63 @@ Across both passes, the game went from 29.59 to 29.83 FPS. Gaps over 50 ms fell 
 The 95th percentile across both passes improved from 42.7 to 41.7 ms. The share of intervals between 30 and 37 ms rose from 75.4% to 77.3%. In the shorter run, the updated game submitted 29.94 frames per second while Chrome showed 59.81 compositor updates per second. Dashboard updates can make a compositor-only measurement look much faster than the ride.
 
 Both 45-second runs started after cooling to 61 °C. Both registered package throttle events during play. The race objectives and rider positions can vary across launches. These differences and the small sample count limit how much of the gain can be credited to code. Repeat for a full stage before drawing conclusions about sustained performance.
+
+## Preparing the ground before the rider gets there
+
+### Finding the stall
+
+At 18.37 km on the Bali loop, the edge of the fine terrain square passes three 800 m tiles almost together. The old renderer built one complete grid on each of three successive draws. In a separate CPU profile between 8.120 and 8.365 s, 240 of 385 samples included the draw. Of those, 184 included the tile scan, 157 included geometry generation and 51 included colour parsing. These are inclusive sample counts, so the numbers overlap. The three draws took 52.1, 45.9 and 25.7 ms.
+
+The [terrain builder](../../packages/terrae-worlds/src/shared-scene/terrain-tile.ts) samples heights first and then fills positions, normals, colours and indices. A 64-cell tile needs 67 rows per pass including its skirt. The [landscape](../../packages/terrae-worlds/src/shared-scene/open-world-landscape.ts) picks the nearest missing fine tile within 160 m of the usual boundary. Visible work takes priority. A partially built tile stays off the scene. The far grid stays visible until the same handoff distance as before. Starts and jumps finish any required grid immediately. Eight kits share a [palette](../../packages/terrae-worlds/src/shared-scene/ground-colour.ts) of decoded source colours. Blends still use a separate output.
+
+### Testing the time budget
+
+Run the [fullscreen benchmark](README.md#fullscreen-desktop-timing) on Intel HD Graphics 620 with `FRAME_RATE=30 DETAIL=ultra POST=full RIDE_AUDIO=1 RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DISPLAY_TRACE=1 THERMAL_TRACE=1 WARM_MS=2500`. Use a fresh browser for each build. Start Bali at `START_FRACTION=.27` with 280 W. The first experiment allowed four rows per draw. Test the earlier build first over 13.5 s, then reverse the order over 16.5 s.
+
+FPS, p95, p99 and gaps over 50 ms describe Chrome's compositor intervals. Work measures the duration of a game draw, including any graphics driver waits. Calls and triangles are rounded averages across moving runs, so slightly different sample positions and animation phases can change them. The last column gives the range of increases across CPU package throttle counters during the sample. Render at full resolution with 4096² shadows on an isolated 60 Hz desktop. The compositor logged DMA-BUF feedback warnings. These traces cannot establish presentation on the physical panel.
+
+| Ride | Build | FPS | p95 ms | p99 ms | Above 50 ms | Worst ms | Work p95 ms | Worst work ms | Calls | Triangles | Package increments |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Earlier | 29.72 | 45.23 | 51.16 | 6/401 | 99.0 | 14.7 | 74.0 | 80 | 583,220 | 0–0 |
+| First | Four rows | 29.75 | 43.75 | 48.55 | 4/400 | 55.2 | 14.5 | 28.0 | 80 | 583,193 | 0–0 |
+| Reverse | Earlier | 29.89 | 43.22 | 50.83 | 5/493 | 79.4 | 14.0 | 44.6 | 81 | 583,690 | 0–0 |
+| Reverse | Four rows | 29.70 | 45.53 | 50.60 | 5/489 | 68.0 | 14.8 | 32.6 | 81 | 583,738 | 0–0 |
+
+Four rows at a time reduced the crossing peak in both comparisons. A separate instrumented pass found that some four-row steps elsewhere took up to 9.6 ms. The final version checks the clock after each row and stops at six rows or about 1 ms. Finishing a row, computing mesh bounds or scheduling delays can still take it over budget.
+
+In an instrumented repeat, the three tiles finished about 1.90 s and 0.78 s before the measured interval and 0.56 s into it. They reached the scene at 8.24, 8.28 and 8.32 s. Each was ready. The measured CPU cost to attach a prepared tile was at most 0.1 ms, excluding its later GPU upload. Of the 160 preparation steps during the sample, 95% took at most 1.9 ms. The longest took 5.4 ms.
+
+### Lighting birches and tropical trees
+
+The [grove builder](../../packages/terrae-worlds/src/shared-scene/grove-model.ts) gives both species the same crown shading and leaf texture as the other broadleaf trees. Each species uses its own scale to break up the straight rings in the foliage. The bark stays fixed. The [geometry tests](../../src/ride/grove-model.test.ts) check the edited crowns against their original faces.
+
+Compare 45 rider-camera pairs at identical positions on Bali, Sweden, Peru, Lake Siljan, Mende and Monte Zoncolan. All pairs matched on draw calls, triangles, rider counts and tree counts. The new material appeared in 26 views. Across the 45 earlier frames and again across the 45 updated frames the renderer submitted 1,694 birch instances and 5,387 tropical trees. A tree can appear in more than one view. The two race climbs serve as controls.
+
+A separate comparison used the first road on 37 free-ride maps and nine crossing maps. For each, take the tile containing the track sample at 27% of the point count. Compare the earlier and updated terrain arrays at 12.5, 50 and 100 m spacing. Positions, normals, colours and indices matched byte for byte on all 138 tiles, covering 228,666 vertices. This samples the ground beneath the scene. It does not check every tile or the separate water and ice overlays. The [tile tests](../lib/terrain-tile.test.ts) also cover resuming a partial job, shared normals, stream cuts and skirts.
+
+### Full changes on the laptop
+
+The following pairs include the new foliage and the time budget. Measure 16.5 s per ride. The first two Bali pairs reversed the build order. Start with the earlier build on Sweden at 16% of its route, then the updated build first on Mende. Use 280 W for free rides and 445 W for the 20-minute Mende race at index 34 with all 40 riders. The third Bali pair checks an unusually long gap in the second. It repeats the order of the first pair.
+
+| Ride | Build | FPS | p95 ms | p99 ms | Above 50 ms | Worst ms | Work p95 ms | Worst work ms | Calls | Triangles | Package increments |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bali 1 | Earlier | 29.60 | 44.39 | 49.36 | 3/487 | 60.5 | 12.7 | 35.0 | 81 | 583,767 | 0–0 |
+| Bali 1 | Updated | 29.46 | 43.77 | 49.87 | 4/485 | 57.2 | 13.0 | 19.6 | 81 | 583,996 | 0–0 |
+| Bali 2 | Earlier | 29.46 | 43.75 | 53.01 | 8/485 | 63.0 | 13.9 | 52.5 | 81 | 583,752 | 0–0 |
+| Bali 2 | Updated | 29.55 | 44.56 | 55.59 | 8/487 | 92.9 | 14.0 | 40.5 | 81 | 583,849 | 0–0 |
+| Bali 3 | Earlier | 29.56 | 44.23 | 51.35 | 7/487 | 98.3 | 13.1 | 76.8 | 81 | 583,967 | 0–0 |
+| Bali 3 | Updated | 29.68 | 44.70 | 52.49 | 7/488 | 55.0 | 14.0 | 29.1 | 81 | 583,837 | 3–3 |
+| Sweden | Earlier | 29.78 | 45.32 | 52.10 | 7/491 | 99.5 | 12.5 | 76.8 | 74 | 344,481 | 0–0 |
+| Sweden | Updated | 29.80 | 44.44 | 49.19 | 4/490 | 58.2 | 13.0 | 28.6 | 74 | 344,361 | 0–0 |
+| Mende | Earlier | 29.70 | 45.94 | 53.61 | 11/489 | 62.9 | 23.7 | 38.6 | 191 | 1,548,066 | 0–0 |
+| Mende | Updated | 29.74 | 45.86 | 56.06 | 14/490 | 85.8 | 25.2 | 52.5 | 190 | 1,547,521 | 5–5 |
+
+At the Bali crossing, peak draw time fell from 35.0, 52.5 and 76.8 ms to 18.3, 21.8 and 18.9 ms. Across the complete runs, Bali averaged 29.56 FPS after the change versus 29.54 before. One 92.9 ms gap occurred about five seconds before the crossing.
+
+Take the largest work duration with a start between 7.35 and 9.35 s from the first draw. In the corresponding window on the display clock, the longest intervals fell from 59.3, 59.4 and 98.3 ms to 56.1, 47.4 and 51.5 ms. The two clocks have slightly different origins. The evidence supports a smaller stall at this particular terrain boundary.
+
+Across all three Bali runs, display p95 rose from 44.20 to 44.54 ms and gaps above 50 ms went from 18 of 1,459 intervals to 19 of 1,460. The 92.9 ms interval began at 3.39 s, close to a 40.5 ms draw. The trace cannot identify which operation delayed that frame. The third updated pass recorded three CPU package throttle increments and the Mende update recorded five. Keep both in the results. Sweden had a shorter worst interval in one pair. More data would be needed to establish a general pacing improvement.
+
+### Crowded climb control
+
+Mende uses the race landscape, outside this terrain path. The earlier and updated rides both had a 40-rider field, 5,968 summit fans, 16 campers and 584 spectators at the rail. The updated ride averaged 29.74 FPS, with 14 gaps over 50 ms and a worst interval of 85.8 ms. A separate earlier-build profile sampled 6,518 stacks in the game draw. Of those, 5,049 included rendering, 1,881 included direct buffer submission and 1,018 included shadow rendering. These inclusive counts point to rendering as the next place to investigate. They cannot separate driver stalls from JavaScript execution. A steady 33.3 ms interval remains the goal.

@@ -1,3 +1,4 @@
+import { groundColour } from './ground-colour'
 // Biome kits for the open worlds: how a world's ground is painted, what grows and stands on it, how its set pieces
 // (villages, landmarks, hero landforms) are built, and the painted ranges on its horizon.
 import * as THREE from 'three'
@@ -35,7 +36,7 @@ export interface WorldKit {
 }
 
 const tmp = new THREE.Color()
-const mix = (out: THREE.Color, a: string, b: string, t: number) => out.set(a).lerp(tmp.set(b), Math.max(0, Math.min(1, t)))
+const mix = (out: THREE.Color, a: string, b: string, t: number) => out.copy(groundColour(a)).lerp(groundColour(b), Math.max(0, Math.min(1, t)))
 const sm = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
   return t * t * (3 - 2 * t)
@@ -61,12 +62,12 @@ const catalan: WorldKit = {
     const b = fbm(x / 260, z / 260, 3)
     const e = rimZ(x) - z
     if (y < 2.5 && slope < 0.5) {
-      out.set('#e4d1a0')
+      out.copy(groundColour('#e4d1a0'))
       return
     }
     // Pine hills: deep umbrella-pine green, warm dry clearings
     mix(out, '#4f7337', '#8b8f4c', sm(0.5, 0.75, b))
-    if (y < 40) out.lerp(tmp.set('#a59a62'), sm(0.4, 0.9, slope) * 0.6)
+    if (y < 40) out.lerp(groundColour('#a59a62'), sm(0.4, 0.9, slope) * 0.6)
     // The plain: a patchwork of fields, rotated cells of 140 x 90 m
     if (onPlain(z, y)) {
       const c = Math.cos(0.35)
@@ -75,33 +76,33 @@ const catalan: WorldKit = {
       const v = (-x * s + z * c) / 90
       const f = FIELDS[Math.floor(cellHash(Math.floor(u), Math.floor(v)) * FIELDS.length)]
       const edge = Math.min(u - Math.floor(u), 1 - (u - Math.floor(u)), v - Math.floor(v), 1 - (v - Math.floor(v)))
-      tmp.set(f)
+      tmp.copy(groundColour(f))
       if (edge < 0.04) tmp.multiplyScalar(0.8)
       out.lerp(tmp, sm(-2350, -2600, z) * sm(290, 250, y))
     }
     // The talus under the cingles: red marl through the oak woods
-    if (e < 0 && e > -560) out.lerp(tmp.set(b > 0.55 ? '#c4825c' : '#506f35'), sm(-560, -260, e) * 0.85)
+    if (e < 0 && e > -560) out.lerp(groundColour(b > 0.55 ? '#c4825c' : '#506f35'), sm(-560, -260, e) * 0.85)
     // The plateau: a dry meadow with dark woods
     if (e > 25) mix(out, '#97a056', '#4a6a35', sm(0.52, 0.6, fbm(x / 500, z / 500, 3)))
     // Steep faces: pale limestone on the cingles, ochre on the sea cliffs
     const rock = e > -60 && e < 60 ? '#e0cfac' : '#d4ab7a'
-    out.lerp(tmp.set(rock), z > -2300 ? sm(0.42, 0.85, slope) : sm(0.75, 1.3, slope))
+    out.lerp(groundColour(rock), z > -2300 ? sm(0.42, 0.85, slope) : sm(0.75, 1.3, slope))
     // The Garraf: pale limestone cliffs banded with ochre, garrigue and pines on top
     const wc = cliffCoast(x)
     if (wc > 0 && z > -2300) {
       const band = (y / 9 + fbm(x / 70, z / 70, 2) * 0.8) % 1
       const lime = band < 0.22 ? '#dba667' : band < 0.3 ? '#e8c995' : '#ece3d2'
-      out.lerp(tmp.set(lime), sm(0.5, 0.95, slope) * wc)
+      out.lerp(groundColour(lime), sm(0.5, 0.95, slope) * wc)
     }
     if (vineReserve(x, z)) {
       const parcel = cellHash(Math.floor((x + z * .16) / 92), Math.floor(z / 143))
-      out.lerp(tmp.set(parcel > .5 ? '#a48659' : '#8b854c'), .37 + b * .23)
+      out.lerp(groundColour(parcel > .5 ? '#a48659' : '#8b854c'), .37 + b * .23)
     }
     // The town's ground: warm dust and garden green between the houses
-    if (inTown(x, z)) out.lerp(tmp.set(b > 0.5 ? '#d8c39c' : '#9aa25a'), 0.75)
+    if (inTown(x, z)) out.lerp(groundColour(b > 0.5 ? '#d8c39c' : '#9aa25a'), 0.75)
     // Roadsides: dusty verge
     const r = w.roadNear(x, z)
-    if (r.d < 11) out.lerp(tmp.set('#b8a77a'), sm(11, 6, r.d) * 0.6)
+    if (r.d < 11) out.lerp(groundColour('#b8a77a'), sm(11, 6, r.d) * 0.6)
   },
   scatter(x0, z0, size, { prop, rand, H, w }) {
     const n = 430

@@ -1,4 +1,4 @@
-import { Color } from 'three'
+import { groundColour } from './ground-colour'
 import { HORIZONS, type HorizonId } from '../shared/open-world/worlds/horizons'
 import { tangentAt, trackAt } from '@terrae/engine/simulation'
 import { seeded, smoothstep, vnoise } from '@terrae/engine/scene-kit'
@@ -59,7 +59,6 @@ const palettes: Record<HorizonId, [string, string, string, Shape, string, string
   cape: ['#d4b853', '#68762c', '#a06d52', 'parasol', '#47672b', '#f68242'],
   rio: ['#a4c742', '#257a3f', '#976458', 'palm', '#619d29', '#f83a76'],
 }
-const tint = new Color()
 function kit(id: HorizonId, base: number): WorldKit {
   const [light, dark, rock, tree, leaf] = palettes[id]
   const high = id === 'nepal',
@@ -80,32 +79,32 @@ function kit(id: HorizonId, base: number): WorldKit {
       const terraced = rice && alt < 760 && slope < 0.53
       const shade = terraced ? 0.27 * Math.sin(alt * 1.35) + field * 0.23 : field + 0.31 * fleck
       out
-        .set(light)
-        .lerp(tint.set(dark), smoothstep(-0.53, 0.39, shade))
-        .lerp(tint.set(rock), smoothstep(0.29, 0.92, slope + 0.14 * fleck))
+        .copy(groundColour(light))
+        .lerp(groundColour(dark), smoothstep(-0.53, 0.39, shade))
+        .lerp(groundColour(rock), smoothstep(0.29, 0.92, slope + 0.14 * fleck))
       if (id === 'rio') {
         const dome = Math.hypot(x + 2850, z - 2140)
-        out.lerp(tint.set('#465732'), 0.77 * smoothstep(13, 61, alt))
-        out.lerp(tint.set('#ac8777'), smoothstep(0.39, 1.1, slope + fleck * 0.39) * smoothstep(80, 235, alt))
+        out.lerp(groundColour('#465732'), 0.77 * smoothstep(13, 61, alt))
+        out.lerp(groundColour('#ac8777'), smoothstep(0.39, 1.1, slope + fleck * 0.39) * smoothstep(80, 235, alt))
         // Forest climbs the gullies around the pale granite dome.
         if (dome < 340) {
           const gully = vnoise(x / 32, z / 95)
           const bare = smoothstep(101, 194, alt + field * 51 + gully * 87)
-          out.lerp(tint.set('#284f34'), (1 - bare) * (1 - smoothstep(290, 340, dome)))
-          out.lerp(tint.set('#887577'), bare * 0.46)
+          out.lerp(groundColour('#284f34'), (1 - bare) * (1 - smoothstep(290, 340, dome)))
+          out.lerp(groundColour('#887577'), bare * 0.46)
           out.multiplyScalar(0.94 + gully * 0.23)
         }
       }
-      if (id === 'cape') out.lerp(tint.set('#99565d'), smoothstep(0.38, 0.72, fleck) * 0.63)
-      if (high) out.lerp(tint.set('#edf5ff'), smoothstep(1710, 2310, alt + 180 * field))
+      if (id === 'cape') out.lerp(groundColour('#99565d'), smoothstep(0.38, 0.72, fleck) * 0.63)
+      if (high) out.lerp(groundColour('#edf5ff'), smoothstep(1710, 2310, alt + 180 * field))
       if (islands) {
         // Pale limestone outcrops and darker, contour-following olive terraces.
         const exposed = smoothstep(0.19, 0.65, slope + fleck * 0.17)
         const grove = smoothstep(-0.2, 0.35, fleck + field * .6) * (1 - exposed)
-        out.lerp(tint.set('#808645'), grove * (.42 + .15 * Math.cos(alt * .58 + field)))
-        out.lerp(tint.set('#ffead6'), exposed * (.73 - .36 * smoothstep(32, 90, alt)))
+        out.lerp(groundColour('#808645'), grove * (.42 + .15 * Math.cos(alt * .58 + field)))
+        out.lerp(groundColour('#ffead6'), exposed * (.73 - .36 * smoothstep(32, 90, alt)))
       }
-      if (alt < 6 && !high) out.lerp(tint.set('#ffdd9b'), 1 - smoothstep(1, 6, alt))
+      if (alt < 6 && !high) out.lerp(groundColour('#ffdd9b'), 1 - smoothstep(1, 6, alt))
       out.multiplyScalar(0.94 + 0.09 * field + 0.13 * fleck)
     },
     scatter(x0, z0, size, { H, rand, w, prop }) {

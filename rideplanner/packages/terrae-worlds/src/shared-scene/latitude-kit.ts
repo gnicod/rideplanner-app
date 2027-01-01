@@ -1,4 +1,4 @@
-import { Color } from 'three'
+import { groundColour } from './ground-colour'
 import { LATITUDE_WORLDS, type Latitude } from '../shared/open-world/worlds/latitudes'
 import { tangentAt } from '@terrae/engine/simulation'
 import { smoothstep, vnoise } from '@terrae/engine/scene-kit'
@@ -6,7 +6,6 @@ import { hills, ridges, peak, ringNoise, type BackdropLayer } from './painted-ba
 import type { OpenWorldApi, OpenWorldShape as Shape } from './open-world-landscape'
 import type { WorldKit } from './open-world-kits'
 
-const tint = new Color()
 const horizon: Record<Latitude,BackdropLayer[]> = {
   lapland: [
     {r:9700,colour:'#7289c3',snow:990,haze:.29, height:a=>hills(a,740,1020,10,26)},
@@ -58,21 +57,21 @@ function kit(id: Latitude, base: number): WorldKit {
       const field=vnoise(x/179,z/147), grain=vnoise(x/39,z/33)
       const h=y-base
       if (snow) {
-        out.set('#f1f6ff').lerp(tint.set('#a6bfeb'),smoothstep(-.4,.74,field+.3*grain))
-        out.lerp(tint.set('#576486'),smoothstep(.41,1.1,slope))
+        out.copy(groundColour('#f1f6ff')).lerp(groundColour('#a6bfeb'),smoothstep(-.4,.74,field+.3*grain))
+        out.lerp(groundColour('#576486'),smoothstep(.41,1.1,slope))
       } else if (desert) {
         const beds=Math.sin(h*.27+.011*x+.029*z+grain*.51)
-        out.set(rose ? '#e19a63' : '#f7d184').lerp(tint.set(rose ? '#c3654e' : '#d8a464'),.47+.31*field+.19*beds)
-        out.lerp(tint.set(rose ? '#8e3841' : '#ae6e40'),smoothstep(.18,.79,slope+.08*grain))
+        out.copy(groundColour(rose ? '#e19a63' : '#f7d184')).lerp(groundColour(rose ? '#c3654e' : '#d8a464'),.47+.31*field+.19*beds)
+        out.lerp(groundColour(rose ? '#8e3841' : '#ae6e40'),smoothstep(.18,.79,slope+.08*grain))
         if (nile && h<56) {
           const patch=Math.sin(Math.floor((x+z*.24)/79)*6.8+Math.floor(z/51)*3.9)
-          out.lerp(tint.set(patch>.38 ? '#d5af41' : patch>-.28 ? '#548234' : '#8ead32'),1-smoothstep(12,55,h+field*25))
+          out.lerp(groundColour(patch>.38 ? '#d5af41' : patch>-.28 ? '#548234' : '#8ead32'),1-smoothstep(12,55,h+field*25))
         }
       } else {
-        out.set(isles ? '#b5c949' : '#a9ac3a').lerp(tint.set(isles ? '#3f7632' : '#576722'),smoothstep(-.58,.44,field+grain*.32))
-        if (!isles) out.lerp(tint.set('#8a497a'),.78*smoothstep(.2,.62,grain+field*.26))
+        out.copy(groundColour(isles ? '#b5c949' : '#a9ac3a')).lerp(groundColour(isles ? '#3f7632' : '#576722'),smoothstep(-.58,.44,field+grain*.32))
+        if (!isles) out.lerp(groundColour('#8a497a'),.78*smoothstep(.2,.62,grain+field*.26))
         const rock=Math.max(smoothstep(.24,.81,slope+.13*grain),isles ? 1-smoothstep(1,8,h) : smoothstep(770,1070,h+field*169))
-        out.lerp(tint.set(isles ? '#d19880' : '#625d64'),rock)
+        out.lerp(groundColour(isles ? '#d19880' : '#625d64'),rock)
       }
       out.multiplyScalar(.96+.09*field+.12*grain)
     },

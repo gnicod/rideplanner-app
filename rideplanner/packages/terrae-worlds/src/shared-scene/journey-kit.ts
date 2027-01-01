@@ -1,5 +1,5 @@
+import { groundColour } from './ground-colour'
 import { districtWaterAt } from '../shared/open-world/worlds/districts'
-import { Color } from 'three'
 import { isSouthern, type SouthernRegion } from '../shared/open-world/worlds/southern'
 import { tangentAt, trackAt } from '@terrae/engine/simulation'
 import { seeded, smoothstep, vnoise } from '@terrae/engine/scene-kit'
@@ -8,7 +8,6 @@ import type { OpenWorldApi, OpenWorldShape as Shape } from './open-world-landsca
 import type { WorldKit } from './open-world-kits'
 import type { Sight } from './sight-plan'
 
-const tint = new Color()
 // Patagonian granite is a warm grey.
 const granite = (id: SouthernRegion) => id === 'patagonia' ? '#9b8d85' : '#787082'
 type Tile = Pick<OpenWorldApi, 'w' | 'H' | 'rand' | 'prop' | 'glaciers'>
@@ -32,22 +31,22 @@ function journeyKit(id: SouthernRegion, base: number): WorldKit {
       const bands = Math.sin(h*.41+.017*x+.032*z+field)
       if (peru) {
         const stone = Math.sin(h/12+x/185+brush*.46) > .3 ? '#9c4c36' : '#bb7250'
-        out.set('#c1994a').lerp(tint.set('#6c8139'),smoothstep(-.3,.55,field+bands*.34))
-        out.lerp(tint.set(stone),smoothstep(.2,.68,slope+.13*brush))
+        out.copy(groundColour('#c1994a')).lerp(groundColour('#6c8139'),smoothstep(-.3,.55,field+bands*.34))
+        out.lerp(groundColour(stone),smoothstep(.2,.68,slope+.13*brush))
       } else if (bali) {
-        out.set('#9abe39').lerp(tint.set('#407827'), smoothstep(-.38,.63,bands*.54+field))
-        out.lerp(tint.set('#174834'),smoothstep(.18,.57,slope+.16*brush))
-        out.lerp(tint.set('#3d3845'),smoothstep(.63,1.3,slope+.13*field))
+        out.copy(groundColour('#9abe39')).lerp(groundColour('#407827'), smoothstep(-.38,.63,bands*.54+field))
+        out.lerp(groundColour('#174834'),smoothstep(.18,.57,slope+.16*brush))
+        out.lerp(groundColour('#3d3845'),smoothstep(.63,1.3,slope+.13*field))
       } else {
-        out.set(ice ? '#c1a34b' : '#98b73d').lerp(tint.set(ice ? '#596c3c' : '#267651'),smoothstep(-.56,.54,field+.33*brush))
-        out.lerp(tint.set(ice ? '#766d79' : '#546367'), Math.max(smoothstep(.22,.88,slope+.12*brush),smoothstep(530,840,h+117*field)))
+        out.copy(groundColour(ice ? '#c1a34b' : '#98b73d')).lerp(groundColour(ice ? '#596c3c' : '#267651'),smoothstep(-.56,.54,field+.33*brush))
+        out.lerp(groundColour(ice ? '#766d79' : '#546367'), Math.max(smoothstep(.22,.88,slope+.12*brush),smoothstep(530,840,h+117*field)))
       }
       if (!bali) {
         const snow = h+field*103+brush*51-185*slope
         const line = peru ? 1450 : ice ? 670 : 926
-        out.lerp(tint.set('#e5eeff'),smoothstep(line,line+(ice ? 58:112),snow))
+        out.lerp(groundColour('#e5eeff'),smoothstep(line,line+(ice ? 58:112),snow))
       }
-      if (h < 7) out.lerp(tint.set(bali ? '#ffe19f' : ice ? '#989a9d' : '#c1b895'),smoothstep(0,6,7-h))
+      if (h < 7) out.lerp(groundColour(bali ? '#ffe19f' : ice ? '#989a9d' : '#c1b895'),smoothstep(0,6,7-h))
       out.multiplyScalar(.94+.15*field+.12*brush)
     },
     scatter(x0,z0,size,{H,rand,w,prop,glaciers}) {

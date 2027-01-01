@@ -54,16 +54,17 @@ export function groveModel(name: keyof typeof models) {
   return geo
 }
 
-// The short verge plants have the same closed, white leaf clusters and
-// separate bark as the trees. Bake their shelter and brush coordinates
+// These roadside species have closed, white leaf clusters and separate
+// bark. Bake their shelter and brush coordinates
 // once per species, before dividing them into camera and sunlight batches.
-export function vergePlant(name: 'hedge' | 'shrub' | 'garrigue' | 'garrigue-far') {
+export function vergePlant(name: 'hedge' | 'shrub' | 'garrigue' | 'garrigue-far' | 'birch' | 'tropical') {
   const g = indexedGrove(name)
-  // Each clump has three perfectly horizontal rings. Break the straight
+  // Each clump has horizontal rings. Break the straight
   // seams between them without moving the supporting wood, adding any
   // faces or stretching a root out past the edge of its original plot.
   const { position, aCrown } = g.attributes
-  const size = name === 'hedge' ? 1 : name === 'shrub' ? .45 : .62
+  const size = name === 'tropical' ? 2 : name === 'birch' ? 1.4
+    : name === 'hedge' ? 1 : name === 'shrub' ? .45 : .62
   // Keep the low detail silhouette in its original footprint.
   const rings = name === 'garrigue-far' ? 0 : position.count
   for (let i = 0; i < rings; i++) {
@@ -78,6 +79,7 @@ export function vergePlant(name: 'hedge' | 'shrub' | 'garrigue' | 'garrigue-far'
   paintCrown(g, false)
   // Shrubs are much smaller than the tree crowns that share the tile.
   // Keep the brush marks in scale with their leaves, even in a long hedge.
+  if (name === 'birch' || name === 'tropical') return g
   const leaf = g.attributes.aLeaf
   for (let i = 0; i < leaf.count; i++) {
     if (!leaf.getX(i)) continue
