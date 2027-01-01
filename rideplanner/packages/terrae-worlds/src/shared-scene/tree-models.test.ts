@@ -81,8 +81,46 @@ describe('Blender trees', () => {
     }
   })
 
+  it('keeps every blossom, folds the rim and leaves the golden centres out of the flower tint', () => {
+    const { p, f, c } = source['flower-bush']
+    const g = plantModel('flower-bush')
+    const { position, color, aLeaf, normal } = g.attributes
+    for (const a of [position, color, aLeaf, normal]) {
+      expect(a.count).toBe(position.count)
+      expect(a.array.every(Number.isFinite)).toBe(true)
+    }
+    expect(position.array.slice(0, p.length)).toEqual(new Float32Array(p))
+    const amber = new Color('#ffbf43')
+    const centres = new Set<number>()
+    const indices = g.index!.array
+    let j = 0
+    for (let i = 0; i < f.length; i += 4) {
+      const a = f[i], b = f[i + 1], centre = f[i + 2]
+      if (c[f[i + 3]] !== 'ffffff') {
+        expect(Array.from(indices.slice(j, j + 3))).toEqual([a, b, centre])
+        for (const k of [a, b, centre]) expect(aLeaf.getX(k)).toBe(0)
+        j += 3
+        continue
+      }
+      centres.add(centre)
+      const notch = indices[j + 1]
+      expect(notch).toBeGreaterThanOrEqual(p.length / 3)
+      expect(Array.from(indices.slice(j, j + 6))).toEqual([a, notch, centre, notch, b, centre])
+      for (const k of [a, b, notch]) expect(aLeaf.getX(k)).toBe(1)
+      expect(aLeaf.getX(centre)).toBe(0)
+      expect(color.getX(centre)).toBeCloseTo(amber.r)
+      expect(color.getY(centre)).toBeCloseTo(amber.g)
+      expect(color.getZ(centre)).toBeCloseTo(amber.b)
+      j += 6
+    }
+    expect(centres.size).toBe(54)
+    expect(indices.length).toBe(j)
+    expect(position.count).toBeLessThan(f.length / 4 * 3)
+    g.dispose()
+  })
+
   it('shades the roots without changing flower masks, geometry or folds', () => {
-    for (const name of ['wild-bank', 'dry-bank', 'flower-bush'] as const) {
+    for (const name of ['wild-bank', 'dry-bank'] as const) {
       const before = expandRideModel(name, source[name])
       const plant = plantModel(name)
       for (const attr of ['position', 'normal', 'aCrown'])

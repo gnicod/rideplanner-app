@@ -351,7 +351,7 @@ export function scenicLandscape(
     walker: site ? supporter(true) : rideModel('walker'),
     llaut: rideModel('llaut'),
     rockcut: rideModel('rockcut'),
-    'garrigue-far': groveModel('garrigue-far'),
+    'garrigue-far': vergePlant('garrigue-far'),
     'parasol-far': groveModel('parasol-far'),
     scree: bankStyle && bankStyle !== 'hedgerow'
       ? roadCut(bankStyle === 'pass')
@@ -401,7 +401,7 @@ export function scenicLandscape(
     towers: dolomites && range ? range.geometry : rideModel('towers'),
     boulder: rideModel('boulder'),
     shrub: vergePlant('shrub'),
-    garrigue: groveModel('garrigue'),
+    garrigue: vergePlant('garrigue'),
     cypress: groveModel('cypress'),
     olive: groveModel('olive'),
     'holm-oak': groveModel('holm-oak'),
@@ -1146,7 +1146,7 @@ export function scenicLandscape(
       const material = wood && shapes[shape].hasAttribute('aTimber') ? wood : roadsideStone(shape) ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
-        : shape === 'shrub' || shape === 'hedge' ? solidLeaves
+        : shape === 'shrub' || shape === 'hedge' || shape === 'garrigue' || shape === 'garrigue-far' ? solidLeaves
         : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
         : site && (shape === 'fan' || shape === 'walker') ? village.material(shape === 'fan' ? 'cheering' : 'clapping', material)
         : geometry.hasAttribute('aPart') ? village.material(shape, material, geometry.hasAttribute('aPane')) : material

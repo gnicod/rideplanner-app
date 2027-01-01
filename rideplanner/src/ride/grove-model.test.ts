@@ -8,7 +8,7 @@ import { stageTree, treeModel } from '../../packages/terrae-worlds/src/shared-sc
 import { crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
 
 describe('Regional vegetation', () => {
-  it.each(['shrub', 'hedge'] as const)('paints and shapes %s leaves without detaching the wood or reversing a face', name => {
+  it.each(['shrub', 'hedge', 'garrigue'] as const)('paints and shapes %s leaves without detaching the wood or reversing a face', name => {
     const original = groveModel(name)
     const plant = vergePlant(name)
     const { position, color, aLeaf } = plant.attributes

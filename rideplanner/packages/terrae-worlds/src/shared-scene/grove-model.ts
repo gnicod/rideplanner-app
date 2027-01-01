@@ -5,7 +5,7 @@ import { models } from './world-model'
 // Keep the artist's connectivity and per-face inks. The same corner can
 // participate in several triangles, but never borrow a neighbouring colour.
 // Each closed clump shares light across its faces, like the regional elms.
-export function groveModel(name: keyof typeof models) {
+function indexedGrove(name: keyof typeof models) {
   const { p, f, c } = models[name]
   const ink = c.map((hex) => new Color('#' + hex))
   const ids = new Map<number, number>()
@@ -34,13 +34,19 @@ export function groveModel(name: keyof typeof models) {
   geo.setAttribute('color', new Float32BufferAttribute(colour, 3))
   geo.setAttribute('aCrown', new Float32BufferAttribute(crown, 1))
   geo.setIndex(index)
+  return geo
+}
+
+export function groveModel(name: keyof typeof models) {
+  const geo = indexedGrove(name)
   geo.computeVertexNormals()
+  const crown = geo.attributes.aCrown
   const n = geo.attributes.normal,
     v = new Vector3()
   const evergreen = /fir|spruce|larch|pine|arolla/.test(name)
-  for (let i = 0; i < crown.length; i++) {
+  for (let i = 0; i < crown.count; i++) {
     v.fromBufferAttribute(n, i)
-    if (crown[i]) v.y = evergreen ? 0.58 * v.y + 0.54 : v.y + 0.15
+    if (crown.getX(i)) v.y = evergreen ? 0.58 * v.y + 0.54 : v.y + 0.15
     if (v.lengthSq() < 1e-10) v.set(0, 1, 0)
     v.normalize()
     n.setXYZ(i, v.x, v.y, v.z)
@@ -51,14 +57,16 @@ export function groveModel(name: keyof typeof models) {
 // The short verge plants have the same closed, white leaf clusters and
 // separate bark as the trees. Bake their shelter and brush coordinates
 // once per species, before dividing them into camera and sunlight batches.
-export function vergePlant(name: 'hedge' | 'shrub') {
-  const g = groveModel(name)
+export function vergePlant(name: 'hedge' | 'shrub' | 'garrigue' | 'garrigue-far') {
+  const g = indexedGrove(name)
   // Each clump has three perfectly horizontal rings. Break the straight
   // seams between them without moving the supporting wood, adding any
   // faces or stretching a root out past the edge of its original plot.
   const { position, aCrown } = g.attributes
-  const size = name === 'hedge' ? 1 : .45
-  for (let i = 0; i < position.count; i++) {
+  const size = name === 'hedge' ? 1 : name === 'shrub' ? .45 : .62
+  // Keep the low detail silhouette in its original footprint.
+  const rings = name === 'garrigue-far' ? 0 : position.count
+  for (let i = 0; i < rings; i++) {
     if (!aCrown.getX(i)) continue
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
     const curl = Math.sin((x * 4.7 + z * 3.76 + y * 1.21) / size)

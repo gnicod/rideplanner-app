@@ -245,7 +245,7 @@ export function openWorldLandscape(
         if (k === 'shrub') paintCrown(g, false)
         else if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
       }
-      else if (k === 'hedge') g = vergePlant(k)
+      else if (k === 'hedge' || k === 'garrigue' || k === 'garrigue-far') g = vergePlant(k)
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -261,7 +261,7 @@ export function openWorldLandscape(
       lightWindows(k,g)
       // Static roadside models have many hard edges. Build both views
       // once per model, before splitting the placements into world tiles.
-      if (roadsideStone(k) || k === 'rail' || k === 'flower-bush') indexStageModel(g)
+      if (roadsideStone(k) || k === 'rail') indexStageModel(g)
       shapes.set(k, g)
     }
     return g
@@ -596,7 +596,8 @@ export function openWorldLandscape(
       : roadsideStone(k) ? vergeStone
       : HEROES.has(k) || k === 'hacienda' || k === 'watchtower' || isLandmark(k) || Object.hasOwn(SIGHT_MODELS, k) || Object.hasOwn(DISTRICT_MODELS, k) || Object.hasOwn(REVERMONT_MODELS, k) ? hero : geo.hasAttribute('color') ? painted : lit
     const street = frontage && litFrontage(k) ? frontage : undefined
-    const finish = k === 'hedge' || k === 'shrub' ? sprays.solidLeaves : street ?? material
+    const finish = k === 'hedge' || k === 'shrub' || k === 'flower-bush' || k === 'garrigue' || k === 'garrigue-far'
+      ? sprays.solidLeaves : street ?? material
     const mesh = new THREE.InstancedMesh(geo, geo.hasAttribute('aPart') ? village.material(k, finish) : finish, list.length)
     // Let the opaque houses occlude terrain and trees before their expensive
     // lighting passes. The sky and transparent effects keep their normal order.
