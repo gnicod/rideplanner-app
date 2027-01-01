@@ -1,3 +1,4 @@
+import { RideShadows } from './ride-shadows'
 import type { RaceNumbers } from './race-numbers'
 import * as THREE from 'three'
 import { tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
@@ -11,6 +12,7 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
   // A teammate's paint is already baked into the player's chosen equipment.
   const rider = makeRider(kit ? toon : (opts, rim) => tintWhiteOnly(toon(opts, rim)), hiPoly ? 1 : 0.7,
     kit ?? { body: '#ffffff', band: '#222938', frame: '#ffffff', helmet: '#ffffff' })
+  const shadows = new RideShadows()
   const parts = new Map<THREE.Mesh, THREE.InstancedMesh>()
   const batches = new Set<THREE.InstancedMesh>()
   const outlines = new Set<THREE.InstancedMesh>()
@@ -60,6 +62,10 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
     // Light the bunch from the first frame, even if the tier never changes.
     mesh.castShadow = mesh.userData.caster
     mesh.receiveShadow = mesh.userData.caster
+    // These meshes arrive after the initial scene traversal. Establish
+    // the final colour layout before selecting a stable sun material.
+    if (!kit && mesh.castShadow) mesh.setColorAt(0, new THREE.Color())
+    shadows.prepare(mesh)
     parts.set(source, mesh)
     scene.add(mesh)
     return mesh
@@ -113,6 +119,7 @@ export function buildNearRacers(scene: THREE.Scene, toon: ReturnType<typeof make
         scene.remove(mesh)
         mesh.dispose()
       }
+      shadows.dispose()
       rider.dispose()
     },
   }

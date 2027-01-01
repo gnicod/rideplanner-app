@@ -1,3 +1,5 @@
+import { Color } from 'three'
+import { expandRideModel } from '@terrae/engine/scene-kit'
 import { describe, expect, it } from 'vitest'
 import source from './tree-models.json'
 import { farTree, isTreeModel, plantModel, stageTree, treeModel } from './tree-models'
@@ -27,6 +29,58 @@ describe('Blender trees', () => {
   it('keeps plants out of the tree material', () => {
     expect(isTreeModel('wild-bank')).toBe(false)
     expect(plantModel('wild-bank').getAttribute('position').count).toBeGreaterThan(0)
+  })
+
+  it('cools only the lower trunk on both sides of a tree transition', () => {
+    for (const name of ['oak', 'oak-far', 'silver-fir', 'silver-fir-far'] as const) {
+      const tree = treeModel(name)
+      const { position, color, aCrown } = tree.attributes
+      const { c, f } = source[name]
+      const ink = c.map(hex => new Color('#' + hex))
+      let base = 0, leaves = 0
+      for (let i = 0; i < f.length; i += 4) {
+        const k = f[i], y = position.getY(k)
+        const pigment = ink[f[i + 3]]
+        if (aCrown.getX(k)) {
+          if (color.getX(k) !== 1 || color.getY(k) !== 1 || color.getZ(k) !== 1) throw Error('Crown tint')
+          leaves++
+        } else if (y < 0) {
+          expect(color.getX(k)).toBeLessThan(pigment.r)
+          expect(color.getY(k) / color.getX(k)).toBeGreaterThan(pigment.g / pigment.r)
+          base++
+        } else if (y >= 2.4) {
+          expect(color.getX(k)).toBe(Math.fround(pigment.r))
+        }
+      }
+      expect(base, name).toBeGreaterThan(0)
+      expect(leaves, name).toBeGreaterThan(0)
+    }
+  })
+
+  it('shades the roots without changing flower masks, geometry or folds', () => {
+    for (const name of ['wild-bank', 'dry-bank', 'flower-bush'] as const) {
+      const before = expandRideModel(name, source[name])
+      const plant = plantModel(name)
+      for (const attr of ['position', 'normal', 'aCrown'])
+        expect(plant.getAttribute(attr).array).toEqual(before.getAttribute(attr).array)
+      const position = plant.getAttribute('position')
+      const colour = plant.getAttribute('color')
+      const original = before.getAttribute('color')
+      let roots = 0, flowers = 0
+      for (let i = 0; i < colour.count; i++) {
+        if (original.getX(i) === 1) {
+          for (let j = 0; j < 3; j++) {
+            if (colour.getComponent(i, j) !== original.getComponent(i, j)) throw Error('Flower mask')
+          }
+          flowers++
+        } else if (position.getY(i) <= 0) {
+          if (!(colour.getY(i) < original.getY(i) * .5)) throw Error('Unshaded root')
+          roots++
+        }
+      }
+      expect(roots, name).toBeGreaterThan(0)
+      expect(flowers, name).toBeGreaterThan(0)
+    }
   })
 
   it('shades the underside of roadside stage trees', () => {

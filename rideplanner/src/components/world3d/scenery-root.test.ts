@@ -756,7 +756,7 @@ it('reuses camera instances for nearby solid houses and skips distant or translu
 })
 
 describe('Shared sun draws', () => {
-  it('keeps complete caster poses, colours and masks apart from the camera draw', () => {
+  it('keeps all caster poses and uploads colours and fade masks only for the camera', () => {
     const { queue, light, camera, make } = stands()
     const shadows = new RideShadows()
     const one = make(8, 0.25)
@@ -775,11 +775,24 @@ describe('Shared sun draws', () => {
     expect(sun.castShadow).toBe(true)
     expect(sun.intersectsFrustum(camera)).toBe(false)
     expect(sun.intersectsFrustum(light)).toBe(true)
-    expect(sun.customDepthMaterial).toBe(one.customDepthMaterial)
+    expect(sun.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial)
+    expect(sun.customDepthMaterial).not.toBe(one.customDepthMaterial)
+    const released = vi.fn()
+    sun.customDepthMaterial!.addEventListener('dispose', released)
     expect(sun.count).toBe(6)
     expect(sun.instanceMatrix.array[3 * 16 + 12]).toBe(22)
-    expect(sun.instanceColor!.getX(4)).toBe(two.instanceColor!.getX(1))
-    expect(Array.from(sun.geometry.attributes.aFade.array.slice(0, 6))).toEqual([.25, .25, .25, .5, .5, .5])
+    expect(eye.instanceColor!.getX(1)).toBe(one.instanceColor!.getX(1))
+    expect(Array.from(eye.geometry.attributes.aFade.array.slice(0, 3))).toEqual([.25, .25, .25])
+    expect(sun.instanceColor).toBeNull()
+    expect(sun.geometry.attributes.aFade.count).toBe(1)
+    const version = sun.instanceMatrix.version
+    one.instanceColor!.needsUpdate = true
+    two.geometry.attributes.aFade.setX(0, .75)
+    queue.end()
+    queue.begin()
+    one.intersectsFrustum(light)
+    two.intersectsFrustum(light)
+    expect(sun.instanceMatrix.version).toBe(version)
     queue.end()
     expect(two.intersectsFrustum(light)).toBe(true)
     queue.begin()
@@ -789,6 +802,7 @@ describe('Shared sun draws', () => {
     expect(sun.instanceMatrix.array[12]).toBe(22)
     expect(eye.visible).toBe(false)
     queue.dispose()
+    expect(released).toHaveBeenCalledOnce()
     shadows.dispose()
   })
 

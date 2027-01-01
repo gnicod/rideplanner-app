@@ -65,7 +65,8 @@ export function batchRiderInk(root: THREE.Group, shells: RiderShell[]) {
   const view = new Float32Array(count * 16)
   const world = new Float32Array(count * 16)
   const mv = new THREE.Matrix4()
-  function pose(camera: THREE.Camera, layers: THREE.Layers) {
+  const normal = new THREE.Matrix3()
+  function pose(camera: THREE.Camera, layers: THREE.Layers, normals?: Float32Array) {
     let first = count
     for (let i = 0; i < count; i++) {
       const { part } = shells[i]
@@ -79,20 +80,25 @@ export function batchRiderInk(root: THREE.Group, shells: RiderShell[]) {
       if (first === count) first = i
       mv.multiplyMatrices(camera.matrixWorldInverse, part.matrixWorld).toArray(view, offset)
       part.matrixWorld.toArray(world, offset)
+      if (normals) normal.getNormalMatrix(mv).toArray(normals, i * 9)
     }
     // A time trial hides the road bike, upper body and wheels together.
     // Skip those indices entirely, keeping the cranks and pedalling legs.
     geometry.setDrawRange(starts[first], starts[count] - starts[first])
+    return first
   }
 
-  const ink = shells[0].ink.material.clone()
-  ink.shadowSide = THREE.DoubleSide
-  const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
   const palette = `
     attribute vec2 riderSlot;
     uniform mat4 riderView[${count}];
     #define modelViewMatrix riderView[int(riderSlot.x)]
   `
+  // Opaque draws with the same render order are sorted by material ID.
+  // Keep the new surfaces ahead of their outline at equal-depth seams.
+  const releasePaint = riderPaint(root, shells, geometry, starts, palette, view, world, pose)
+  const ink = shells[0].ink.material.clone()
+  ink.shadowSide = THREE.DoubleSide
+  const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
   depth.customProgramCacheKey = () => `rider-depth-${count}`
   depth.onBeforeCompile = (sh) => {
     sh.uniforms.riderView = { value: view }
@@ -124,10 +130,106 @@ export function batchRiderInk(root: THREE.Group, shells: RiderShell[]) {
   root.add(mesh)
   return {
     dispose() {
+      releasePaint?.()
       root.remove(mesh)
       mesh.geometry.dispose()
       ink.dispose()
       depth.dispose()
     },
+  }
+}
+
+// The numbered jersey, sleeves and helmet can be repainted mid-ride.
+// Draw them as before. Use the same positions and normals as the ink for
+// the rigid, indexed pieces of the road bike, shoes and moving limbs.
+function riderPaint(
+  root: THREE.Group,
+  shells: RiderShell[],
+  source: THREE.BufferGeometry,
+  starts: Uint32Array,
+  palette: string,
+  view: Float32Array,
+  world: Float32Array,
+  pose: (camera: THREE.Camera, layers: THREE.Layers, normals: Float32Array) => number,
+) {
+  const count = shells.length
+  const base = shells.find(({ part }) => part.name === 'bike-frame')?.part.material
+  // Two mat4s and a mat3 per slot. Reserve at least 58 vertex uniform
+  // vectors for Three's lights, camera and the rest of the ride shader.
+  if (count > 18 || !(base instanceof THREE.MeshLambertMaterial) || !base.vertexColors || base.transparent) return
+  const ranges = new Uint32Array(count + 1)
+  const indices = source.index!.array
+  const parts: THREE.Mesh[] = []
+  let size = 0
+  for (let i = 0; i < count; i++) {
+    const { part } = shells[i]
+    const g = part.geometry
+    // Only the rigid parts are indexed by the bike builder. The helmet
+    // is also indexed, but receives the current classification colour.
+    const color = g.attributes.color
+    if (g.index && color instanceof THREE.BufferAttribute && color.itemSize === 3 &&
+        color.array instanceof Float32Array && color.count === g.attributes.position.count &&
+        part.material === base && part.name !== 'rider-torso' && part.name !== 'road-helmet' &&
+        !part.renderOrder && part.frustumCulled && part.intersectsFrustum === THREE.Mesh.prototype.intersectsFrustum) {
+      parts.push(part)
+      size += starts[i + 1] - starts[i]
+    }
+    ranges[i + 1] = size
+  }
+  if (parts.length < 2) return
+  const subset = indices instanceof Uint16Array ? new Uint16Array(size) : new Uint32Array(size)
+  const colors = new Float32Array(source.attributes.position.count * 3)
+  let offset = 0
+  for (let i = 0; i < count; i++) {
+    const { attributes } = shells[i].part.geometry
+    if (ranges[i] !== ranges[i + 1]) {
+      subset.set(indices.subarray(starts[i], starts[i + 1]), ranges[i])
+      colors.set(attributes.color.array, offset)
+    }
+    offset += attributes.position.count * 3
+  }
+  const geometry = new THREE.BufferGeometry()
+  for (const [name, attribute] of Object.entries(source.attributes)) geometry.setAttribute(name, attribute)
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  geometry.setIndex(new THREE.BufferAttribute(subset, 1))
+  const material = base.clone()
+  const key = base.customProgramCacheKey()
+  const compile = base.onBeforeCompile
+  const normals = new Float32Array(count * 9)
+  material.customProgramCacheKey = () => key + '|rider-paint-' + count
+  material.onBeforeCompile = (sh, renderer) => {
+    compile.call(base, sh, renderer)
+    sh.uniforms.riderWorld = { value: world }
+    sh.uniforms.riderView = { value: view }
+    sh.uniforms.riderNormal = { value: normals }
+    sh.vertexShader = palette + `
+      uniform mat4 riderWorld[${count}];
+      uniform mat3 riderNormal[${count}];
+      #define modelMatrix riderWorld[int(riderSlot.x)]
+      #define normalMatrix riderNormal[int(riderSlot.x)]
+    ` + sh.vertexShader
+  }
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.name = 'Rider paint'
+  // Resolve coincident edges in the same order as the original frame,
+  // just ahead of the jersey, helmet and ink at render order zero.
+  mesh.renderOrder = -.0001
+  mesh.frustumCulled = false
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    const first = pose(camera, camera.layers, normals)
+    geometry.setDrawRange(ranges[first], size - ranges[first])
+  }
+  // Suppress only the original surface draw. Its transform, children,
+  // visibility and layers still control both passes of the shared rig.
+  const skip = () => false
+  for (const part of parts) part.intersectsFrustum = skip
+  root.add(mesh)
+  return () => {
+    for (const part of parts) {
+      if (part.intersectsFrustum === skip) part.intersectsFrustum = THREE.Mesh.prototype.intersectsFrustum
+    }
+    root.remove(mesh)
+    geometry.dispose()
+    material.dispose()
   }
 }

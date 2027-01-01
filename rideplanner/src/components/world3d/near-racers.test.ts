@@ -80,3 +80,30 @@ it('shares the player equipment across teammates and keeps opponents and distant
   }
   expect(scene.children).toHaveLength(0)
 })
+
+it('prepares and releases depth materials for racers added after the initial scene', () => {
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) })
+  const s = Float64Array.from({ length: 201 }, (_, i) => i)
+  const track = {
+    s, x: s, n: s.length, total: 200, routeTotal: 200, truncated: false, baseAlt: 0,
+    z: new Float64Array(s.length), y: new Float64Array(s.length), gradeY: new Float64Array(s.length),
+  }
+  const scene = new Scene()
+  const rig = buildRacers(scene, track, makeToon(), 60, false, 4)
+  const released = vi.fn()
+  try {
+    const group = [{ id: 1, distanceM: 51, speedMs: 8, lane: 0, colour: '#faba44' }]
+    rig.update(group, 50, .016, false)
+    const bikes = scene.children.filter((m): m is InstancedMesh =>
+      m instanceof InstancedMesh && m.visible && m.castShadow && !!m.instanceColor)
+    expect(bikes.length).toBeGreaterThan(1)
+    const depth = bikes[0].customDepthMaterial!
+    expect(depth.type).toBe('MeshDepthMaterial')
+    depth.addEventListener('dispose', released)
+    rig.update([{ ...group[0], colour: '#265444' }], 51, .016, false)
+    for (const bike of bikes) expect(bike.customDepthMaterial).toBe(depth)
+  } finally {
+    rig.dispose()
+  }
+  expect(released).toHaveBeenCalledOnce()
+})

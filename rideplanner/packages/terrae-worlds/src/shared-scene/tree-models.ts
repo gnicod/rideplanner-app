@@ -54,6 +54,15 @@ export function treeModel(name: Tree) {
       a.addScaledVector(b.normalize(), 0.3)
       a.y += 0.12
       a.normalize()
+    } else {
+      // The lower stem sits in the shade of its own crown. Let a
+      // cooler, mossy wash collect on the sheltered side. Use the same
+      // height and direction in both tree models across a fade.
+      const shade = Math.min(1, Math.max(0, 1 - position.getY(k) / 2.4))
+      const shelter = shade * (.5 + .4 * a.x - .3 * a.z)
+      colour[k * 3] *= 1 - .27 * shade - .34 * shelter
+      colour[k * 3 + 1] *= 1 - .23 * shade + .26 * shelter
+      colour[k * 3 + 2] *= 1 - .14 * shade - .18 * shelter
     }
     a.toArray(normal, k * 3)
   }
@@ -67,8 +76,28 @@ export function treeModel(name: Tree) {
 }
 
 export const isTreeModel = (name: string): name is Species => Object.hasOwn(source, name) && !name.endsWith('-far') && !PLANTS.some((plant) => plant === name)
-/** Leaves and petals keep their crisp folds, unlike the crowns. */
-export const plantModel = (name: Plant) => expandRideModel(name, source[name])
+/** Bake the light gradient into each Blender study once. Local flowers
+ * and seed heads use pure white as a mask for the instance pigment. */
+export function plantModel(name: Plant) {
+  const geo = expandRideModel(name, source[name])
+  const position = geo.getAttribute('position')
+  const colour = geo.getAttribute('color')
+  const height = name === 'flower-bush' ? 1.94 : name === 'dry-bank' ? .52 : .32
+  for (let i = 0; i < colour.count; i++) {
+    const r = colour.getX(i)
+    if (r === 1) continue // Also preserve the golden hearts of the flowers.
+    // Cool the sheltered stems where the leaves overlap. The folded
+    // faces retain their distinct pigments up to the sunlit tips.
+    const t = Math.min(1, Math.max(0, position.getY(i) / height))
+    const light = t * t * (3 - 2 * t)
+    colour.setXYZ(i,
+      r * (.29 + .79 * light),
+      colour.getY(i) * (.44 + .55 * light),
+      colour.getZ(i) * (.64 + .23 * light),
+    )
+  }
+  return geo
+}
 export const farTree = (name: Species) => treeModel(`${name}-far`)
 
 // The roadside scenes bake their trees into one two-tone mesh: leaves that

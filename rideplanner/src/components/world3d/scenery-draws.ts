@@ -163,14 +163,14 @@ class DrawPage {
   private readonly slots: Slot[] = []
   private used = 0
 
-  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial, capacity: number) {
+  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial, capacity: number, shadow: boolean) {
     this.material = material
     const geo = new THREE.BufferGeometry()
     for (const [key, attribute] of Object.entries(mesh.geometry.attributes)) {
       if (key === 'aFade') {
-        // Keep the attribute layout for compatible(), but a solid program
-        // never reads the mask. Skip allocating and filling its page buffer.
-        if (material !== mesh.material) {
+        // Keep the layout for compatible(). Neither the sun nor the
+        // solid camera shader reads the per-stand transition mask.
+        if (shadow || material !== mesh.material) {
           geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array([1]), 1, false, capacity))
           continue
         }
@@ -183,7 +183,7 @@ class DrawPage {
     draw.name = 'Scenery · ' + mesh.name
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
     draw.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    if (mesh.instanceColor) draw.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(
+    if (!shadow && mesh.instanceColor) draw.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(
       THREE.DynamicDrawUsage,
     )
     draw.frustumCulled = false
@@ -222,13 +222,13 @@ class DrawPage {
       dirtyInstances(draw.instanceMatrix, offset, count)
       slot.matrices = mat.version
     }
-    if (color && (moved || color.version !== slot.colors)) {
-      if (selection) selection.copy(color, draw.instanceColor!, offset)
-      else draw.instanceColor!.array.set(
+    if (color && draw.instanceColor && (moved || color.version !== slot.colors)) {
+      if (selection) selection.copy(color, draw.instanceColor, offset)
+      else draw.instanceColor.array.set(
         color.count === count ? color.array : color.array.subarray(0, count * 3),
         offset * 3,
       )
-      dirtyInstances(draw.instanceColor!, offset, count)
+      dirtyInstances(draw.instanceColor, offset, count)
       slot.colors = color.version
     }
     if (this.fade && (moved || fade !== slot.fade)) {
@@ -250,6 +250,7 @@ class DrawPage {
 // to one render, including in multi-camera TV mode.
 export class SceneryDraws extends THREE.Group {
   private readonly pages = new Map<Geometry['attributes'][string], DrawPage[]>()
+  private readonly sunDepth = new THREE.MeshDepthMaterial({ colorWrite: false })
   private readonly sunPages = new Map<Geometry['attributes'][string], DrawPage[]>()
   private readonly sunViews = new WeakMap<Geometry, DrawPage[]>()
   private readonly tracked = new WeakSet<Mesh>()
@@ -398,6 +399,11 @@ export class SceneryDraws extends THREE.Group {
       mesh.onAfterShadow !== THREE.Object3D.prototype.onAfterShadow ||
       m.wireframe || m.clipShadows || m.alphaMap || m.alphaTest || m.alphaToCoverage || m.map
     )) return false
+    // Only the plain and crowd sun shaders above qualify. Both use
+    // poses, neither reads dye. Keep the animated crowd shader, and
+    // give all plain pages one uncoloured layout of their own so the
+    // direct, coloured casters never have to switch programs.
+    const caster = shadow && depth?.userData.sharedDepth ? this.sunDepth : depth
     const views = shadow ? this.sunViews : this.views
     const groups = shadow ? this.sunPages : this.pages
     let pages = views.get(g)
@@ -422,11 +428,11 @@ export class SceneryDraws extends THREE.Group {
     // dithered stands separate, so opaque crowns can use early depth tests.
     // lodFade uses 1 for a fully visible near stand and -2 for a fully
     // visible distant twin. Intermediate values need complementary masks.
-    const coverage = fade?.getX(0)
+    const coverage = shadow ? undefined : fade?.getX(0)
     const solid = !shadow && (coverage === 1 || coverage === -2) && m.userData.fullCoverage
     const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
     for (const page of pages) {
-      if (shadow && (page.draw.customDepthMaterial !== depth || !!page.draw.instanceColor !== !!mesh.instanceColor)) continue
+      if (shadow && page.draw.customDepthMaterial !== caster) continue
       if (page.append(mesh, material, selection)) return true
     }
     // A long straight can bring more than one normal page of supporters
@@ -437,14 +443,14 @@ export class SceneryDraws extends THREE.Group {
     // models only need a handful of slots for all nearby casters.
     const capacity = shadow ? Math.max(m.userData.crowdDepth ? pageSize : 256, THREE.MathUtils.ceilPowerOfTwo(mesh.count))
       : mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
-    const page = new DrawPage(mesh, material, capacity)
+    const page = new DrawPage(mesh, material, capacity, shadow)
     if (shadow) {
       // The world precedes this group in the scene. The camera has
       // already built its render list when Three visits the sun casters.
       const draw = page.draw
       draw.name = 'Sun · ' + mesh.name
       draw.castShadow = draw.userData.caster = true
-      draw.customDepthMaterial = depth
+      draw.customDepthMaterial = caster
       draw.frustumCulled = true
       draw.intersectsFrustum = view => view === this.light && draw.count > 0
       pages.push(page)
@@ -490,6 +496,7 @@ export class SceneryDraws extends THREE.Group {
       sample.material.dispose()
       sample.dispose()
     }
+    this.sunDepth.dispose()
     this.depthSamples.clear()
     this.clear()
   }
