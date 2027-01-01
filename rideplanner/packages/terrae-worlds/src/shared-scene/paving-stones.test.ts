@@ -103,3 +103,30 @@ it('lifts the front row from a low verge without sinking a higher path into a lo
   mesh.getMatrixAt(1, pose)
   expect(pose.elements[13]).toBe(1.75)
 })
+
+it('grounds the roadside fence and skips texture uploads for distant tiles until a seek', () => {
+  const land = new THREE.MeshLambertMaterial()
+  const contacts = groundContacts(land)
+  const texture = contacts.footprint.texture
+  const pixels = texture.image.data as Uint8Array
+  const beam = new THREE.BoxGeometry(8, 1, 0.2)
+  const rail = new THREE.InstancedMesh(beam, land, 1)
+  rail.name = 'rail'
+  rail.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-480, 0, 0))
+  contacts.update(0, 0)
+  const before = texture.version
+  contacts.register(rail, false)
+  contacts.update(0, 0)
+  expect(texture.version).toBe(before)
+  contacts.update(-480, 0)
+  expect(pixels.some(v => v > 0)).toBe(true)
+  const lights = contacts.roadLight.texture.image.data as Uint8Array
+  expect(lights.some(v => v > 0)).toBe(false)
+  contacts.retire(rail)
+  contacts.update(-480, 0)
+  expect(pixels.some(v => v > 0)).toBe(false)
+  contacts.dispose()
+  beam.dispose()
+  rail.dispose()
+  land.dispose()
+})

@@ -1110,3 +1110,37 @@ The free rides at 1408 × 792 saved an average of 12.3 draw calls and reached 29
 Carlisle had a 112.46 ms gap with the new build on the first pass. Frame 100 took 61 ms of work in that run. Reversing the order brought the two builds much closer, with a worst new gap of 69.6 ms. Mende saved eight to nine calls per frame and still had slower tails in both laptop runs. Laruns improved on the first pass and slipped in the repeat. Include every run when assessing stability.
 
 At 1920 × 1080 the four moving samples averaged 23.59 FPS after the change, up from 23.45. Free rides gained 0.61 FPS and races lost 0.34 FPS. These short measurements show the visual change and the reduction in shadow draws can coexist with slower frame delivery in races. Both resolutions miss the 33.3 ms target.
+
+## Camera visibility and terrain at the roadside
+
+Camera pages can collect instances directly from scattered positions. A single tile can stretch behind the camera and far around a bend. Test the individual padded bounds of fixed trees, shrubs, roadside rocks and fences in open worlds, plus small stage stands and chalets. Keep the existing clipping for large race batches. Keep source order, seasonal colours and complementary tree fades. The light, terrain contacts and animation still read the original meshes. A camera cut can replace every visible tree and keep the count identical. Compare the selected indices and invalidate the page slot when their order or membership changes.
+
+Every regional terrain material now derives the finer seed heads, cooler cuts and sunlit tips from the same three filtered samples. The vertex shader projects the two tilted texture coordinates. Fences, walls and low vegetation use the contact map. Streaming a distant object updates the spatial index without repainting the map or uploading the light texture. A seek or a nearby edit still refreshes the map.
+
+### Isolating the camera change
+
+Render each frozen 1920 × 1080 view with the new artwork. Toggle only the camera filter and compare all four channels before tone mapping. Use the race benchmark and a second view 55 m before the finish of each of the 42 stages. Sample Norway, the Alps, Japan, Jura and Tuscany at 36% and 69%, plus the Outback at 69%.
+
+| Set | Views with savings | Camera triangles, summed | Reduction | Changed HDR pixels |
+| --- | ---: | ---: | ---: | ---: |
+| Free rides | 11 of 11 | 3,687,146 → 3,176,748 | 13.84% | 0 |
+| Tour and Giro | 10 of 84 | 71,275,191 → 71,203,353 | 0.10% | 0 |
+
+### Measuring the full update
+
+Use the [mixed benchmark](README.md#shared-renderer-benchmark) on Intel HD Graphics 620, Ultra, full post, 4096 px shadows, audio and a 30 FPS cap. Alternate the build order by route. Compare the previous local build with the complete camera and terrain changes. Check the drawing buffers, effects, rider field and crowd inventories for each pair. The 1408 × 792 samples ran for 7.5 seconds after 2.5 seconds of warm-up on Laruns, Carlisle, Mende, Zoncolan, the Alps, Norway, Japan and Jura. The 1920 × 1080 samples ran for 7 seconds on Laruns, Mende, Norway and the Alps.
+
+| Displayed by Chrome | FPS | p95 interval (ms) | Over 50 ms |
+| --- | ---: | ---: | ---: |
+| 1408 × 792 · Free rides | 29.58 → 29.56 | 42.87 → 45.18 | 1.47 → 1.92% |
+| 1408 × 792 · Races | 28.58 → 29.02 | 48.04 → 47.58 | 3.16 → 3.34% |
+| 1408 × 792 · All | 29.08 → 29.29 | 46.46 → 46.15 | 2.30 → 2.62% |
+| 1920 × 1080 · Free rides | 23.40 → 23.86 | 59.01 → 58.28 | 20.86 → 18.92% |
+| 1920 × 1080 · Races | 23.68 → 23.84 | 57.41 → 57.78 | 18.48 → 18.26% |
+| 1920 × 1080 · All | 23.54 → 23.85 | 58.32 → 57.78 | 19.66 → 18.59% |
+
+Jura was slower on the first pass. Repeat Jura, Laruns and Mende at 1408 × 792 with build order reversed. These three routes together went from 29.70 to 29.52 FPS on the repeat. Pooling displayed frame intervals from both passes weights those routes twice and gives 29.25 → 29.35 FPS overall. The 95th percentile moved from 46.12 to 46.02 ms and the fraction over 50 ms from 2.16% to 2.15%. The worst interval grew from 68.33 to 77.77 ms. Mende went from 29.41 to 29.36 FPS with a 46.83 → 47.32 ms 95th percentile. Jura went from 29.68 to 29.35 FPS with a 42.66 → 45.82 ms 95th percentile.
+
+The reliable gain here is less hidden geometry in the free rides. The change in delivered frames is small relative to the variation between runs. On crowded stages most vegetation was already clipped. For the next performance pass separate the GPU cost of visible geometry and shading from CPU submission and Chrome presentation delays. Keep measuring the slower frames against 33.3 ms.
+
+The timed and full-gallery runs preceded a public re-export and an import alias for the Three.js helper. The final bundle has a different hash. Recheck Norway, the Alps, Jura, Laruns, Mende, Zoncolan and Paris on that bundle. Each had the same census, camera triangle count and draw count as the timed build at the same marker, with no changed pixels when toggling the filter in that bundle.

@@ -644,6 +644,11 @@ export function openWorldLandscape(
     // Boats need their own moving transforms and independent reflections.
     if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit || material === vergeStone)) {
       mesh.userData.sharedScenery = true
+      // Only fixed placements here. Animated parts and moving vehicles
+      // need their own swept bounds. Tree twins carry the same transforms.
+      if (TREES.has(k) || roadsideStone(k) || k === 'wild-bank' || k === 'dry-bank' ||
+          k === 'heath' || k === 'hedge' || k === 'rail' || k === 'shrub')
+        mesh.userData.cameraInstances = true
     }
     village.register(k, mesh)
     parent.add(mesh)

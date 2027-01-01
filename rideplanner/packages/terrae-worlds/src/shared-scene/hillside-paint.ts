@@ -117,13 +117,17 @@ export function paintHillsides(land: THREE.MeshLambertMaterial, id: string) {
     sh.uniforms.fieldCover = { value: profile.cover }
     // Absolute position in the map, independent of start, origin and route.
     // Paint before seasonal snow and before either light or shadow is applied.
-    const decl = 'varying vec4 vField;\n'
+    // All three texture projections are affine. Interpolate the two
+    // tilted ones across each triangle instead of rotating them per pixel.
+    const decl = 'varying vec4 vField, vBrush;\n'
     sh.vertexShader =
-      decl +
+      decl + 'uniform float fieldScale;\n' +
       sh.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-      vField=vec4(position,1.-normal.y);`,
+      vField=vec4(position,1.-normal.y);
+      vBrush.xy=mat2(.004,-.006,.005,.004)*(position.xz+vec2(-.21,.23)*position.y)*fieldScale;
+      vBrush.zw=(position.xz*.107+vec2(.036,.018)*position.y)*fieldScale;`,
       )
     sh.fragmentShader =
       decl +
@@ -136,8 +140,8 @@ export function paintHillsides(land: THREE.MeshLambertMaterial, id: string) {
       vec2 uv=(p.xz+vec2(.075,-.12)*p.y)*fieldScale;
       float grade=smoothstep(.009,.17,vField.w);
       vec4 mass=texture2D(fieldMarks,uv*.00214);
-      vec4 rock=texture2D(fieldMarks,mat2(.004,-.006,.005,.004)*(p.xz+vec2(-.21,.23)*p.y)*fieldScale);
-      vec4 tuft=texture2D(fieldMarks,(p.xz*.048+vec2(.016,.008)*p.y)*fieldScale);
+      vec4 rock=texture2D(fieldMarks,vBrush.xy);
+      vec4 tuft=texture2D(fieldMarks,vBrush.zw);
       float drift=.42*mass.r+.12*mass.g+.21*rock.r+.16*rock.g+.09*tuft.r;
       float broken=drift+.063*(tuft.b-.5)+.028*(tuft.a-.5);
       float drypatch=smoothstep(.497,.536,broken);
@@ -156,9 +160,12 @@ export function paintHillsides(land: THREE.MeshLambertMaterial, id: string) {
       float cover=fieldCover;
       ${patterns[profile.pattern]}
       vec3 dabs=mix(mix(base,turf,cover),stone,m);
-      float marks=.97+.32*(tuft.b-.5)+.21*(tuft.a-.5)+.17*(rock.b-.5)
-        +.16*smoothstep(.72,.80,tuft.a)+.11*smoothstep(.70,.79,tuft.b);
-      dabs*=max(.4,marks)*(.91+.17*drypatch);
+      // Blue holds broad cuts, alpha the much finer seed heads. As the
+      // mip chain averages them out, return to the regional base colour.
+      float marks=dot(vec3(tuft.ba,rock.b)-.5,vec3(.48,.43,.21));
+      float tips=smoothstep(.65,.88,tuft.a);
+      vec3 brush=vec3(.975)+vec3(1.13,.97,.68)*marks+vec3(.31,.22,.11)*tips;
+      dabs*=max(vec3(.34),brush)*(.91+.17*drypatch);
       dabs=mix(dabs,base,.22*grade);
       float cut=smoothstep(.25,.36,fleck);
       dabs*=mix(vec3(.64,.78,1.04),vec3(1.),mix(1.,cut,m));

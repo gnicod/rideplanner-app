@@ -1,7 +1,8 @@
+import { CameraInstances } from '../../../packages/terrae-worlds/scenery'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
-import { useFacingInstances } from './facing-instances'
+import { useFacingInstances as attachFacingInstances } from './facing-instances'
 
 // World tiles and course sectors own their own animation, LOD and culling.
 // Once Three has accepted a stand, submit it together with the other visible
@@ -10,7 +11,7 @@ const pageSize = 1024
 const identity = new THREE.Matrix4()
 type Mesh = THREE.InstancedMesh
 type Geometry = THREE.BufferGeometry
-type Slot = { id: number; offset: number; count: number; matrices: number; colors: number; fade: number }
+type Slot = { id: number; revision: number; offset: number; count: number; matrices: number; colors: number; fade: number }
 
 // Per-stand aFade is the only attribute with a different value across views
 // of one tree model. Every other attribute must be the same buffer.
@@ -177,10 +178,11 @@ class DrawPage {
     this.draw.visible = false
   }
 
-  append(source: Mesh, material: THREE.MeshLambertMaterial) {
+  append(source: Mesh, material: THREE.MeshLambertMaterial, selection?: CameraInstances) {
     const draw = this.draw
     const offset = draw.count
-    const count = source.count
+    const count = selection?.count ?? source.count
+    const revision = selection?.revision ?? 0
     if (count + offset > draw.instanceMatrix.count || this.material !== material || draw.renderOrder !== source.renderOrder) return false
     if (offset > 0) {
       if (draw.receiveShadow !== source.receiveShadow || !draw.matrixWorld.equals(source.matrixWorld)) return false
@@ -194,15 +196,17 @@ class DrawPage {
     const color = source.instanceColor!
     const fade = this.fade ? source.geometry.attributes.aFade.getX(0) : 1
     // Slots retain numbers only. Retiring a tile releases all of its meshes.
-    const slot = (this.slots[this.used] ??= { id: -1, offset, count, matrices: -1, colors: -1, fade: 0 })
-    const moved = source.id !== slot.id || offset !== slot.offset || count !== slot.count
+    const slot = (this.slots[this.used] ??= { id: -1, revision, offset, count, matrices: -1, colors: -1, fade: 0 })
+    const moved = revision !== slot.revision || source.id !== slot.id || offset !== slot.offset || count !== slot.count
     if (moved || mat.version !== slot.matrices) {
-      draw.instanceMatrix.array.set(mat.count === count ? mat.array : mat.array.subarray(0, count * 16), offset * 16)
+      if (selection) selection.copy(mat, draw.instanceMatrix, offset)
+      else draw.instanceMatrix.array.set(mat.count === count ? mat.array : mat.array.subarray(0, count * 16), offset * 16)
       dirtyInstances(draw.instanceMatrix, offset, count)
       slot.matrices = mat.version
     }
     if (moved || color.version !== slot.colors) {
-      draw.instanceColor!.array.set(
+      if (selection) selection.copy(color, draw.instanceColor!, offset)
+      else draw.instanceColor!.array.set(
         color.count === count ? color.array : color.array.subarray(0, count * 3),
         offset * 3,
       )
@@ -215,6 +219,7 @@ class DrawPage {
       slot.fade = fade
     }
     slot.id = source.id
+    slot.revision = revision
     slot.offset = offset
     slot.count = count
     this.used++
@@ -324,14 +329,23 @@ export class SceneryDraws extends THREE.Group {
       mesh.material instanceof THREE.MeshLambertMaterial
     )
       sceneryDepth(mesh, mesh.material, this.eye)
+    const twin = mesh.parent instanceof THREE.InstancedMesh && mesh.parent.userData.cameraInstances &&
+      mesh.instanceMatrix === mesh.parent.instanceMatrix && mesh.geometry.hasAttribute('aFade')
+    const selection = mesh.userData.cameraInstances || twin ? new CameraInstances() : undefined
     const accepts = mesh.intersectsFrustum
     mesh.intersectsFrustum = (view) => {
       if (!accepts.call(mesh, view)) return false
-      return !this.active || view === this.light || !this.submit(mesh)
+      if (!this.active || view === this.light) return true
+      if (selection && mesh.count > 1 && mesh.count <= pageSize && view instanceof THREE.Frustum) {
+        selection.update(mesh, view)
+        if (!selection.count) return false
+        if (selection.count < mesh.count) return !this.submit(mesh, selection)
+      }
+      return !this.submit(mesh)
     }
   }
 
-  private submit(mesh: Mesh) {
+  private submit(mesh: Mesh, selection?: CameraInstances) {
     const m = mesh.material
     if (
       !(m instanceof THREE.MeshLambertMaterial) ||
@@ -378,7 +392,7 @@ export class SceneryDraws extends THREE.Group {
     const coverage = fade?.getX(0)
     const solid = (coverage === 1 || coverage === -2) && m.userData.fullCoverage
     const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
-    for (const page of pages) if (page.append(mesh, material)) return true
+    for (const page of pages) if (page.append(mesh, material, selection)) return true
     // A long straight can bring more than one normal page of supporters
     // into the same view. Keep the camera-facing meshes active through
     // that threshold. Allocate for this stand only, including after a
@@ -391,7 +405,7 @@ export class SceneryDraws extends THREE.Group {
       // Use the exact animated camera mesh and pose. The sun's crowdDepth
       // material is for a different silhouette and stays on the caster.
       const depth = m.userData.crowdDepth && this.depthSamples.get(material)
-      useFacingInstances(
+      attachFacingInstances(
         page.draw,
         this.eye,
         g.userData.frontRow,
@@ -402,7 +416,7 @@ export class SceneryDraws extends THREE.Group {
     }
     pages.push(page)
     this.add(page.draw)
-    return page.append(mesh, material)
+    return page.append(mesh, material, selection)
   }
 
   dispose() {

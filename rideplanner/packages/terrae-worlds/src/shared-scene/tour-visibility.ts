@@ -105,6 +105,8 @@ export function clipBatch(
   const canopy = source.geometry.hasAttribute('aLeaf')
   if (source.count < (landform ? 2 : canopy ? 4 : 12)) {
     source.userData.sharedScenery = true
+    if (source.count > 1 && (canopy || source.name === 'chalet' || source.name === 'cottage'))
+      source.userData.cameraInstances = true
     return
   }
   const caster = !!source.userData.caster
@@ -210,6 +212,65 @@ function ribbonMask(view: THREE.Frustum, band: THREE.Box3, runs: Run[], first: n
     if (!mask) return 0
   }
   return mask
+}
+
+// Some tiles share a camera draw even when only a few of their trees
+// are on screen. Reuse the stage bounds and the ribbon's plane masks,
+// but gather directly into the camera page. Shadow passes, contacts,
+// seasonal repainting and the two tree silhouettes keep the full source.
+export class CameraInstances {
+  private runs: Run[] = []
+  private bands?: THREE.Box3[]
+  private readonly world = new THREE.Matrix4()
+  private geometry?: THREE.BufferGeometry
+  private matrices?: THREE.InstancedBufferAttribute
+  private version = -1
+  private order = new Uint16Array(0)
+  count = 0
+  revision = 0
+
+  update(mesh: THREE.InstancedMesh, view: THREE.Frustum) {
+    if (
+      mesh.geometry !== this.geometry || this.matrices !== mesh.instanceMatrix ||
+      mesh.instanceMatrix.version !== this.version || mesh.count !== this.runs.length ||
+      !mesh.matrixWorld.equals(this.world)
+    ) {
+      this.geometry = mesh.geometry
+      this.matrices = mesh.instanceMatrix
+      this.version = mesh.instanceMatrix.version
+      this.world.copy(mesh.matrixWorld)
+      this.runs = boundsFor(mesh, true)
+      if (!this.world.equals(identity)) for (const run of this.runs) run.bounds.applyMatrix4(this.world)
+      this.bands = groupBounds(this.runs)
+      if (this.order.length < mesh.count) this.order = new Uint16Array(mesh.count)
+      this.revision++
+    }
+    const runs = this.runs, bands = this.bands
+    let size = 0, changed = false
+    for (let first = 0; first < runs.length; first += bandSize) {
+      const end = Math.min(first + bandSize, runs.length)
+      let mask = (1 << (end - first)) - 1
+      if (bands) mask = ribbonMask(view, bands[first / bandSize], runs, first, end, mask)
+      while (mask) {
+        const i = first + 31 - Math.clz32(mask & -mask)
+        mask &= mask - 1
+        if (!bands && !view.intersectsBox(runs[i].bounds)) continue
+        if (this.order[size] !== i) changed = true
+        this.order[size++] = i
+      }
+    }
+    if (changed || this.count !== size) this.revision++
+    this.count = size
+  }
+
+  copy(source: THREE.InstancedBufferAttribute, target: THREE.InstancedBufferAttribute, offset: number) {
+    const stride = source.itemSize
+    let dest = offset * stride
+    for (let i = 0; i < this.count; i++) {
+      const start = this.order[i] * stride
+      for (let j = 0; j < stride; j++) target.array[dest++] = source.array[start + j]
+    }
+  }
 }
 
 // No decimation. Partition the original triangles into small tiles, keeping

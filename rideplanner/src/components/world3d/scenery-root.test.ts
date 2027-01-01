@@ -69,6 +69,108 @@ function stands(prefill = false) {
 }
 
 describe('Scenery draw sharing', () => {
+  it('shares small stage stands with the camera but retains every instance for the sun', () => {
+    const { queue, light } = stands()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    model.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(model.attributes.position.count), 1))
+    const material = new THREE.MeshLambertMaterial()
+    const pair = (x: number) => {
+      const row = new THREE.InstancedMesh(model, material, 3)
+      row.userData.caster = true
+      for (let i = 0; i < row.count; i++) {
+        row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x + (i === 1 ? 80 : i), 0, 0))
+        row.setColorAt(i, new THREE.Color((x + i) / 16, 0, 0))
+      }
+      clipBatch(row, light)
+      queue.track(row)
+      return row
+    }
+    const a = pair(1), b = pair(6)
+    const camera = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(-2, 10, 4, -4, -5, 5))
+    light.setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(65, 92, 4, -4, -5, 5))
+    queue.begin()
+    for (const mesh of [a, b]) {
+      expect(mesh.intersectsFrustum(camera)).toBe(false)
+      expect(mesh.intersectsFrustum(light)).toBe(true)
+      expect(mesh.count).toBe(3)
+      expect(mesh.userData.caster).toBe(true)
+    }
+    expect(queue.children).toHaveLength(1)
+    const page = queue.children[0] as THREE.InstancedMesh
+    expect(page.count).toBe(4)
+    for (const [i, x] of [1, 3, 6, 8].entries()) {
+      expect(page.instanceMatrix.array[i * 16 + 12]).toBe(x)
+      expect(page.instanceColor!.getX(i)).toBe(x / 16)
+    }
+    queue.dispose()
+    a.dispose()
+    b.dispose()
+    model.dispose()
+    material.dispose()
+  })
+
+  it('gathers scattered instances in order, even when a camera cut keeps the same count', () => {
+    const { queue, light } = stands()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const fade = new THREE.InstancedBufferAttribute(new Float32Array([0.75]), 1, false, 40)
+    model.setAttribute('aFade', fade)
+    const source = new THREE.InstancedMesh(model, new THREE.MeshLambertMaterial(), 40)
+    source.userData.cameraInstances = true
+    source.intersectsFrustum = () => true
+    const pose = new THREE.Matrix4()
+    for (let i = 0; i < source.count; i++) {
+      source.setMatrixAt(i, pose.makeTranslation(i % 3 * 12, i, 0))
+      source.setColorAt(i, new THREE.Color(i / 64, 0, 0))
+    }
+    queue.track(source)
+    const view = (x: number, radius = 4) => {
+      queue.begin()
+      const camera = new THREE.Frustum().setFromProjectionMatrix(
+        new THREE.Matrix4().makeOrthographic(x - radius, x + radius, 60, -5, -5, 5),
+      )
+      expect(source.intersectsFrustum(camera)).toBe(false)
+      expect(source.intersectsFrustum(light)).toBe(true)
+      expect(source.count).toBe(40)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh | undefined
+      queue.end()
+      return page
+    }
+    const group = (start: number) => Array.from({ length: 13 }, (_, i) => start + i * 3)
+    const keys = (d: THREE.InstancedMesh) =>
+      Array.from({ length: d.count }, (_, i) => d.instanceMatrix.array[i * 16 + 13])
+    const draw = view(12)!
+    expect(keys(draw)).toEqual(group(1))
+    const version = draw.instanceMatrix.version
+    expect(view(12)!.instanceMatrix.version).toBe(version)
+    expect(keys(view(24)!)).toEqual(group(2))
+    expect(draw.instanceMatrix.version).toBeGreaterThan(version)
+    expect(draw.instanceColor!.getX(0)).toBe(2 / 64)
+    const stable = draw.instanceMatrix.version
+    source.setColorAt(2, new THREE.Color(1, 0, 0))
+    source.instanceColor!.needsUpdate = true
+    fade.setX(0, 0.25)
+    expect(view(24)!.instanceColor!.getX(0)).toBe(1)
+    expect(draw.geometry.attributes.aFade.getX(draw.count - 1)).toBe(0.25)
+    expect(draw.instanceMatrix.version).toBe(stable)
+    expect(view(-20)).toBeUndefined()
+    expect(view(12, 50)!.count).toBe(40)
+    source.matrixWorld.makeTranslation(12, 0, 0)
+    expect(keys(view(24)!)).toEqual(group(1))
+    source.setMatrixAt(1, pose.makeTranslation(0, 1, 0))
+    source.instanceMatrix.needsUpdate = true
+    expect(keys(view(24)!)).toEqual(group(1).slice(1))
+    source.geometry = model.clone().scale(40, 1, 1)
+    expect(view(24)!.count).toBe(40)
+    expect(source.intersectsFrustum(new THREE.Frustum())).toBe(true)
+    queue.dispose()
+    source.geometry.dispose()
+    source.material.dispose()
+    source.dispose()
+    model.dispose()
+  })
+
   it('keeps opaque canopies on the fast shader while neighbouring stands fade', () => {
     const { queue, make, camera, light } = stands()
     const a = make(2, 1)
