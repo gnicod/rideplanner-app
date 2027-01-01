@@ -76,11 +76,12 @@ export function paintCrown(g: THREE.BufferGeometry, withTips = true) {
     const light = 0.62 * cap + 0.38 * tip + broken
     // Warm outer shoots receive open sky. The deeper needles take
     // cooler, reflected light. Keep the instance's seasonal colour.
-    const shelter = shade?.(i) ?? 0
+    const stem = needles?.itemSize === 3 ? needles.getZ(i) : 0
+    const shelter = Math.max(shade?.(i) ?? 0, stem)
     c.setXYZ(i,
-      (.58 + light * 1.36) * (1.14 - .54 * shelter),
-      (.72 + light * .85) * (1.09 - .39 * shelter),
-      (.90 + light * .13) * (.97 - .11 * shelter),
+      (.58 + light * 1.36) * (1.14 - .54 * shelter) * (1 - .75 * stem),
+      (.72 + light * .85) * (1.09 - .39 * shelter) * (1 - .48 * stem),
+      (.90 + light * .13) * (.97 - .11 * shelter) * (1 - .18 * stem),
     )
   }
   g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 3))
@@ -239,7 +240,7 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
   if (!crown || !index) return
   g.computeBoundingBox()
   const top = g.boundingBox!.max.y
-  const uv = new Float32Array(p.count * 2)
+  const uv = new Float32Array(p.count * 3)
   let axis = -1, ring = 0, spoke = 0
   for (let j = 0; j + 5 < index.count; j += 6) {
     // The older course fir lists the lower fan first. Its seam also
@@ -254,11 +255,15 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
       // Broad, flatter lower whorls give way to a slim upright leader.
       // Keep the paired fans together and the tip at its exported height.
       const underside = index.getX(j + (lowerFirst ? 0 : 3))
-      uv[hub * 2] = uv[underside * 2] = ring * .23
-      uv[hub * 2 + 1] = uv[underside * 2 + 1] = ring * .37
+      uv[hub * 3] = uv[underside * 3] = ring * .23
+      uv[hub * 3 + 1] = uv[underside * 3 + 1] = ring * .37
       const base = p.getY(underside)
       const height = p.getY(hub)
       const lower = 1 - THREE.MathUtils.smoothstep(height / top, .6, .99)
+      // The trunk shades both sides of each spray except at the
+      // exposed leader. The third component only lasts until paintCrown.
+      uv[hub * 3 + 2] = .45 + .55 * lower
+      uv[underside * 3 + 2] = .72 + .28 * lower
       p.setY(hub, height - (height - base) * lower * (.285 + .12 * Math.sin(ring * 4.36)))
     }
     const tip = spoke++ % 2 === (lowerFirst ? 1 : 0)
@@ -281,8 +286,8 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
     // Unfold the sprays around their own stem. Both sides meet at
     // the same rim coordinates and the leading shoots retain their scale.
     const span = .54 * Math.hypot(r * reach, (by - p.getY(i)) * .72)
-    uv[i * 2] = uv[hub * 2] + span * Math.cos(angle)
-    uv[i * 2 + 1] = uv[hub * 2 + 1] + span * Math.sin(angle)
+    uv[i * 3] = uv[hub * 3] + span * Math.cos(angle)
+    uv[i * 3 + 1] = uv[hub * 3 + 1] + span * Math.sin(angle)
     // The soft outer needles catch the light, with deeper shade toward
     // the fork. Retain the baked normal of the original upward shoot.
     const slope = tip ? .55 + .3 * gust + .12 * leader : -.105 + .18 * fork
@@ -290,7 +295,7 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
     normal.setXYZ(i, Math.cos(turn) * inv, slope * inv, Math.sin(turn) * inv)
   }
   g.computeBoundingBox()
-  if (ring) g.setAttribute('aNeedles', new THREE.BufferAttribute(uv, 2))
+  if (ring) g.setAttribute('aNeedles', new THREE.BufferAttribute(uv, 3))
   g.computeBoundingSphere()
 }
 
@@ -312,18 +317,25 @@ function branchlets(g: THREE.BufferGeometry) {
     const seed = Math.sin(i * 35.01 + j * 2.43)
     const scale = Math.min(1, r * .34)
     for (let side = -1; side <= 1; side += 2) {
-      const t = .70 + .13 * seed * side
-      const w = (.38 + seed * .12) * scale * side
+      // Stagger the pair down the bough. Both inner corners sit on
+      // the parent edge and inherit its exact needle projection, even
+      // on a leaning larch. Turn the outer spray across the edge so
+      // its strokes fan out and the two sides catch different light.
+      const t = .75 + .10 * seed * side
+      const w = (.76 + .21 * Math.cos(i * 3.74 + side)) * scale * side
       const first = points.length / 3
+      const du = leaf.getY(i) - leaf.getY(hub), dv = leaf.getZ(i) - leaf.getZ(hub)
       const corner = (u: number, v: number, rise: number, light: number) => {
-        points.push(x + u * dx - v * dz / r, y + u * dy + rise, z + u * dz + v * dx / r)
-        normals.push(n.getX(i), n.getY(i), n.getZ(i))
+        points.push(x + u * dx - v * dz / r, Math.max(.12, y + u * dy + rise), z + u * dz + v * dx / r)
+        const nx = n.getX(i) - .65 * v * dz / r, ny = n.getY(i), nz = n.getZ(i) + .65 * v * dx / r
+        const norm = 1 / Math.hypot(nx, ny, nz)
+        normals.push(nx * norm, ny * norm, nz * norm)
         colors.push(light * c.getX(i), light * c.getY(i), light * c.getZ(i))
-        paint.push(1, leaf.getY(i) - (1-u) * dx * .57 - v, leaf.getZ(i) - (1-u) * dz * .57 + .13 * v, -y)
+        paint.push(1, leaf.getY(hub) + u * du - v * dv / r, leaf.getZ(hub) + u * dv + v * du / r, -y)
       }
-      corner(t - .32, .06 * w, 0, .58)
-      corner(t + .10, .06 * w, .063 * scale, .91)
-      corner(t + .27, 1.04 * w, -.35 * scale, 1.08)
+      corner(t - .38, 0, 0, .48)
+      corner(t + .14, 0, 0, .89)
+      corner(t + .29, w, -(.45 + .22 * side * seed) * scale, 1.12)
       faces.push(first, first + 1, first + 2, first, first + 2, first + 1)
     }
   }

@@ -23,7 +23,7 @@ export function writeRideFrameRate(storage: Pick<Storage, 'setItem'> | null, rat
 // full extra tick. Bound catch-up to keep two draws from bunching up.
 const earlyWindow = 4
 const minSpacing = 22
-const maxDebt = 10
+const maxDebt = 14
 
 export class RideFramePacer {
   private deadline = 0
@@ -42,7 +42,13 @@ export class RideFramePacer {
       this.reset()
       return true
     }
-    if (this.deadline && (now + earlyWindow < this.deadline || now - this.last < minSpacing)) {
+    const gap = now - this.last
+    // At 60 Hz a callback arriving just before the deadline can cost
+    // another whole refresh. Give it more room as the gap approaches
+    // one frame, from 4 ms at 23 ms spacing to 16 ms at 29 ms. Keep
+    // the rolling deadline so an early draw never starts a new period.
+    const allowance = earlyWindow + Math.min(12, Math.max(0, gap - 23) * 2)
+    if (this.deadline && (gap < minSpacing || now + allowance < this.deadline)) {
       this.skipped = true
       return false
     }

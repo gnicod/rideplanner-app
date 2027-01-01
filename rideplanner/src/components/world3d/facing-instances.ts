@@ -148,6 +148,8 @@ function quadrant(local: Float64Array, i: number, eye: THREE.Vector3, box: THREE
   return side === full || end === full ? full : side + end
 }
 
+const runSize = 16
+
 // A stand can straddle the lens, even on a distant hairpin.
 // Transform the frustum planes into stand coordinates once. Test the
 // support of an animated local sphere under the full affine instance
@@ -162,6 +164,50 @@ export class FrontRowView {
       const { normal, constant } = frustum.planes[j]
       this.planes[j].set(normal.x, normal.y, normal.z, constant).applyMatrix4(this.transpose)
     }
+  }
+
+  private readonly bounds: Float64Array
+
+  constructor(capacity = 0) {
+    this.bounds = new Float64Array(6 * Math.ceil(capacity / runSize))
+  }
+
+  // These are bounds on the centres, not the animated bodies. Retain
+  // double precision so cancellation near a plane matches visible().
+  // Extending a partially filled run only grows its bounds. A shorter
+  // draw can safely keep the larger box until the next pose change.
+  includeCentre(index: number, m: ArrayLike<number>) {
+    const bounds = this.bounds
+    const i = index * 16
+    const j = Math.floor(index / runSize) * 6
+    const x = m[i + 12] + m[i + 4], y = m[i + 13] + m[i + 5], z = m[i + 14] + m[i + 6]
+    if (index % runSize === 0) {
+      bounds[j] = bounds[j + 3] = x
+      bounds[j + 1] = bounds[j + 4] = y
+      bounds[j + 2] = bounds[j + 5] = z
+    } else {
+      bounds[j] = Math.min(bounds[j], x)
+      bounds[j + 1] = Math.min(bounds[j + 1], y)
+      bounds[j + 2] = Math.min(bounds[j + 2], z)
+      bounds[j + 3] = Math.max(bounds[j + 3], x)
+      bounds[j + 4] = Math.max(bounds[j + 4], y)
+      bounds[j + 5] = Math.max(bounds[j + 5], z)
+    }
+  }
+
+  // If the corner nearest the outside is inside every plane, so is
+  // every centre in this run. The full test below never rejects a
+  // sphere whose centre is inside, even under shear or reflection.
+  inside(first: number) {
+    const bounds = this.bounds, i = (first / runSize) * 6
+    for (let j = 0; j < 6; j++) {
+      const p = this.planes[j]
+      const x = bounds[i + (p.x < 0 ? 3 : 0)]
+      const y = bounds[i + (p.y < 0 ? 4 : 1)]
+      const z = bounds[i + (p.z < 0 ? 5 : 2)]
+      if (p.x * x + p.y * y + p.z * z + p.w < 0) return false
+    }
+    return true
   }
 
   visible(m: ArrayLike<number>, k: number) {
@@ -256,7 +302,8 @@ export function useFacingInstances(
   let version = -1,
     colorVersion = -1
   source.frustumCulled = true
-  const view = segmented ? new FrontRowView() : undefined
+  const view = segmented ? new FrontRowView(capacity) : undefined
+  let previousCount = 0
   source.intersectsFrustum = (frustum) => {
     for (const part of parts) {
       part.mesh.count = 0
@@ -276,7 +323,11 @@ export function useFacingInstances(
     const rider = source.material.userData.cheerClock?.villageRider?.value as THREE.Vector2 | undefined
     const mat = source.instanceMatrix,
       colors = source.instanceColor!
+    // If every retained spectator still belongs to the same bucket,
+    // the packed buffers already contain the right prefix in source order.
+    let reuse = source.count <= previousCount
     if (mat.version !== version || colors.version !== colorVersion) {
+      reuse = false
       for (const { slots } of parts) slots.fill(-1)
       if (mat.version !== version) mapped = 0
       version = mat.version
@@ -285,6 +336,7 @@ export function useFacingInstances(
     // A cached trailing stand can reappear without a new buffer version.
     for (; mapped < source.count; mapped++) {
       const i = mapped * 16
+      view?.includeCentre(mapped, mat.array)
       inverse.fromArray(mat.array, i)
       // Mirrored or singular poses cannot use the original winding.
       if (inverse.determinant() > 0) inverse.invert().toArray(local, i)
@@ -300,13 +352,16 @@ export function useFacingInstances(
     if (clip) view.set(frustum, source.matrixWorld)
     viewer.copy(eye).applyMatrix4(inverse.copy(source.matrixWorld).invert())
     if (backRow && projection) depth.copy(projection).applyMatrix4(inverse.copy(source.matrixWorld).transpose())
+    let partial: FrontRowView | undefined
     for (let i = 0; i < source.count; i++) {
+      if (clip && i % runSize === 0) partial = view.inside(i) ? undefined : view
       // Keep the detailed mesh on both sides of the road.
       // Offset the changeover per person, including after camera cuts.
       const k = i * 16
       const x = mat.array[k + 12],
         z = mat.array[k + 14]
-      if (clip && !view.visible(mat.array, k)) {
+      if (partial && !partial.visible(mat.array, k)) {
+        if (assignment[i] !== -1) reuse = false
         assignment[i] = -1
         continue
       }
@@ -329,25 +384,29 @@ export function useFacingInstances(
           page = side < 2 ? last + side : 6
         } else page = turning ? full : quadrant(local, k, viewer, g.boundingBox!)
       }
+      if (assignment[i] !== page) reuse = false
       assignment[i] = page
       parts[page].mesh.count++
     }
-    for (const part of parts) {
-      reserve(part)
-      part.mesh.count = 0
-    }
-    for (let i = 0; i < source.count; i++) {
-      const page = assignment[i]
-      if (page < 0) continue
-      const part = parts[page]
-      const { mesh, slots } = part
-      const dst = mesh.count++
-      if (slots[dst] === i) continue
-      slots[dst] = i
-      mesh.instanceMatrix.copyAt(dst, mat, i)
-      mesh.instanceColor!.copyAt(dst, colors, i)
-      if (part.first === capacity) part.first = dst
-      part.last = dst
+    previousCount = source.count
+    if (!reuse) {
+      for (const part of parts) {
+        reserve(part)
+        part.mesh.count = 0
+      }
+      for (let i = 0; i < source.count; i++) {
+        const page = assignment[i]
+        if (page < 0) continue
+        const part = parts[page]
+        const { mesh, slots } = part
+        const dst = mesh.count++
+        if (slots[dst] === i) continue
+        slots[dst] = i
+        mesh.instanceMatrix.copyAt(dst, mat, i)
+        mesh.instanceColor!.copyAt(dst, colors, i)
+        if (part.first === capacity) part.first = dst
+        part.last = dst
+      }
     }
     for (const { mesh, first, last } of parts) {
       if (!mesh.count) continue

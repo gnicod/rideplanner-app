@@ -94,13 +94,14 @@ export const isTreeModel = (name: string): name is Species => Object.hasOwn(sour
 /** Bake the light gradient into each Blender study once. Local flowers
  * and seed heads use pure white as a mask for the instance pigment. */
 export function plantModel(name: Plant) {
-  const geo = expandRideModel(name, source[name])
+  const geo = name === 'flower-bush' ? floweringBush() : expandRideModel(name, source[name])
+  const petals = geo.getAttribute('aLeaf')
   const position = geo.getAttribute('position')
   const colour = geo.getAttribute('color')
   const height = name === 'flower-bush' ? 1.94 : name === 'dry-bank' ? .52 : .32
   for (let i = 0; i < colour.count; i++) {
     const r = colour.getX(i)
-    if (r === 1) continue // Also preserve the golden hearts of the flowers.
+    if (r === 1 || petals?.getX(i)) continue // Also preserve the golden hearts of the flowers.
     // Cool the sheltered stems where the leaves overlap. The folded
     // faces retain their distinct pigments up to the sunlit tips.
     const t = Math.min(1, Math.max(0, position.getY(i) / height))
@@ -113,6 +114,52 @@ export function plantModel(name: Plant) {
   }
   return geo
 }
+
+// In the Blender study each flower is a fan of white triangles. Keep
+// its rim and centre, then fold a notch into each rim edge. Only the
+// petals take the local flower colour. The centres stay gold.
+function floweringBush() {
+  const { p, f, c } = source['flower-bush']
+  const petal = c.indexOf('ffffff')
+  const points = p.slice(), colours: number[] = [], triangles: number[] = []
+  const dyes = c.map(hex => new Color('#' + hex))
+  const mask = new Array<number>(p.length / 3).fill(0)
+  const heart = new Color('#ffbf43')
+  const tip = new Color(1.37, 1.16, 1.24), fold = new Color(.65, .56, .81)
+  for (let i = 0; i < f.length; i += 4) {
+    const a = f[i], b = f[i + 1], centre = f[i + 2], dye = f[i + 3]
+    if (dye !== petal) {
+      triangles.push(a, b, centre)
+      for (const v of [a, b, centre]) dyes[dye].toArray(colours, v * 3)
+      continue
+    }
+    const notch = points.length / 3
+    for (let j = 0; j < 3; j++) {
+      const mid = (p[3 * a + j] + p[3 * b + j]) * .5
+      points.push(mid * .64 + p[3 * centre + j] * .36)
+    }
+    triangles.push(a, notch, centre, notch, b, centre)
+    mask[a] = mask[b] = mask[notch] = 1
+    tip.toArray(colours, a * 3)
+    fold.toArray(colours, notch * 3)
+    heart.toArray(colours, centre * 3)
+  }
+  const brush = new Float32Array(points.length)
+  for (let v = 0; v < points.length; v += 3) {
+    brush[v] = mask[v / 3]
+    brush[v + 1] = points[v] * .75 + points[v + 2] * .48
+    brush[v + 2] = points[v + 1] * .73 - points[v + 2] * .36
+  }
+  const g = new BufferGeometry()
+  g.setIndex(triangles)
+  g.setAttribute('position', new Float32BufferAttribute(points, 3))
+  g.setAttribute('color', new Float32BufferAttribute(colours, 3))
+  g.setAttribute('aCrown', new Float32BufferAttribute(mask, 1))
+  g.setAttribute('aLeaf', new BufferAttribute(brush, 3))
+  g.computeVertexNormals()
+  return g
+}
+
 export const farTree = (name: Species) => treeModel(`${name}-far`)
 
 // Keep each site’s inks for sky-facing and sheltered leaves. The same

@@ -1,5 +1,6 @@
+import { makeRider } from '../../../packages/terrae-cycling/riders'
 import { afterEach, expect, it, vi } from 'vitest'
-import { Color, InstancedMesh, Scene } from 'three'
+import { Color, InstancedMesh, type Mesh, Scene } from 'three'
 import { makeToon } from '@terrae/engine/scene'
 import { createRace } from '../../lib/race/race'
 import { syntheticProfile } from '../../lib/race/profiles'
@@ -106,4 +107,54 @@ it('prepares and releases depth materials for racers added after the initial sce
     rig.dispose()
   }
   expect(released).toHaveBeenCalledOnce()
+})
+
+it('preserves the selected colour across the whole rim', () => {
+  const bike = makeRider(makeToon(), 1, {
+    body: '#119988', band: '#fbbc11', equipment: { rims: { tone: 'ocean', variant: 2 } },
+  })
+  try {
+    const rim = bike.group.getObjectByName('road-wheel') as Mesh
+    const { position, color } = rim.geometry.attributes
+    const colours = new Set<string>()
+    const tint = new Color()
+    for (let i = 0; i < position.count; i++) {
+      const radius = Math.hypot(position.getX(i), position.getY(i))
+      // Sample the inside of the deep rim, clear of the tyre and hub.
+      if (radius > .15 && radius < .30) colours.add(tint.fromBufferAttribute(color, i).getHexString())
+    }
+    expect(colours).toEqual(new Set(['2573ee']))
+  } finally {
+    bike.dispose()
+  }
+})
+
+it.each([.7, 1])('keeps the tread dark and the two rim markings opposite at scale %s', scale => {
+  const bike = makeRider(makeToon(), scale)
+  try {
+    const wheel = bike.group.getObjectByName('road-wheel') as Mesh
+    const { position, color } = wheel.geometry.attributes
+    const tint = new Color()
+    let tread = 0
+    const wall = new Set<number>(), marks = new Set<number>()
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+      const radius = Math.hypot(x, y)
+      tint.fromBufferAttribute(color, i)
+      if (radius > .341) {
+        expect(tint.getHexString()).toBe('1d1f24')
+        tread++
+      } else if (radius >= .324 && Math.abs(z) > .014) {
+        expect(tint.r).toBeGreaterThan(tint.g)
+        expect(tint.g).toBeGreaterThan(tint.b)
+        wall.add(Math.sign(z))
+      }
+      if (tint.r > .25 && tint.b > tint.r && radius > .15 && radius < .321) marks.add(Math.sign(x))
+    }
+    expect(tread).toBeGreaterThan(0)
+    expect(wall).toEqual(new Set([-1, 1]))
+    expect(marks).toEqual(new Set([-1, 1]))
+  } finally {
+    bike.dispose()
+  }
 })

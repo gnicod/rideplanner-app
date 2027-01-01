@@ -1,4 +1,4 @@
-import { Color } from 'three'
+import { groundColour } from './ground-colour'
 import { tangentAt } from '@terrae/engine/simulation'
 import { WALL_RIDGES } from '../shared/open-world/worlds/highlands'
 import { FRONTIER_RANGES } from './frontier-ranges'
@@ -11,7 +11,6 @@ type Region = 'asturias' | 'china' | 'mexico'
 type Tile = Pick<OpenWorldApi, 'w' | 'prop' | 'H' | 'rand'>
 const ochres = ['#b95628', '#ce832c', '#d04219', '#df9b32', '#668037', '#32614b']
 const plaster = ['#ffc653', '#fff2ca', '#e7714a', '#f4cc98']
-const tint = new Color()
 
 function mountainKit(id: Region): WorldKit {
   const picos = id === 'asturias'
@@ -28,19 +27,19 @@ function mountainKit(id: Region): WorldKit {
       const brush = vnoise(x / 37, z / 42)
       const patch = .74 * field + brush * .26
       if (picos) {
-        out.set('#76ab38').lerp(tint.set('#215336'), smoothstep(-.35, .39, patch + slope * .24))
+        out.copy(groundColour('#76ab38')).lerp(groundColour('#215336'), smoothstep(-.35, .39, patch + slope * .24))
         const limestone = Math.max(smoothstep(.33, .85, slope + .31 * brush), smoothstep(1220, 1420, y + field * 136))
-        out.lerp(tint.set(brush < 0 ? '#75727c' : '#b2ad9c'), limestone)
-        if (y < 866) out.lerp(tint.set('#b5ad81'), 1 - smoothstep(w.def.waterLevel!, 866, y))
+        out.lerp(groundColour(brush < 0 ? '#75727c' : '#b2ad9c'), limestone)
+        if (y < 866) out.lerp(groundColour('#b5ad81'), 1 - smoothstep(w.def.waterLevel!, 866, y))
       } else if (wall) {
         const canopy = patch + .16 * Math.sin(y / 26 + x / 75)
-        out.set('#254638').lerp(tint.set('#78522d'), smoothstep(-.24, .38, canopy))
-        if (brush > .05) out.lerp(tint.set('#ac3c1b'), Math.min(.72, brush))
-        out.lerp(tint.set('#84706b'), smoothstep(.47, .98, slope + brush * .14))
+        out.copy(groundColour('#254638')).lerp(groundColour('#78522d'), smoothstep(-.24, .38, canopy))
+        if (brush > .05) out.lerp(groundColour('#ac3c1b'), Math.min(.72, brush))
+        out.lerp(groundColour('#84706b'), smoothstep(.47, .98, slope + brush * .14))
       } else {
         const plot = Math.floor((x - z * .33) / 118) + Math.floor((z + .34 * x) / 79)
-        out.set(plot % 3 ? '#ab5030' : '#c08e41').lerp(tint.set('#547731'), smoothstep(-.22, .42, patch))
-        out.lerp(tint.set('#785760'), smoothstep(.35, .9, slope))
+        out.copy(groundColour(plot % 3 ? '#ab5030' : '#c08e41')).lerp(groundColour('#547731'), smoothstep(-.22, .42, patch))
+        out.lerp(groundColour('#785760'), smoothstep(.35, .9, slope))
       }
       out.multiplyScalar(.94 + .24 * brush + .12 * field)
     },

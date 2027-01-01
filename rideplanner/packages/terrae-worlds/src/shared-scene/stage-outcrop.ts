@@ -55,3 +55,28 @@ export function roadCut(limestone: boolean) {
   geo.computeVertexNormals()
   return geo
 }
+
+// These race courses borrow the Hérisson terrain without its waterfall wall.
+export function bankProfile(site?: string) {
+  switch (site) {
+    case 'gt-plumelec': return 'hedgerow'
+    case 'gt-albi': return 'ochre'
+    case 'gt-due-santi': return 'pass'
+  }
+}
+
+export function bankFeature(style: NonNullable<ReturnType<typeof bankProfile>>, s: number, turn: number) {
+  // Features come in runs, with gaps between the taller sections.
+  const fold = .5 + .31 * Math.sin(s / 27) + .19 * Math.cos(s / 9)
+  if (style === 'hedgerow') {
+    return {
+      shape: 'hedge' as const, width: 1.26 + turn * 1.21, height: .43 + fold * .64 + turn * .16,
+      depth: 1.03, sink: .28, tint: turn < .71 ? 1 : 2,
+    }
+  }
+  const pass = style === 'pass'
+  return {
+    shape: 'scree' as const, width: 3.1 + turn * 2.3, height: (pass ? 1.02 : .84) + fold * (pass ? 3.6 : 1.46),
+    depth: pass ? 2.2 : 1.8, sink: .46, tint: pass ? '#ffffff' : '#ffc99f',
+  }
+}

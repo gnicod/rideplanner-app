@@ -304,9 +304,33 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   // Deep-section aero carbon wheels with silver vented disc rotor & cassette/hub detail
   const W = new Geo()
   W.add(new THREE.TorusGeometry(0.325, 0.0165, n(6), n(32)), new THREE.Matrix4(), KIT.tyre)
+  // Colour the existing casing ring, leaving the contact strip black.
+  // Normalise to the highest ring on both the 4- and 6-sided tyres.
+  const casing = C('#b6905e')
+  const tint = new THREE.Color()
+  const shoulder = Math.sin(Math.round(n(6) / 4) * 2 * Math.PI / n(6)) * .0165
+  for (let i = 0; i < W.p.length; i += 3) {
+    const wrap = Math.min(1, Math.abs(W.p[i + 2]) / shoulder)
+    tint.copy(KIT.tyre).lerp(casing, .85 * wrap ** 3).toArray(W.c, i)
+  }
+  const rimStart = W.p.length
   const rimDepth = RIM_DEPTH_MM[gear.rims?.variant ?? 0] / 1000
   const innerRadius = 0.32 - rimDepth
   W.add(new THREE.TorusGeometry(0.32 - rimDepth / 2, rimDepth / 2, n(4), n(32)), new THREE.Matrix4().makeScale(1, 1, 0.02688 / rimDepth), KIT.rim)
+  // Satin flashes on opposite sides of the stock rim. Preserve custom
+  // finishes, including the negative channels used by champions' paint.
+  if (KIT.rim === DEFAULT_KIT.rim) {
+    const foil = C('#a1b1bd')
+    for (let i = rimStart; i < W.p.length; i += 9) {
+      const x = W.p[i] + W.p[i + 3] + W.p[i + 6]
+      const y = W.p[i + 1] + W.p[i + 4] + W.p[i + 7]
+      const arc = Math.abs(Math.atan2(y, x))
+      const phase = Math.min(arc, Math.PI - arc)
+      if (phase > .29) continue
+      tint.copy(KIT.rim).lerp(foil, phase < .13 ? .85 : .28)
+      for (let j = 0; j < 9; j += 3) tint.toArray(W.c, i + j)
+    }
+  }
   W.add(new THREE.CylinderGeometry(0.02, 0.02, 0.096, n(10)), new THREE.Matrix4().makeRotationX(Math.PI / 2), KIT.comp)
   for (const z of [-1, 1]) {
     W.add(new THREE.CylinderGeometry(0.028, 0.028, 0.007, n(10)), poseM(0, 0, 0.032 * z, Math.PI / 2, 0, 0), KIT.silver)
@@ -409,7 +433,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   const wheels = [WR, WF].map((p) => {
     const w = new THREE.Group()
     w.position.copy(p)
-    add(wheel, w)
+    add(wheel, w).name = 'road-wheel'
     w.add(new THREE.Mesh(spokes, mBody))
     g.add(w)
     return w

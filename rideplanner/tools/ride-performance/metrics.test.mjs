@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { drawGaps, displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
+import { packageThrottles, verifyFullscreen, drawGaps, displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
 
 const ride = { ...summarize(Array(40).fill(25)), sizes: ['1280x720'] }
 
@@ -70,6 +70,7 @@ it('separates a missed callback from a long draw without counting deliberate wai
     wait: [55, 6, 15],
     skipped: [0, 0, 0],
     firstRefresh: [55, 6, 15],
+    lastSkipped: [null, null, null],
     slow: [
       { index: 1, at: 60, gap: 61, wait: 55, work: 6 },
       { index: 2, at: 72, gap: 52, wait: 6, work: 46 },
@@ -77,7 +78,7 @@ it('separates a missed callback from a long draw without counting deliberate wai
     ],
   })
   expect(drawGaps([4, 54], [7, 57]).slow).toEqual([])
-  expect(drawGaps([0], [8])).toEqual({ work: [8], wait: [], slow: [], skipped: [], firstRefresh: [] })
+  expect(drawGaps([0], [8])).toEqual({ work: [8], wait: [], slow: [], skipped: [], firstRefresh: [], lastSkipped: [] })
   expect(() => drawGaps([4], [])).toThrow(/Unpaired/)
   expect(() => drawGaps([4, 8], [12, 14])).toThrow(/Overlapping/)
   expect(() => drawGaps([4], [NaN])).toThrow(/duration/)
@@ -90,8 +91,40 @@ it('times the first available callback separately from deliberate skips between 
   expect(trace.wait).toEqual([26, 51, 48])
   expect(trace.skipped).toEqual([1, 2, 0])
   expect(trace.firstRefresh).toEqual([8, 1, 48])
+  expect(trace.lastSkipped).toEqual([8, 28, null])
+  expect(drawGaps([1, 34], [9, 42], [9]).lastSkipped).toEqual([0])
   expect(trace.slow.map(({ index }) => trace.skipped[index - 1])).toEqual([2, 0])
   expect(() => drawGaps(starts, submits, [42, 18])).toThrow(/order/)
   expect(() => drawGaps(starts, submits, [NaN])).toThrow(/order/)
   expect(() => drawGaps(starts, submits, [14])).toThrow(/inside a draw/)
+})
+
+it('rejects a tiled, scaled or interrupted fullscreen run even with a full scene buffer', () => {
+  const viewport = { width: 1920, height: 1080 }
+  const state = { ...viewport, screenWidth: 1920, screenHeight: 1080, dpr: 1, scale: 1,
+    changed: false, visible: true, fullscreen: true }
+  const full = ['1920x1080'], switched = [...full, '1408x792']
+  expect(() => verifyFullscreen(state, viewport, full, full)).not.toThrow()
+  for (const patch of [
+    { width: 948, height: 1025 }, { screenWidth: 2560 }, { screenHeight: 1200 }, { dpr: 2 },
+    { scale: 0.75 }, { changed: true }, { visible: false }, { fullscreen: false },
+  ]) expect(() => verifyFullscreen({ ...state, ...patch }, viewport, full, full)).toThrow(/fullscreen/)
+  expect(() => verifyFullscreen(state, viewport, switched, full)).toThrow(/fullscreen/)
+  expect(() => verifyFullscreen(state, viewport, full, switched)).toThrow(/fullscreen/)
+})
+
+it('bounds CPU package throttle changes strictly within the timed ride', () => {
+  const events = [{ name: 'ride-sample-end', ts: 5000 }, { name: 'ride-sample-start', ts: 2000 }]
+  const read = (begin, count) => ({ begin, end: begin + 100, count })
+  const sample = [read(0, 0), read(1400, 7), read(1950, 8), read(2100, 9), read(3900, 11),
+    read(4960, 12), read(5400, 13), read(6900, 46)]
+  expect(packageThrottles(events, sample)).toEqual({ minimum: 2, maximum: 6, insideMs: 1.7, outsideMs: 4.1 })
+  const flat = sample.map(x => ({ ...x, count: x.begin < 6000 ? 2 : 25 }))
+  expect(packageThrottles(events, flat)).toMatchObject({ minimum: 0, maximum: 0 })
+  expect(() => packageThrottles(events, sample.slice(2))).toThrow(/coverage/)
+  expect(() => packageThrottles(events, sample.slice(0, 6))).toThrow(/coverage/)
+  expect(() => packageThrottles(events, sample.filter(x => x.begin !== 2100))).toThrow(/coverage/)
+  expect(() => packageThrottles(events, [...sample, read(7800, 2)])).toThrow(/Invalid/)
+  expect(() => packageThrottles(events, [...sample, read(7800, NaN)])).toThrow(/Invalid/)
+  expect(() => packageThrottles(events, [...sample, read(6800, 47)])).toThrow(/Invalid/)
 })

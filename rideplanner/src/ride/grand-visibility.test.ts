@@ -174,6 +174,32 @@ describe('Grand Tour rendering', () => {
     expect(main.instanceColor!.array).toEqual(row.instanceColor!.array)
   })
 
+  it('keeps exact contacts on both sides of the view across full and partial bands', () => {
+    const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 37)
+    const page = new CameraInstances()
+    const out = new THREE.InstancedBufferAttribute(new Float32Array(16 * source.count), 16)
+    const boxes = Array.from({ length: source.count }, (_, i) => {
+      const matrix = new THREE.Matrix4().makeTranslation(3 * i, i % 4, -(i % 5))
+      source.setMatrixAt(i, matrix)
+      return new THREE.Box3().setFromBufferAttribute(source.geometry.getAttribute('position') as THREE.BufferAttribute)
+        .applyMatrix4(matrix).expandByScalar(1.6)
+    })
+    for (const sign of [-1, 1]) {
+      for (const i of [0, 15, 16, 31, 32, 36]) {
+        const x = sign > 0 ? boxes[i].max.x : boxes[i].min.x
+        const view = look(x)
+        const plane = view.planes.find(p => p.normal.x === sign)!
+        for (const delta of [0, -1e-10, 1e-10]) {
+          plane.constant = -sign * x + delta
+          page.update(source, view)
+          page.copy(source.instanceMatrix, out, 0)
+          const actual = Array.from({ length: page.count }, (_, j) => out.array[16 * j + 12])
+          expect(actual).toEqual(boxes.flatMap((box, j) => view.intersectsBox(box) ? [3 * j] : []))
+        }
+      }
+    }
+  })
+
   it('keeps free ride instance order on equal-size selections, transforms and tile changes', () => {
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 16)
     for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(3 * i, 0, 0))

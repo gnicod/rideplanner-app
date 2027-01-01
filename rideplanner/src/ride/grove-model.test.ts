@@ -2,12 +2,51 @@ import { describe, expect, it } from 'vitest'
 import { BufferGeometry, Color, Float32BufferAttribute, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
 import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
-import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
+import { groveModel, vergePlant } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
 import { Stage, livingMaterial } from '../../packages/terrae-worlds/src/shared-scene/living-stage'
 import { stageTree, treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
 import { crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
 
 describe('Regional vegetation', () => {
+  it.each(['shrub', 'hedge', 'garrigue', 'birch', 'tropical'] as const)('paints and shapes %s leaves without detaching the wood or reversing a face', name => {
+    const original = groveModel(name)
+    const plant = vergePlant(name)
+    const { position, color, aLeaf } = plant.attributes
+    const base = original.attributes
+    expect(plant.index!.array).toEqual(original.index!.array)
+    expect(position.count).toBeLessThan(plant.index!.count / 4)
+    expect(crownTips(plant)).toBeUndefined()
+    const before = new Vector3()
+    const after = new Vector3()
+    let shoots = 0
+    for (let i = 0; i < position.count; i++) {
+      before.fromBufferAttribute(base.position, i)
+      after.fromBufferAttribute(position, i)
+      expect(aLeaf.getX(i)).toBe(base.aCrown.getX(i))
+      if (aLeaf.getX(i)) {
+        expect(after.y).toBeGreaterThan(0)
+        expect(Math.abs(after.x)).toBeLessThanOrEqual(Math.abs(before.x))
+        expect(Math.abs(after.z)).toBeLessThanOrEqual(Math.abs(before.z))
+        if (after.y !== before.y) shoots++
+      } else {
+        expect(after).toEqual(before)
+        expect(after.fromBufferAttribute(color, i)).toEqual(before.fromBufferAttribute(base.color, i))
+      }
+    }
+    expect(shoots).toBeGreaterThan(60)
+    for (const attr of [aLeaf, color, plant.attributes.normal])
+      expect(attr.array.every(Number.isFinite)).toBe(true)
+    const face = (g: BufferGeometry, i: number) => {
+      const vertex = (j: number) => new Vector3().fromBufferAttribute(g.attributes.position, g.index!.getX(i + j))
+      const a = vertex(0)
+      return vertex(1).sub(a).cross(vertex(2).sub(a)).normalize()
+    }
+    for (let i = 0; i < plant.index!.count; i += 3)
+      expect(face(plant, i).dot(face(original, i))).toBeGreaterThan(.5)
+    original.dispose()
+    plant.dispose()
+  })
+
   it('keeps every exported triangle, its winding and its face pigment across ink seams', () => {
     for (const name of [
       'fir',
@@ -180,6 +219,49 @@ describe('Regional vegetation', () => {
     expect(crownTips(oak)).toBeUndefined()
     oak.dispose()
   })
+
+  it.each(['fir', 'silver-fir', 'wind-larch', 'jura-spruce'] as const)(
+    'attaches each side spray to a %s bough without a break in the needle pattern',
+    name => {
+      const tree = treeModel(name)
+      weatherSpruce(tree)
+      const trunk = tree.attributes.aNeedles
+      const { position: p } = tree.attributes
+      const edges: [number, number][] = []
+      const indices = tree.index!.array
+      for (let j = 0; j < indices.length; j += 3) {
+        const hub = indices[j]
+        if (trunk.getZ(hub) > 0) edges.push([hub, indices[j + 1]])
+      }
+      paintCrown(tree)
+      expect(tree.hasAttribute('aNeedles')).toBe(false)
+      const { aLeaf: projection, color } = tree.attributes
+      const { position, normal, aLeaf } = crownTips(tree)!.attributes
+      expect(position.count).toBeGreaterThan(30)
+      const start = new Vector3(), end = new Vector3(), joint = new Vector3()
+      for (let j = 0; j < position.count; j++) {
+        expect(start.fromBufferAttribute(normal, j).length()).toBeCloseTo(1, 5)
+        expect(position.getY(j)).toBeGreaterThan(.119)
+        if (j % 3 === 2) continue
+        joint.fromBufferAttribute(position, j)
+        const anchored = edges.some(([hub, tip]) => {
+          if (p.getY(hub) !== -aLeaf.getW(j)) return false
+          start.fromBufferAttribute(p, hub)
+          end.fromBufferAttribute(p, tip)
+          const u = joint.distanceTo(start) / end.distanceTo(start)
+          if (u > 1 || start.lerp(end, u).distanceToSquared(joint) > 1e-10) return false
+          expect(aLeaf.getY(j)).toBeCloseTo((1 - u) * projection.getY(hub) + u * projection.getY(tip), 5)
+          expect(aLeaf.getZ(j)).toBeCloseTo((1 - u) * projection.getZ(hub) + u * projection.getZ(tip), 5)
+          return true
+        })
+        expect(anchored).toBe(true)
+      }
+      const deep = edges.filter(([i]) => trunk.getZ(i) === 1)
+      expect(deep.length).toBeGreaterThan(0)
+      for (const [hub] of deep) expect(color.getX(hub)).toBeLessThan(.45)
+      tree.dispose()
+    },
+  )
 
   it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {
     const tree = new Matrix4()

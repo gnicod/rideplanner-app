@@ -1,3 +1,4 @@
+import { terrainTile } from './terrain-tile'
 import { clipPlacements, indexStageModel } from './tour-visibility'
 import { timberFinish } from './timber'
 import { horizonTiles, type HorizonTile } from './horizon-tiles'
@@ -13,6 +14,7 @@ import slopeModels from './slope-models.json'
 import { makePigmentToon } from './pigment-shade'
 import { branchTile } from './branch-tile'
 import { canopyPair, paintCrown, weatherSpruce } from './canopy-light'
+import { vergePlant } from './grove-model'
 import { farTree, isTreeModel, treeModel } from './tree-models'
 import { ICE_MODELS, thaw, weather } from './ice-models'
 import { icefield, type Icefield } from './icefield'
@@ -241,8 +243,10 @@ export function openWorldLandscape(
       else if (isTreeModel(k)) {
         g = treeModel(k)
         if (whorls(k)) weatherSpruce(g)
-        if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
+        if (k === 'shrub') paintCrown(g, false)
+        else if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
       }
+      else if (k === 'birch' || k === 'tropical' || k === 'hedge' || k === 'garrigue' || k === 'garrigue-far') g = vergePlant(k)
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -258,7 +262,7 @@ export function openWorldLandscape(
       lightWindows(k,g)
       // Static roadside models have many hard edges. Build both views
       // once per model, before splitting the placements into world tiles.
-      if (roadsideStone(k) || k === 'rail' || k === 'flower-bush') indexStageModel(g)
+      if (roadsideStone(k) || k === 'rail') indexStageModel(g)
       shapes.set(k, g)
     }
     return g
@@ -327,64 +331,12 @@ export function openWorldLandscape(
   const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare, { needles: branches, broadleaf: leafClusters })
   const highRoad = highRoadScene(root,w,H,living.plan)
 
-  function tileGeometry(ix: number, iz: number, step: number) {
-    const n = Math.round(TILE / step)
-    const ox = ix * TILE
-    const oz = iz * TILE
-    const g = n + 3 // a skirt ring round the grid hides the seams between fine and coarse tiles
-    const surface = step === NEAR_STEP ? (x: number, z: number) => vertex(x / step, z / step) : w.heightAt
-    const ys = new Float32Array((n + 3) * (n + 3))
-    for (let j = 0; j < g; j++)
-      for (let i = 0; i < g; i++) ys[j * g + i] = surface(ox + (i - 1) * step, oz + (j - 1) * step)
-    const pos = new Float32Array((n + 1 + 2) * (n + 1 + 2) * 3)
-    const col = new Float32Array(pos.length)
-    const normals = new Float32Array(pos.length)
-    const m = n + 3
-    let k = 0
-    for (let j = 0; j < m; j++)
-      for (let i = 0; i < m; i++) {
-        const ci = Math.max(1, Math.min(n + 1, i))
-        const cj = Math.max(1, Math.min(n + 1, j))
-        const x = ox + (ci - 1) * step
-        const z = oz + (cj - 1) * step
-        const y = ys[cj * g + ci]
-        const skirt = ci !== i || cj !== j
-        const dx = (ys[cj * g + Math.min(g - 1, ci + 1)] - ys[cj * g + Math.max(0, ci - 1)]) / (2 * step)
-        const dz = (ys[Math.min(g - 1, cj + 1) * g + ci] - ys[Math.max(0, cj - 1) * g + ci]) / (2 * step)
-        pos[k] = x
-        pos[k + 1] = skirt ? y - 25 : y
-        pos[k + 2] = z
-        // Use the extra ring of elevations for shared boundary normals.
-        // Vertical skirts must never tilt the normals on the meadow above.
-        const norm = 1 / Math.hypot(dx, 1, dz)
-        normals[k] = -dx * norm
-        normals[k + 1] = norm
-        normals[k + 2] = -dz * norm
-        groundColour(x, z, y, Math.hypot(dx, dz), colour)
-        col[k] = colour.r
-        col[k + 1] = colour.g
-        col[k + 2] = colour.b
-        k += 3
-      }
-    const idx: number[] = []
-    for (let j = 0; j < m - 1; j++)
-      for (let i = 0; i < m - 1; i++) {
-        // Cut the original grid and its interior skirt under the shared
-        // stream bed. The replacement patch owns both sides of this seam.
-        if (banks && step === NEAR_STEP && streamCell(ox + (i - 1) * step, oz + (j - 1) * step)) continue
-        const a = j * m + i
-        idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1)
-      }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-    geo.setIndex(idx)
-    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
-    return geo
+  const fineHeight = (x: number, z: number) => vertex(x / NEAR_STEP, z / NEAR_STEP)
+  function startFine(t: Tile) {
+    return terrainTile(t.ix * TILE, t.iz * TILE, TILE / NEAR_STEP, NEAR_STEP, fineHeight, groundColour, banks ? streamCell : undefined)
   }
 
-  function nearTile(ix: number, iz: number) {
-    const geo = tileGeometry(ix, iz, NEAR_STEP)
+  function nearTile(geo: THREE.BufferGeometry) {
     geo.computeBoundingSphere()
     const mesh = new THREE.Mesh(geo, land)
     // Flat tiles have very loose spheres. Draw opaque foreground first so
@@ -408,6 +360,8 @@ export function openWorldLandscape(
     step: number
     far: HorizonTile | null
     near: THREE.Mesh | null
+    draft?: ReturnType<typeof terrainTile>
+    ready?: THREE.Mesh
     props: THREE.Group | null
     trees: number
     houses: number
@@ -593,7 +547,9 @@ export function openWorldLandscape(
       : roadsideStone(k) ? vergeStone
       : HEROES.has(k) || k === 'hacienda' || k === 'watchtower' || isLandmark(k) || Object.hasOwn(SIGHT_MODELS, k) || Object.hasOwn(DISTRICT_MODELS, k) || Object.hasOwn(REVERMONT_MODELS, k) ? hero : geo.hasAttribute('color') ? painted : lit
     const street = frontage && litFrontage(k) ? frontage : undefined
-    const finish = street ?? material
+    const finish = k === 'birch' || k === 'tropical' ? rounded.solidLeaves
+      : k === 'hedge' || k === 'shrub' || k === 'flower-bush' || k === 'garrigue' || k === 'garrigue-far'
+        ? sprays.solidLeaves : street ?? material
     const mesh = new THREE.InstancedMesh(geo, geo.hasAttribute('aPart') ? village.material(k, finish) : finish, list.length)
     // Let the opaque houses occlude terrain and trees before their expensive
     // lighting passes. The sky and transparent effects keep their normal order.
@@ -809,10 +765,15 @@ export function openWorldLandscape(
       houses -= t.houses
       t.props = null
     }
-    if (t.near) {
-      ground.remove(t.near)
-      t.near.geometry.dispose()
-      t.near = null
+    if (t.near || t.draft || t.ready) {
+      if (t.near) {
+        ground.remove(t.near)
+        t.near.geometry.dispose()
+        t.near = null
+      }
+      t.ready?.geometry.dispose()
+      t.ready = undefined
+      t.draft = undefined
       const n = TILE / NEAR_STEP
       for (let i = -1; i <= n + 1; i++) {
         const row = (t.ix * n + i) * 65536 + t.iz * n
@@ -948,8 +909,25 @@ export function openWorldLandscape(
   const across = Math.ceil(2 * horizon / TILE + 3)
   const addHorizon = horizonTiles(ground, land, TILE / FAR_STEP + 3, across ** 2)
   function buildFar(t: Tile, visible: boolean) {
-    t.far = addHorizon(tileGeometry(t.ix, t.iz, t.step))
+    const build = terrainTile(t.ix * TILE, t.iz * TILE, TILE / t.step, t.step, w.heightAt, groundColour)
+    t.far = addHorizon(build())
     t.far.visible = visible
+  }
+  // One side of the fine square can admit several 800 m tiles on the
+  // same frame. Prepare their CPU buffers in the approach band and leave
+  // the existing horizon untouched until the usual handoff at NEAR_R.
+  let preparing: Tile | undefined
+  function mountFine(t: Tile) {
+    let mesh = t.ready
+    if (!mesh) {
+      const advance = t.draft ?? startFine(t)
+      mesh = nearTile(advance())
+    }
+    t.ready = undefined
+    t.draft = undefined
+    t.near = mesh
+    ground.add(mesh)
+    if (t.far) t.far.visible = false
   }
   let built = false
   let streaming = false
@@ -983,17 +961,20 @@ export function openWorldLandscape(
     let best = Infinity
     let ahead: Tile | null = null
     let margin = 160
+    let closest = NEAR_R + 160
+    preparing = undefined
     for (const t of tiles) {
       const d = Math.max(Math.abs(t.cx - x), Math.abs(t.cz - z)) - TILE / 2
-      if (d > NEAR_R + TILE && (t.near || t.props)) retire(t)
+      if (d > NEAR_R + TILE && (t.near || t.props || t.draft || t.ready)) retire(t)
       const nearOn = d < NEAR_R
       if (nearOn && !t.near && d < best) {
         best = d
         todo = t
       }
-      if (!built && nearOn && !t.near) {
-        t.near = nearTile(t.ix, t.iz)
-        ground.add(t.near)
+      if (!built && nearOn && !t.near) mountFine(t)
+      if (!nearOn && !t.near && !t.ready && d < closest) {
+        closest = d
+        preparing = t
       }
       if (!built && d < PROPS_R && !t.props) {
         t.props = dressTile(t)
@@ -1028,9 +1009,7 @@ export function openWorldLandscape(
     }
     filling = !built || !!todo || !!ahead
     if (built && todo) {
-      todo.near = nearTile(todo.ix, todo.iz)
-      ground.add(todo.near)
-      if (todo.far) todo.far.visible = false
+      mountFine(todo)
     } else if (built) {
       // Props for the nearest tile without them
       let pt: Tile | null = null
@@ -1099,6 +1078,24 @@ export function openWorldLandscape(
     // a metre of travel is enough precision for the 50 m tree fade.
     // Animation, lighting and contact shadows continue on every draw.
     if (!built || filling || (x - scanX) ** 2 + (z - scanZ) ** 2 >= 1) refreshTiles(x, z)
+    if (preparing && !filling) {
+      const t = preparing
+      const advance = t.draft ??= startFine(t)
+      // Row cost depends on road density. Yield after about 1 ms or
+      // six rows, whichever comes first. A seek can finish in mountFine.
+      const deadline = performance.now() + 1
+      let geo
+      for (let row = 0; row < 6; row++) {
+        geo = advance(1)
+        if (geo || performance.now() >= deadline) break
+      }
+      if (geo) {
+        t.ready = nearTile(geo)
+        t.draft = undefined
+        preparing = undefined
+        filling = true
+      }
+    }
     fans?.update(s, dt)
     petals?.update(x, z, time)
     living.update(x,z,dt,elevation,season)
@@ -1169,6 +1166,7 @@ export function openWorldLandscape(
         if (mesh.geometry === near) far.dispose()
         else near.dispose()
       }
+      for (const t of tiles) t.ready?.geometry.dispose()
       world.remove(root)
       if (backdrop) world.remove(backdrop)
       root.traverse((o) => {

@@ -126,6 +126,21 @@ describe('Ride display', () => {
     expect(shader.match(/<= 0x42800000u/g)).toHaveLength(2)
     expect(shader).toContain('centre = sane(centre, hazeColor, 64.0)')
     expect(shader).toContain('sane(wide, vec3(0.0), 64.0)')
+    // The full-resolution centre and both independent bloom reads are
+    // adjacent. The actual blend stays after reflections, AO and haze.
+    const order = [
+      'vec4 col4 = texture2D(tColor, cuv);',
+      'vec3 narrow = texture2D(tBloom, vUv).rgb;',
+      'vec3 wide = texture2D(tBloomWide, vUv).rgb;',
+      'vec3 col = sane(col4.rgb, hazeColor, 1024.0);',
+      'texture2D(tAO, vUv).r',
+      'if (rayAmt > 0.0) {',
+      'col += bl * bloomAmt;',
+      'col = aces(col * exposure);',
+    ].map(step => shader.indexOf(step))
+    expect(order[0]).toBeGreaterThan(0)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(shader.match(/texture2D\(tBloom(Wide)?,/g)).toHaveLength(2)
     expect(groupGradeSamples(shader)).toBe(shader)
     const light = shader.replace('const float useWide = 1.0;', 'uniform float useWide;')
     expect(groupGradeSamples(light)).toBe(light)
@@ -205,6 +220,15 @@ describe('Ride display', () => {
     expect(warmed).toHaveLength(2)
     expect(warmed[0]).toContain('const float ssr = 0.0;')
     expect(warmed[1]).toContain('uniform float ssr;')
+    const glow = 'vec3 narrow = texture2D(tBloom, vUv).rgb;'
+    const mirror = 'if (ssr > 0.5 && col4.a <'
+    for (const shader of warmed) {
+      expect(shader.indexOf(mirror)).toBeGreaterThan(0)
+      expect(shader.indexOf(glow)).toBeGreaterThan(0)
+      expect(shader.indexOf('col += bl * bloomAmt;')).toBeGreaterThan(shader.indexOf('if (rayAmt > 0.0)'))
+    }
+    expect(warmed[0].indexOf(glow)).toBeGreaterThan(warmed[0].indexOf(mirror))
+    expect(warmed[1].indexOf(glow)).toBeLessThan(warmed[1].indexOf(mirror))
     expect(water.drawn).toBe(false)
     const draws: string[] = []
     const args = [] as unknown as Parameters<typeof river.onBeforeRender>

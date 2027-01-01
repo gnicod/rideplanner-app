@@ -4,7 +4,7 @@ import { branchTile } from './branch-tile'
 import { galleryShift } from '../../portet-profile'
 import { balconyColours, cafeFront, cafeTable } from './village-frontages'
 import { stageStands } from './stage-stands'
-import { roadCut } from './stage-outcrop'
+import { bankProfile, bankFeature, roadCut } from './stage-outcrop'
 import { stageFlora, standColours } from './stage-flora'
 import { finishMeadow } from './finish-meadow'
 import { villageSite } from './village-site'
@@ -12,7 +12,7 @@ import { stageRange, foothillRange, distantRange, outlooks } from './stage-range
 import { markWindows } from './village-glass'
 import { markFinishes } from './village-finishes'
 import { detailedBuilding, hasJoinery } from './architecture'
-import { groveModel } from './grove-model'
+import { groveModel, vergePlant } from './grove-model'
 import { canopyPair, paintCrown, tintStand, weatherSpruce } from './canopy-light'
 import { StageBox } from '../../stage-box'
 import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
@@ -309,6 +309,7 @@ export function scenicLandscape(
   const vergeStone = heroMaterial(toon, false, terrainPaint || undefined, true)
   const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
   const monument = typeof setting === 'object' ? setting.landmark : undefined
+  const bankStyle = falls && bankProfile(monument)
   const stand = monument && stageFlora[monument]
   const range = alpine && monument ? stageRange(monument, season) : undefined
   const foothills = monument && foothillRange(monument, season)
@@ -350,9 +351,11 @@ export function scenicLandscape(
     walker: site ? supporter(true) : rideModel('walker'),
     llaut: rideModel('llaut'),
     rockcut: rideModel('rockcut'),
-    'garrigue-far': groveModel('garrigue-far'),
+    'garrigue-far': vergePlant('garrigue-far'),
     'parasol-far': groveModel('parasol-far'),
-    scree: ridgePass && foothills ? roadCut(monument === 'gt-colombier') : rideModel('scree'),
+    scree: bankStyle && bankStyle !== 'hedgerow'
+      ? roadCut(bankStyle === 'pass')
+      : ridgePass && foothills ? roadCut(monument === 'gt-colombier') : rideModel('scree'),
     chalet: rideModel('chalet'),
     sheep: rideModel('sheep'),
     roe: rideModel('roe'),
@@ -397,14 +400,14 @@ export function scenicLandscape(
     mesa: rideModel('mesa'),
     towers: dolomites && range ? range.geometry : rideModel('towers'),
     boulder: rideModel('boulder'),
-    shrub: groveModel('shrub'),
-    garrigue: groveModel('garrigue'),
+    shrub: vergePlant('shrub'),
+    garrigue: vergePlant('garrigue'),
     cypress: groveModel('cypress'),
     olive: groveModel('olive'),
     'holm-oak': groveModel('holm-oak'),
     fir: groveModel('fir'),
     poplar: groveModel('poplar'),
-    hedge: groveModel('hedge'),
+    hedge: vergePlant('hedge'),
     roof: new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4),
     sloop: rideModel('sloop'),
     casa_torre: rideModel('casa_torre'),
@@ -534,7 +537,16 @@ export function scenicLandscape(
     // An open valley floor: the cliff bands make the walls
     if (cliffCourse) return w * (0.02 + vnoise(s / 80, d / 50) * 0.05)
     if (pinewood || beech) return w * (0.05 + vnoise(s / 62, d / 45) * 0.22)
-    if (falls) return w * (d > 0 ? 0.74 : 0.18)
+    if (falls) {
+      // Preserve the raised shoulder under the crowd. Beyond it the fields
+      // open up, except on the pass and the original waterfall ride.
+      const rise = d > 0 ? .74 : .18
+      if (w <= 2 || !bankStyle || bankStyle === 'pass') return w * rise
+      const grade = bankStyle === 'hedgerow'
+        ? .065 + .044 * vnoise(s / 80, d / 57)
+        : (d > 0 ? .16 : .09) + .09 * vnoise(s / 100, d / 76)
+      return 2 * rise + (w - 2) * grade
+    }
     if (limestoneCoast && d > 0) {
       // A low shelf for homes above the road cut, then the wooded ridge.
       const shelf = Math.min(20, w) * (0.66 + 0.18 * Math.sin(s / 60))
@@ -1134,6 +1146,7 @@ export function scenicLandscape(
       const material = wood && shapes[shape].hasAttribute('aTimber') ? wood : roadsideStone(shape) ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
+        : shape === 'shrub' || shape === 'hedge' || shape === 'garrigue' || shape === 'garrigue-far' ? solidLeaves
         : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
         : site && (shape === 'fan' || shape === 'walker') ? village.material(shape === 'fan' ? 'cheering' : 'clapping', material)
         : geometry.hasAttribute('aPart') ? village.material(shape, material, geometry.hasAttribute('aPane')) : material
@@ -1897,7 +1910,15 @@ export function scenicLandscape(
           }
         } else if (falls && sign > 0 && !town?.street(s,10)) {
           const high = 13 + 3 * Math.sin(s / 22)
-          prop('crag', p.x, p.y, p.z, 3.5, high, 3.5, '#747762', rand())
+          // Reuse the same two random draws (rotation, then shade if placed).
+          // Changing the bank must not move any of the later race furniture.
+          const turn = rand()
+          if (bankStyle) {
+            const [tx, tz] = tangentAt(track, s)
+            const f = bankFeature(bankStyle, s, turn)
+            prop(f.shape, p.x, p.y - f.sink, p.z, f.width, f.height, f.depth, f.tint,
+              -Math.atan2(tz, tx) + (turn - .5) * .28)
+          } else prop('crag', p.x, p.y, p.z, 3.5, high, 3.5, '#747762', turn)
           if ((s + 132) % 192 < 16 && !town) {
             for (let j = 0; j < 5; j++) {
               const step = s + j * 1.45

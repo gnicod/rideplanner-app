@@ -204,11 +204,7 @@ const claritySamples = `        vec3 clAvg = (sane(texture2D(tColor, vUv - vec2(
         float clAvgL = dot(clAvg, LUMA);
         float clCenL = dot(sane(col4.rgb, hazeColor, 64.0), LUMA);`
 
-export function groupGradeSamples(source: string) {
-  if (!source.includes(bloomSamples) || !source.includes(claritySamples) ||
-      !source.includes('const float useWide = 1.0;')) return source
-  return source
-    .replace(bloomSamples, `  vec3 narrow = texture2D(tBloom, vUv).rgb;
+const checkedBloom = `  vec3 narrow = texture2D(tBloom, vUv).rgb;
   vec3 wide = texture2D(tBloomWide, vUv).rgb;
   uvec3 bright = max(floatBitsToUint(narrow), floatBitsToUint(wide));
   vec3 bl;
@@ -216,8 +212,24 @@ export function groupGradeSamples(source: string) {
     bl = narrow * 0.6 + wide * 0.6;
   } else {
     bl = sane(narrow, vec3(0.0), 64.0) * 0.6 + sane(wide, vec3(0.0), 64.0) * 0.6;
-  }`)
-    .replace(claritySamples, `        vec3 leftTap = texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb;
+  }`
+
+export function groupGradeSamples(source: string) {
+  if (!source.includes(bloomSamples) || !source.includes(claritySamples) ||
+      !source.includes('const float useWide = 1.0;')) return source
+  // The full reflection path can overlap the independent glow samples
+  // with the search for a water hit. Keep the shorter dry path unchanged.
+  // Both still add the glow after ambient occlusion, haze and sun rays.
+  const centre = 'vec4 col4 = texture2D(tColor, cuv);'
+  const main = source.indexOf('void main(){')
+  const at = source.indexOf(centre)
+  const reflect = source.indexOf('if (ssr > 0.5 && col4.a < 0.995 && rawD < 0.99999) {')
+  const early = source.includes('uniform float ssr;') &&
+    main >= 0 && at > main && reflect > at && source.indexOf(bloomSamples) > reflect
+  const next = early
+    ? source.replace(bloomSamples, '').replace(centre, centre + '\n' + checkedBloom)
+    : source.replace(bloomSamples, checkedBloom)
+  return next.replace(claritySamples, `        vec3 leftTap = texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb;
         vec3 rightTap = texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb;
         vec3 downTap = texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb;
         vec3 upTap = texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb;

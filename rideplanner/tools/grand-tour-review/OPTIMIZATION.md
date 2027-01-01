@@ -2185,3 +2185,569 @@ An earlier run used the same lighting code and crowd sizes before the final wais
 Two discarded experiments are worth recording. Repartitioning middle-row fans into narrower viewing angles saved 14,853 of 7,635,922 triangles in six views while adding 14 draw calls. Keeping the original partitions avoids that trade-off. An opaque canvas changed the compositor path but had mixed results on the actual climbs. Keep the existing WebGL context.
 
 The recordings cover a moving section on each of three climbs with the real rendering, race and audio paths in the review harness. They exclude the full dashboard. They cannot establish a full-stage minimum or predict performance on the Galaxy S23.
+
+## Fullscreen timing and evergreen detail
+
+### Check the display as well as the render buffer
+
+The same rendered image can reach Chrome through very different presentation paths. On the Intel HD 620 with 40 racers, the median GPU time in separate timer-query runs at 1920 × 1080 was 26.80 ms at Mende and 29.61 ms on Monte Zoncolan. In another run with Chrome GPU and Viz tracing, the median duration of `SkiaOutputSurfaceImplOnGpu::SwapBuffers` was 27.83 and 29.94 ms respectively in headless mode. The wait can overlap GPU execution, so adding the two durations would double-count work.
+
+On Zoncolan, the desktop test initially reported 30 FPS with a 1920 × 1080 canvas, but the outer window was only 968 × 1045. Discard that result. A second window reported fullscreen with an actual viewport of 948 × 1025. [Fullscreen mode](README.md#fullscreen-desktop-timing) disables viewport emulation and [checks the dimensions](../ride-performance/metrics.mjs) before saving. Keep the existing headless mode for build comparisons. Always distinguish these modes when comparing timing.
+
+The physical panel was disabled during the fullscreen tests. Run a private 1920 × 1080, 60 Hz virtual Wayland output on the laptop, using hardware-accelerated Chromium and the Mesa Intel HD 620 driver. Chrome reported a 1920 × 1080 display and viewport at DPR 1 and both game buffers matched. The virtual compositor reported DMA-BUF feedback warnings. Chrome display events in this setup are useful for controlled comparisons. They cannot establish physical scanout, direct presentation or input latency.
+
+### What stayed out of the game
+
+Allowing refresh callbacks up to 7.5 ms early instead of 4 ms helped two short trials. Over the three 12.5-second fullscreen samples the pooled average went from 29.24 to 29.62 FPS. The 95th percentile went from 46.63 to 46.65 ms, and both runs had 28 gaps over 50 ms. The share of intervals between 30 and 37 ms decreased from 42.10% to 41.43%. Keep the original deadline. A separate 25 ms minimum spacing trial fell below 28.5 FPS on both climbs.
+
+Replacing the FXAA neighbourhood reads with fixed texture offsets or integer fetches preserved every RGBA8 output pixel on Mende, Zoncolan, Laruns, Norway, Japan and the Alps at 1920 × 1080. All four alternatives were slower on all six views across 28 GPU samples per path per view. Leave the filter unchanged.
+
+### Shape close sprays without adding triangles
+
+On the [shared evergreens](../../packages/terrae-worlds/src/shared-scene/canopy-light.ts), plant both inner corners of each short spray on its parent bough. Interpolate the parent’s texture coordinates at these points. Spread the outer shoots unevenly across the branch and lean their normals toward the light on either side. Bake deeper, cooler shade near the trunk before dropping the temporary needle coordinates. The wind, branch count, distance fade, shader and GPU attribute layout stay the same.
+
+An early version changed which branches grew smaller shoots. Restore the original main crown profile and use the existing shoots to vary the silhouette. [Geometry tests](../../src/ride/grove-model.test.ts) check both attachment points, needle coordinates, normal length, clearance and stem colour for four evergreen models. Compare the rider views 34 metres beyond the 20-minute approach markers on Mende, Laruns, Monte Zoncolan and Piani di Bobbio, plus the 36% mark and 34 metres on the Alps, Jura and Norway rides. The seven 1080p views drew 7,268,617 triangles per build, including 16,392 in the close shoots. Each pair kept the same draw calls, triangle count, roadside inventory and racers in camera range. The image pairs use independent animation clocks.
+
+### Moving rides with the tree update
+
+Use Ultra with 4096² shadows, full effects and the audio mixer running. Compare the deployed source at `8f6dbe8` with the tree update. Keep the 30 FPS cap, 2.5 seconds of warmup and 13.5 seconds of measurement. Run the new version first on Mende and Laruns and the previous build first on Zoncolan and Norway. Measure each in a fresh browser on the same virtual output. Three rides have 40 racers. Norway is a solo control. Pool the climb display intervals separately.
+
+| Ultra route | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Gaps over 50 ms before | Gaps over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 29.14 | 29.49 | 44.24 | 46.91 | 9 of 392 | 7 of 396 |
+| Carnia · Monte Zoncolan | 29.10 | 29.22 | 43.40 | 46.51 | 6 of 392 | 12 of 394 |
+| Ossau · Laruns | 29.03 | 29.30 | 46.37 | 45.67 | 7 of 391 | 10 of 394 |
+| Norway | 29.16 | 29.18 | 45.79 | 46.02 | 7 of 393 | 11 of 393 |
+| Three climbs | 29.09 | 29.34 | 44.87 | 45.86 | 22 of 1175 | 29 of 1184 |
+
+The short paired runs had no increase in the CPU throttle counter. The average rose by 0.25 FPS across the climbs, while p95 increased by 0.99 ms and the proportion of gaps over 50 ms rose from 1.87% to 2.45%. The shots show a visual change within the same geometry budget. These timing results do not demonstrate a speedup or stable 30 FPS.
+
+Repeat Zoncolan for 30 seconds in reverse order. The deployed version had 17 of 877 gaps over 50 ms, averaging 29.30 FPS with a 45.80 ms p95. The update had 17 of 875, averaging 29.19 FPS with a 45.69 ms p95. The CPU throttle counter increased by 62 during the deployed run and by 66 during the updated run, including browser startup and teardown. Keep that pair separate. The short-run increase in long gaps did not repeat, but sustained thermal load remains a confounder.
+
+Keep this change local for now. A stronger verification would use the physical display at 100% scaling in the full app, including the dashboard. These measurements cover selected rider sections in the review harness.
+
+## Spectator visibility and fitted team jerseys
+
+### Why can a frame with no long WebGL call still take 20 ms?
+
+The Intel HD 620 shares a package with the i7-7500U CPU. On the Zoncolan approach we measured Chrome on a private 1920 × 1080 Wayland display. Three separate short investigations informed the next change.
+
+- During 9.5 seconds of riding, four of the instrumented WebGL calls exceeded 0.65 ms. Together they accounted for about 4.2 ms out of 4,265 ms spent inside the frame callbacks. Timing the calls changes their cost. This does not measure asynchronous GPU execution.
+- On another ride, the fastest 50 callbacks averaged 7.05 ms and the slowest 50 averaged 22.69 ms. The latter spent longer updating the world, collecting objects, rendering the sun and drawing the scene. The largest single game function by self samples in a separate JavaScript profile sorted spectators for the camera.
+- Sample the four Linux CPU frequency readings about every 16 ms. For each draw, average the highest reported core frequency in samples from 6 ms before the draw until 10 ms after it. The quickest 50 callbacks averaged 4.84 ms at 3.25 GHz. The slowest 50 averaged 20.61 ms at 0.84 GHz. This is a correlation. Sampling cannot identify the frequency of a specific instruction or establish the reason for a clock change.
+
+Two trial schedulers estimated when the next draw would finish from previous draw durations capped at 24 ms. Both kept a 22 ms minimum spacing, a 10 ms catch-up limit and the existing animation callbacks. Across Mende and Monte Zoncolan, the existing limiter had 12 of 562 display intervals above 50 ms. Smoothing with a weight of 0.35 on the latest duration and a 6 ms early window gave 16 of 562. A weight of 0.65 with the original 4 ms early window gave 17 of 557. Keep the existing 30 FPS limiter.
+
+### Reuse the order of the stands
+
+A spectator's moving body fits a sphere about the local point (0, 1, 0). In [the camera pass](../../src/components/world3d/facing-instances.ts), cache the minimum and maximum transformed centres for each run of 16 when the pose changes. This costs 48 bytes per run. For each of the six planes, test the corner with the smallest signed distance. When all six distances are nonnegative, every centre is inside and every sphere passes. For any partial run, test each original transformed sphere, including its lean, scale and shear. The shortcut never rejects a spectator. The sun pass uses its own selection.
+
+Keep checking the viewing direction, distance, projected size and whether the fan is following the rider. When all the assignments in a retained prefix are unchanged, each directional draw still holds its own prefix in source order. The counts suffice. A longer stand, changed pose or colour, or even one changed assignment takes the original packing path. A camera cut can change the people in two buckets without changing either count.
+
+Replay the approach 34 metres beyond each review marker. Record the source transforms, colours, view planes, eye, projected depth and rider. In Node, move the eye and planes together in increments of 3.2 cm over 64 steps, cycling for 224 updates per batch. Alternate the old and new ordering over 18 pairs. Also compare the page, count, colour and transform of every selected instance at 12 offsets including camera cuts. Both versions use the same supporter models. The table shows median microseconds per update and the median change across paired batches.
+
+| Approach | Instances | Before (µs) | After (µs) | Paired change |
+| --- | ---: | ---: | ---: | ---: |
+| Lombardia · Piani di Bobbio | 1466 | 120.3 | 88.9 | -26.1% |
+| Carnia · Monte Zoncolan | 1575 | 133.3 | 95.8 | -26.2% |
+| Misano · Adriatico | 210 | 18.5 | 14.0 | -24.1% |
+| Mende · Croix Neuve | 989 | 79.6 | 59.9 | -24.5% |
+| Ossau · Laruns | 1014 | 81.3 | 61.4 | -24.3% |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 180 | 14.5 | 13.3 | -8.3% |
+
+This measures CPU sorting alone. The absolute saving is a few hundredths of a millisecond on the crowded approaches. It cannot close a multi-millisecond frame deficit by itself.
+
+### Keep the trim on the fabric
+
+The shared [spectator model](../../packages/terrae-worlds/src/shared-scene/spectator.ts) now shapes folds over the waistband and dips at the neck. A separate ring for the chest stripe could sit 30 mm above the shirt at one edge and sink 10 mm inside it at another. Interpolate each trim vertex along the corresponding shirt edge and offset it outwards by 4 mm. Check the actual triangles by casting horizontal rays through the stripe, collar and hem on both stances. The front row still has 1,284 cheering triangles or 1,308 clapping triangles. The cap panels, shaded cheekbones, lens highlights and colour variations use existing attributes and dyes. No extra texture, geometry layer or draw is needed.
+
+For a separate visibility check, run the previous and current camera routines side by side using the same updated models. On each of the 42 summer stages at 20 minutes, seek 34 m beyond the approach marker, then to 55 m before the line. In 84 views at 1920 × 1080 the routines visited 171 stand pages covering 50,799 input instances, including repeated spectators across views. They agreed on the fallback decision, visible buckets, counts and all 49,512 submitted transforms and colours in draw order. The finish cameras seek away from the test peloton. Use the moving climb measurements for the cost of the full race field. The visibility comparison does not imply identical pixels after changing the clothing and faces.
+
+### What reached Chrome on the four climbs
+
+Compare two production review builds with the same tree models. Use the [shared benchmark](README.md#shared-renderer-benchmark) with `RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DISPLAY_TRACE=1 RIDE_AUDIO=1 FRAME_RATE=30 DETAIL=ultra POST=full` and 40 racers. For each of the 20-minute approach markers, run one course at a time with 2.5 seconds of warmup and 13.5 seconds of measured riding. Start the new build first at Mende and Laruns and the previous build first on Zoncolan and Piani di Bobbio. Compare the output, scene and display dimensions, Ultra settings, 4096² sun texture, full effects, audio, field, spectators and props.
+
+| Approach | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 29.38 | 29.38 | 47.53 | 47.73 | 10 of 396 | 14 of 396 |
+| Carnia · Monte Zoncolan | 29.39 | 29.53 | 49.80 | 48.91 | 19 of 396 | 17 of 397 |
+| Ossau · Laruns | 29.26 | 29.48 | 47.55 | 47.05 | 12 of 394 | 11 of 397 |
+| Lombardia · Piani di Bobbio | 29.58 | 29.56 | 46.11 | 46.81 | 12 of 399 | 7 of 399 |
+| All four | 29.40 | 29.49 | 47.61 | 47.21 | 53 of 1585 | 49 of 1589 |
+
+The pooled average rose by 0.09 FPS, and intervals over 50 ms fell from 3.34% to 3.08%. The share between 30 and 37 ms went from 39.8% to 39.4%. Mende had four more long intervals and the same mean FPS. The CPU throttle counter advanced during seven of the eight browser sessions, including both Mende samples. On six of those seven runs, the first observed increase came in the last 1.2 seconds of the browser session. The heat logs cover startup and shutdown as well as riding, so the counter alone cannot explain a hitch. These small differences do not establish an overall speedup.
+
+Chrome used a virtual 60 Hz Wayland output on the laptop, with the viewport and both render buffers at 1920 × 1080 and DPR 1. The private compositor logged DMA-BUF feedback warnings. The physical panel was also active for part of the test. The timing trace covers Chrome display events in the review harness, excluding the full dashboard. It does not measure physical presentation on the panel or establish sustained 30 FPS.
+
+## Lit hedges and timing on the Intel HD 620
+
+### Why measure the ride window?
+
+The benchmark records the window between the two ride marks in Chrome. Loading, shader warmup, the still photo and shutting down the browser all compete for the same package power. Reading a thermal counter once before Chrome starts and once after it exits can attribute these increments to the race.
+
+With `THERMAL_TRACE=1 DISPLAY_TRACE=1`, the [benchmark driver](benchmark.mjs) samples the Linux package counter from CPU 0 every 100 ms. Each sysfs read has a start and end on the monotonic clock. The [range calculation](../ride-performance/metrics.mjs) compares the first and last complete reads within the ride, then bounds possible extra increments using the last complete read before and the first complete read after. Runs with too few readings or a counter reset fail the optional diagnostic. If the two bounds agree, the table shows one value. A counter increase can come from other processes.
+
+On the first updated Mende run, a separate monitor saw the CPU 0 core counter advance by 10 during the browser session. All changes were in its closing half second. Both bounds on the CPU package counter during the timed ride were zero. Core and package counters measure different events. The timing window matters for either.
+
+### Where Mende spends a frame
+
+A separate moving diagnostic on the earlier build used WebGL elapsed queries. In 199 complete frames the median total GPU time was 26.80 ms and the 95th percentile was 41.54 ms. The main scene was the most variable pass at 14.31 and 26.22 ms. The colour grade was much steadier at 4.67 and 4.85 ms. Per-pass percentiles need not come from the same frame and timers can change scheduling.
+
+In a separate 12.5-second trace we recorded 702 animation callbacks and 363 draws. Chrome issued 363 display events during the window, including one before the first timed draw. Align the remaining events in order with the first 362 game submissions. In this pairing each event followed submission, with a median separation of about 4.4 ms. Display and submission intervals had a correlation of 0.90. All 12 paired display gaps above 50 ms had submission intervals above 40 ms, with 10 following a single declined refresh. This is a timing comparison. The trace has no common frame ID and cannot establish when each picture reached the screen.
+
+### What changes in the verge models
+
+Free rides previously stored 774 vertices per hedge mesh. The [shared grove geometry](../../packages/terrae-worlds/src/shared-scene/grove-model.ts) stores 151 indexed vertices with the same 258 triangles. Race stages already shared vertices for hedges and their smaller shrubs, which have 125 vertices and 214 triangles. The shared plants have slightly uneven leaf clusters, with shelter baked into their colour. The larger free-ride shrub retains its separate 288-triangle Blender model and now uses the same leaf lighting.
+
+Wood keeps its model coordinates and bark pigment. Leaves use the existing seasonal instance tint, brush marks and canopy wind. The comparison tests check every reshaped triangle's facing against the source and verify that the plants need no extra fine shoot meshes.
+
+### Test the glow reads independently
+
+The full Ride shader samples two bloom textures. A trial read and validated them next to the central colour sample, keeping the light addition after reflections, ambient occlusion, haze and sun rays. Alternate the programmes on frozen inputs with 44 GPU queries per version per view. At 1920 × 1080 the original and trial agreed on all four channels of 16,588,800 graded pixels before FXAA. The mean of the eight median pass times fell by 0.08 ms. Three climbs had a slightly slower median, including Mende.
+
+| View | Original ms | Earlier glow reads ms |
+| --- | ---: | ---: |
+| Mende · Croix Neuve | 4.718 | 4.753 |
+| Carnia · Monte Zoncolan | 5.080 | 4.938 |
+| Ossau · Laruns | 5.023 | 5.028 |
+| Lombardia · Piani di Bobbio | 4.931 | 4.936 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 4.826 | 4.771 |
+| The Alps | 5.083 | 4.934 |
+| Japan | 4.966 | 4.813 |
+| Norway | 4.992 | 4.811 |
+| Average | 4.952 | 4.873 |
+
+### How to read the moving comparisons
+
+Use the Intel HD 620 laptop with hardware-accelerated Chrome and a private 60 Hz Wayland output. Require a fullscreen 1920 × 1080 viewport at DPR 1 and both game buffers at the same size. Fix Ultra, 4096² shadows, full effects and 30 FPS with audio. Race on the 20-minute profiles with 40 riders. Start each browser separately. Warm up on the approach for 2.5 seconds and measure the next 13.5 seconds. The harness covers the game view, excluding the full dashboard. The compositor logged DMA-BUF feedback warnings. The display events cannot verify presentation on the physical panel.
+
+“Earlier” uses the existing code. “Combined” adds the shared foliage and moves the two bloom reads in every full Ride grade. “Colour” moves those reads alone. “Foliage” changes just the plants. For the first comparison, start with the earlier build on Mende and Laruns and the combined version on Zoncolan and Piani di Bobbio. Use nearest-rank percentiles. Pool intervals across routes when computing an aggregate, without including the gaps between runs.
+
+| Course | Build | FPS | p95 ms | Over 50 ms | 30–37 ms | Maximum ms | Package counter Δ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.46 | 45.26 | 7/397 | 48.9% | 55.5 | 0 |
+| Mende · Croix Neuve | Combined | 29.28 | 48.43 | 16/394 | 35.3% | 90.8 | 0 |
+| Carnia · Monte Zoncolan | Earlier | 29.72 | 44.83 | 5/401 | 54.9% | 55.4 | 0 |
+| Carnia · Monte Zoncolan | Combined | 29.63 | 47.14 | 10/400 | 45.5% | 71.4 | 0 |
+| Ossau · Laruns | Earlier | 29.45 | 46.64 | 9/397 | 37.3% | 61.3 | 0 |
+| Ossau · Laruns | Combined | 29.01 | 48.01 | 15/390 | 40.0% | 88.2 | 0 |
+| Lombardia · Piani di Bobbio | Earlier | 29.51 | 46.38 | 12/397 | 44.6% | 75.0 | 0 |
+| Lombardia · Piani di Bobbio | Combined | 29.33 | 45.53 | 8/395 | 37.7% | 58.1 | 0 |
+| Pooled | Earlier | 29.54 | 46.20 | 33/1592 | 46.4% | 75.0 |  |
+| Pooled | Combined | 29.32 | 47.40 | 49/1579 | 39.6% | 90.8 |  |
+
+### Repeat in reverse order and separate the changes
+
+On Mende the first run went from 7 to 16 intervals over 50 ms. In reverse order the earlier build had 14, the combined build 7. Check both versions again on Zoncolan and keep the individual changes separate. The relative timing varies even with the same route, field, graphics and display. An increment on the CPU package alone does not establish a slower run.
+
+| Course | Build | FPS | p95 ms | Over 50 ms | 30–37 ms | Maximum ms | Package counter Δ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.16 | 47.12 | 14/393 | 41.5% | 69.0 | 0 |
+| Mende · Croix Neuve | Foliage | 29.38 | 46.72 | 8/396 | 46.2% | 63.4 | 0 |
+| Mende · Croix Neuve | Colour | 29.47 | 45.37 | 7/397 | 42.6% | 58.7 | 0 |
+| Mende · Croix Neuve | Combined | 29.52 | 44.64 | 7/397 | 50.1% | 56.2 | 11 |
+| Carnia · Monte Zoncolan | Earlier | 29.49 | 46.30 | 10/397 | 46.9% | 88.6 | 0 |
+| Carnia · Monte Zoncolan | Foliage | 29.58 | 44.94 | 8/399 | 46.6% | 59.3 | 0 |
+| Carnia · Monte Zoncolan | Colour | 29.60 | 45.34 | 8/399 | 40.9% | 81.2 | 0 |
+| Carnia · Monte Zoncolan | Combined | 29.33 | 44.16 | 5/395 | 50.4% | 69.1 | 2 |
+| Pooled | Earlier | 29.32 | 46.30 | 24/790 | 44.2% | 88.6 |  |
+| Pooled | Foliage | 29.48 | 46.15 | 16/795 | 46.4% | 63.4 |  |
+| Pooled | Colour | 29.53 | 45.34 | 15/796 | 41.7% | 81.2 |  |
+| Pooled | Combined | 29.43 | 44.33 | 12/792 | 50.3% | 69.1 |  |
+
+### Final renderer and separate free ride
+
+Keep the original lookup order on the short shader with reflections compiled out. Schedule the bloom samples early only in the full reflection programme. The isolated timing on the Alps, Japan and Norway improved on all three by an average of about 0.16 ms, and the shorter shader showed smaller, mixed differences. Check the actual moving climbs again in the opposite order to the first trial. Run the Norway loop at 280 W separately from the race averages.
+
+| Course | Build | FPS | p95 ms | Over 50 ms | 30–37 ms | Maximum ms | Package counter Δ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.42 | 48.86 | 16/397 | 40.8% | 64.3 | 0 |
+| Mende · Croix Neuve | Updated | 29.50 | 48.35 | 14/398 | 41.5% | 72.9 | 0 |
+| Carnia · Monte Zoncolan | Earlier | 29.31 | 46.85 | 13/395 | 48.9% | 63.9 | 0 |
+| Carnia · Monte Zoncolan | Updated | 29.43 | 45.47 | 9/397 | 51.4% | 74.5 | 1 |
+| Ossau · Laruns | Earlier | 29.17 | 46.97 | 13/393 | 46.1% | 84.7 | 0 |
+| Ossau · Laruns | Updated | 29.44 | 43.77 | 7/396 | 50.5% | 72.2 | 0 |
+| Lombardia · Piani di Bobbio | Earlier | 29.34 | 46.77 | 8/396 | 44.2% | 66.4 | 0 |
+| Lombardia · Piani di Bobbio | Updated | 29.40 | 45.94 | 8/396 | 39.6% | 66.7 | 0 |
+| Pooled | Earlier | 29.31 | 46.92 | 50/1581 | 45.0% | 84.7 |  |
+| Pooled | Updated | 29.44 | 45.48 | 38/1587 | 45.7% | 74.5 |  |
+
+Norway on Ultra recorded 29.44 → 29.45 FPS, p95 47.80 → 46.79 ms, intervals above 50 ms 13/397 → 14/397.
+
+The four climbs averaged 29.44 FPS, up from 29.31. Gaps over 50 ms fell from 50 of 1,581 to 38 of 1,587. The 95th percentile improved from 46.92 to 45.48 ms. Mende and Zoncolan still had longer worst frames, and only 45.7% of the updated intervals were between 30 and 37 ms. Across three Mende runs per build, both versions had 34 gaps over 50 ms. This result falls short of a steady 30 FPS.
+
+### What kept the game waiting?
+
+Chrome display events and game submissions measure different steps. The game records the gap between each pair of successive frame submissions. It splits this interval into the wait from the previous submission until the next accepted animation callback and the time inside that callback up to submission. The second number includes any synchronous browser or driver waits. The two components add to the observed gap for every submission, but the medians below are independent. The four climbs share the same 30 FPS limiter in both builds.
+
+| Four climbs | Earlier | Updated |
+| --- | ---: | ---: |
+| Submission intervals | 1582 | 1588 |
+| Work median (ms) | 12.5 | 11.5 |
+| Work p95 (ms) | 22.4 | 20.7 |
+| Intervals above 50 ms | 31 | 19 |
+| Median wait during long intervals (ms) | 36.3 | 36.4 |
+| Median work during long intervals (ms) | 17.5 | 17.5 |
+| Long intervals with a declined callback | 29 | 19 |
+| Long intervals with first callback over 33.3 ms after submission | 0 | 0 |
+| Long intervals with work above 33.3 ms | 3 | 0 |
+
+The limiter passed over at least one callback in 19 of 19 long submission intervals on the update. That alone is expected when drawing at 30 FPS on a 60 Hz output. It happened in 1490 of 1588 intervals overall.
+
+In 15 long intervals the first callback came less than 22 ms after the preceding draw started, and at least one more callback was declined. This same pattern occurred in 115 of 1588 intervals overall. The first callback arrived too early for the limiter's minimum spacing.
+
+### When was the last opportunity to draw?
+
+The first comparisons only recorded the first opportunity and the number declined. Add `pacing.lastSkipped` to measure the final declined callback using the existing timestamps. Repeat the Mende approach in reverse order. In the table below the time of the last declined callback is measured from the preceding draw start, including the previous draw work. The last column measures time from that callback to the next accepted draw start. Both columns use only submission intervals over 50 ms with at least one declined callback.
+
+| Renderer | Submission intervals above 50 ms | With a declined callback | Last at least 22 ms from draw start | Median last (ms) | Median wait after last (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier | 2/395 | 2 | 2 | 30.3 | 21.1 |
+| Updated | 4/393 | 4 | 1 | 19.1 | 23.8 |
+
+Chrome recorded the following intervals in an additional repeat using the earlier benchmark bundle.
+
+| Course | Build | FPS | p95 ms | Over 50 ms | 30–37 ms | Maximum ms | Package counter Δ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.58 | 45.09 | 10/399 | 48.9% | 61.1 | 0 |
+| Mende · Croix Neuve | Updated | 29.49 | 46.67 | 9/397 | 48.6% | 64.4 | 0 |
+
+After rebuilding the browser bundle with the extra timing field, Chrome recorded these intervals for the repeat analysed above.
+
+| Course | Build | FPS | p95 ms | Over 50 ms | 30–37 ms | Maximum ms | Package counter Δ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.33 | 46.61 | 8/395 | 40.5% | 58.1 | 0 |
+| Mende · Croix Neuve | Updated | 29.14 | 45.17 | 11/393 | 48.3% | 65.4 | 0 |
+
+Across all three final comparisons on Mende, the earlier build averaged 29.44 FPS with 34 of 1,191 intervals over 50 ms. The update averaged 29.38 with 34 of 1,188 above 50 ms. The respective p95 values were 46.41 and 46.11 ms. There is no consistent improvement on Mende. The four-climb pool uses just the original pair for each climb, giving Mende the same exposure as the others.
+
+The 22 ms threshold is the minimum start spacing. The limiter also has a rolling deadline with a 4 ms early window. A late declined callback is a candidate for investigating that rule. A new draw would itself change the following callback times. Keep the current limiter until a pacing experiment improves the tail of the display intervals on repeated rides.
+
+## Catching late callbacks on the laptop
+
+### The gap between an early start and a late picture
+
+Mende sometimes lost a full refresh just as the browser offered another chance to draw. On the earlier build, the limiter declined a callback 32.8 ms after the preceding draw. The next opportunity came 19.3 ms later. A previous frame can arrive early enough that even a 32.8 ms gap still misses the rolling deadline’s 4 ms early window.
+
+The [frame limiter](../../src/lib/world3d/frame-pacer.ts) now allows more leeway as the interval approaches a full frame. Starting at 23 ms, each extra millisecond of spacing adds 2 ms of leeway, up to 16 ms total at 29 ms. We can carry up to 14 ms of lateness across an ordinary delayed draw. A stall of more than one period past the deadline still resets it. Draws remain at least 22 ms apart. Early draws leave the deadline on its original 30 FPS clock. Only the admission rule changes. Simulation time, graphics, cameras, audio, field size, uncapped play and the loading screen keep their existing behaviour.
+
+The [tests](../../src/lib/world3d/frame-pacer.test.ts) exercise a sequence where declining a second opportunity would leave 50 ms between starts. They also cover an uneven callback stream, regular displays from 30 to 240 Hz, fractional refresh, stalls, pauses and switching to uncapped play.
+
+### Four climbs in two orders
+
+Compare two production review bundles that differ only in the limiter, before the plant changes below. Use Chrome with the Intel HD 620 on a private 60 Hz Wayland output on the laptop. Both the viewport and the two render buffers must be 1920 × 1080 at DPR 1. Use Ultra, 4096² shadows, full effects, 40 racers, summer, race audio, 20-minute courses and a 30 FPS target. Verify spectator and equipment inventories in each pair. The review camera uses the game engine without the full dashboard.
+
+Use the [fullscreen benchmark](README.md#fullscreen-desktop-timing) with `FRAME_RATE=30 DETAIL=ultra POST=full RIDE_AUDIO=1 RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DISPLAY_TRACE=1 THERMAL_TRACE=1 WARM_MS=2500`. Run each build in a separate browser. Use `--mixed` with indices 34, 19, 39 and 13 in order. Alternate the leading build on successive climbs, starting with the earlier build on Mende. Use 13,500 ms per ride, then reverse the order within each pair at 16,500 ms. A window-change event invalidated one Zoncolan attempt. Repeat it with the same settings. The CPU package counter increased by one for each build on the second Piani di Bobbio comparison. All other retained samples had no increase during the measured interval.
+
+FPS and interval statistics come from Chrome's compositor. Start p95 is the time between starts of the game's draw callbacks. Pool complete intervals, never the gap between two rides, and use nearest-rank percentiles. The virtual compositor logged DMA-BUF feedback warnings. These events cannot verify presentation on the physical panel.
+
+### First pass at 13.5 seconds per ride
+
+| Course | Build | FPS | p95 ms | p99 ms | Above 50 ms | 30–37 ms | Worst ms | Start p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.42 | 45.29 | 53.55 | 10/395 | 44.1% | 57.8 | 44.00 |
+| Mende · Croix Neuve | Trial | 29.85 | 46.47 | 55.41 | 13/402 | 44.5% | 66.2 | 41.70 |
+| Carnia · Monte Zoncolan | Earlier | 29.36 | 46.94 | 52.17 | 8/396 | 43.2% | 61.4 | 44.80 |
+| Carnia · Monte Zoncolan | Trial | 30.00 | 44.12 | 53.46 | 9/404 | 49.0% | 68.3 | 41.00 |
+| Ossau · Laruns | Earlier | 29.35 | 46.10 | 55.97 | 11/396 | 47.5% | 66.3 | 44.20 |
+| Ossau · Laruns | Trial | 29.90 | 44.12 | 51.19 | 6/403 | 42.4% | 60.4 | 41.50 |
+| Lombardia · Piani di Bobbio | Earlier | 29.24 | 48.70 | 56.31 | 16/394 | 44.2% | 69.6 | 44.30 |
+| Lombardia · Piani di Bobbio | Trial | 29.56 | 46.32 | 54.72 | 10/398 | 42.5% | 61.1 | 41.00 |
+| All four | Earlier | 29.34 | 46.81 | 54.80 | 45/1581 | 44.7% | 69.6 | 44.20 |
+| All four | Trial | 29.83 | 45.16 | 54.48 | 38/1607 | 44.6% | 68.3 | 41.30 |
+
+### Reverse order at 16.5 seconds per ride
+
+| Course | Build | FPS | p95 ms | p99 ms | Above 50 ms | 30–37 ms | Worst ms | Start p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.52 | 46.29 | 59.69 | 16/486 | 42.2% | 73.0 | 43.30 |
+| Mende · Croix Neuve | Trial | 29.79 | 46.02 | 61.84 | 13/491 | 46.4% | 86.8 | 42.10 |
+| Carnia · Monte Zoncolan | Earlier | 29.47 | 47.33 | 55.10 | 17/486 | 43.8% | 74.9 | 45.20 |
+| Carnia · Monte Zoncolan | Trial | 29.72 | 46.87 | 57.19 | 12/490 | 45.9% | 73.8 | 41.50 |
+| Ossau · Laruns | Earlier | 29.44 | 46.89 | 52.79 | 14/485 | 43.1% | 58.9 | 44.00 |
+| Ossau · Laruns | Trial | 29.72 | 46.73 | 55.32 | 12/490 | 43.3% | 59.6 | 41.70 |
+| Lombardia · Piani di Bobbio | Earlier | 29.31 | 45.83 | 53.93 | 10/483 | 47.4% | 57.4 | 43.40 |
+| Lombardia · Piani di Bobbio | Trial | 29.89 | 46.12 | 54.57 | 10/492 | 43.5% | 61.5 | 41.80 |
+| All four | Earlier | 29.43 | 46.86 | 54.05 | 57/1940 | 44.1% | 74.9 | 44.00 |
+| All four | Trial | 29.78 | 46.22 | 55.35 | 47/1963 | 44.8% | 86.8 | 41.70 |
+
+### Both passes
+
+| Course | Build | FPS | p95 ms | p99 ms | Above 50 ms | 30–37 ms | Worst ms | Start p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | Earlier | 29.48 | 46.19 | 56.10 | 26/881 | 43.0% | 73.0 | 43.60 |
+| Mende · Croix Neuve | Trial | 29.82 | 46.08 | 57.90 | 26/893 | 45.6% | 86.8 | 41.80 |
+| Carnia · Monte Zoncolan | Earlier | 29.42 | 47.09 | 53.93 | 25/882 | 43.5% | 74.9 | 44.90 |
+| Carnia · Monte Zoncolan | Trial | 29.84 | 45.38 | 54.33 | 21/894 | 47.3% | 73.8 | 41.10 |
+| Ossau · Laruns | Earlier | 29.40 | 46.62 | 54.60 | 25/881 | 45.1% | 66.3 | 44.00 |
+| Ossau · Laruns | Trial | 29.80 | 46.31 | 54.05 | 18/893 | 42.9% | 60.4 | 41.60 |
+| Lombardia · Piani di Bobbio | Earlier | 29.28 | 47.36 | 55.07 | 26/877 | 46.0% | 69.6 | 44.00 |
+| Lombardia · Piani di Bobbio | Trial | 29.74 | 46.12 | 54.57 | 20/890 | 43.0% | 61.5 | 41.30 |
+| All four | Earlier | 29.39 | 46.86 | 54.66 | 102/3521 | 44.4% | 74.9 | 44.10 |
+| All four | Trial | 29.80 | 46.02 | 55.13 | 85/3570 | 44.7% | 86.8 | 41.50 |
+
+The four climbs averaged 29.80 FPS, up from 29.39. Gaps over 50 ms fell from 102 of 3,521 to 85 of 3,570. The 95th percentile improved by 0.84 ms. The 99th percentile increased by 0.47 ms and Mende still had 26 long gaps. A consistent 33.3 ms between pictures remains out of reach in these sections.
+
+The callback trace helps explain the change. The number of submissions following two or more skipped callbacks fell from 273 of 3,523 to 160 of 3,573. The last skipped callback was at least 26 ms after the previous start in 216 cases before and 80 after. Gaps over 50 ms between game submissions fell from 66 to 43. Of those, 43 and 17 respectively followed at least two skips.
+
+This helped the timing of the game loop more than presentation. Mende went from 29.48 to 29.82 FPS, but the longest gap rose from 73.0 to 86.8 ms. The next place to investigate is the gap between a finished draw and the display update. Keep the compositor trace, game start times and submission times separate when checking a change here.
+
+### Lighting the low plants
+
+Mediterranean scrub now shares the existing leaf material with hedges on both scenic stages and free rides. The near mesh has uneven shoots, sheltered colour and brush strokes. The far mesh keeps the original silhouette. Both keep the same triangle counts. The mesh builder computes normals once, after shaping the leaves.
+
+On free rides, each white flower in the Blender model now has a gold centre and notches between six petals. Local colours tint the petals. The mesh shares vertices across faces, so one flowering bush stores 849 positions instead of 1,662. Folding the petals increases the triangle count from 554 to 878. The material and new attributes have a cost too. Check the actual ride before calling this a speedup.
+
+Compare 45 matching rider views on Ultra in Bali, Peru, Jura, Catalunya, New Zealand and Patagonia and on stages 1, 4, 6, 8 and 11 of the Giro and 4, 13 and 14 of the Tour. All pairs matched camera distance, 1920 × 1080 drawing size, opponent count, sampled crowd and camper inventories and draw calls. The new material was active in 38 views. Seven were control views, including all three Mende shots. Counts from the colour pass include whole groups submitted for rendering, even if some plants were hidden. Across all cameras the submitted flower count stayed at 98 and the scrub count changed from 4,986 to 4,974. Five views differed by one to five scrub instances each. Placement rules and draw distances were unchanged.
+
+### Combined changes on two coastal rides
+
+Use the same settings for 13.5 seconds per ride. Start a Bali free ride at 27% of the loop, earlier build first. Run Trieste with the 40-rider field from the usual approach, updated build first. These runs include both the frame limiter and the vegetation changes.
+
+| Course | Build | FPS | p95 ms | p99 ms | Above 50 ms | 30–37 ms | Worst ms | Start p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bali | Earlier | 29.03 | 45.06 | 51.41 | 7/392 | 41.3% | 131.7 | 43.40 |
+| Bali | Updated | 29.55 | 43.85 | 53.00 | 6/397 | 50.4% | 86.4 | 42.00 |
+| Trieste · Carso | Earlier | 29.43 | 46.74 | 57.45 | 10/397 | 44.3% | 67.5 | 43.80 |
+| Trieste · Carso | Updated | 29.89 | 44.70 | 51.83 | 8/402 | 50.5% | 60.6 | 41.20 |
+
+Bali kept 80 draw calls on average and increased the average triangle count from 577,056 to 582,952. In both builds a single draw took much longer about 8.4 seconds into the sample, near 18.37 km. Work within that draw took 109.1 ms in the earlier run and 70.2 ms in the updated run. Revisit this section when profiling open-world streaming. The timing alone cannot identify the cause.
+
+Trieste kept 184 draw calls on average, with the same inventory of 1,568 walkers, 784 fans and 827 summit spectators. All 39 opponents were present at the start and end. Neither pair recorded any increase in the CPU package throttle counter during the sample. The first attempt at the updated Bali run was interrupted before it returned data and was repeated. Both pairs improved in this short test. These measurements cannot isolate the cost of the new plants or establish sustained performance.
+
+### Mende in the full app
+
+Use two local production builds of the offline app with the same 30 FPS setting, Ultra, full effects, clear summer midday and the same private 1920 × 1080 desktop. Load the 20-minute Mende route at 3.58 km and start a simulated indoor race from the rider camera with 40 racers. Leave the dashboard and map visible. Start counting 3.6 seconds after moving three metres from the grid. Run the updated build first for 13.5 seconds, then reverse the order for 45 seconds. Check for 39 other racers and no recreational cyclists at both ends. Exclude a setup attempt that stopped at the countdown.
+
+A measurement hook records the time directly after each scene submission. Use the intervals between these submissions to measure game FPS. Chrome can also display updates to the dashboard without a new 3D frame. For the longer comparison, trace only the start and end markers to place the package readings. Treat the results separately from the compositor measurements above.
+
+| Build | Start–end km | Game FPS | p95 ms | Gaps over 50 ms | Worst ms | Start p95 ms | Package increments |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Earlier · 13.5 s | 3.597–3.655 | 29.60 | 41.40 | 6/398 | 103.5 | 39.00 | 5 |
+| Updated · 13.5 s | 3.597–3.657 | 29.94 | 40.80 | 7/403 | 63.1 | 38.10 | 13 |
+| Earlier · 45 s | 3.598–3.761 | 29.58 | 42.90 | 20/1330 | 69.3 | 39.90 | 82 |
+| Updated · 45 s | 3.597–3.760 | 29.79 | 41.80 | 13/1339 | 76.4 | 38.40 | 62 |
+
+Across both passes, the game went from 29.59 to 29.83 FPS. Gaps over 50 ms fell from 26 of 1,728 to 20 of 1,742. The longest gap on the 45-second repeat grew from 69.3 to 76.4 ms. Both builds still missed the 33.3 ms target on some frames.
+
+The 95th percentile across both passes improved from 42.7 to 41.7 ms. The share of intervals between 30 and 37 ms rose from 75.4% to 77.3%. In the shorter run, the updated game submitted 29.94 frames per second while Chrome showed 59.81 compositor updates per second. Dashboard updates can make a compositor-only measurement look much faster than the ride.
+
+Both 45-second runs started after cooling to 61 °C. Both registered package throttle events during play. The race objectives and rider positions can vary across launches. These differences and the small sample count limit how much of the gain can be credited to code. Repeat for a full stage before drawing conclusions about sustained performance.
+
+## Preparing the ground before the rider gets there
+
+### Finding the stall
+
+At 18.37 km on the Bali loop, the edge of the fine terrain square passes three 800 m tiles almost together. The old renderer built one complete grid on each of three successive draws. In a separate CPU profile between 8.120 and 8.365 s, 240 of 385 samples included the draw. Of those, 184 included the tile scan, 157 included geometry generation and 51 included colour parsing. These are inclusive sample counts, so the numbers overlap. The three draws took 52.1, 45.9 and 25.7 ms.
+
+The [terrain builder](../../packages/terrae-worlds/src/shared-scene/terrain-tile.ts) samples heights first and then fills positions, normals, colours and indices. A 64-cell tile needs 67 rows per pass including its skirt. The [landscape](../../packages/terrae-worlds/src/shared-scene/open-world-landscape.ts) picks the nearest missing fine tile within 160 m of the usual boundary. Visible work takes priority. A partially built tile stays off the scene. The far grid stays visible until the same handoff distance as before. Starts and jumps finish any required grid immediately. Eight kits share a [palette](../../packages/terrae-worlds/src/shared-scene/ground-colour.ts) of decoded source colours. Blends still use a separate output.
+
+### Testing the time budget
+
+Run the [fullscreen benchmark](README.md#fullscreen-desktop-timing) on Intel HD Graphics 620 with `FRAME_RATE=30 DETAIL=ultra POST=full RIDE_AUDIO=1 RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DISPLAY_TRACE=1 THERMAL_TRACE=1 WARM_MS=2500`. Use a fresh browser for each build. Start Bali at `START_FRACTION=.27` with 280 W. The first experiment allowed four rows per draw. Test the earlier build first over 13.5 s, then reverse the order over 16.5 s.
+
+FPS, p95, p99 and gaps over 50 ms describe Chrome's compositor intervals. Work measures the duration of a game draw, including any graphics driver waits. Calls and triangles are rounded averages across moving runs, so slightly different sample positions and animation phases can change them. The last column gives the range of increases across CPU package throttle counters during the sample. Render at full resolution with 4096² shadows on an isolated 60 Hz desktop. The compositor logged DMA-BUF feedback warnings. These traces cannot establish presentation on the physical panel.
+
+| Ride | Build | FPS | p95 ms | p99 ms | Above 50 ms | Worst ms | Work p95 ms | Worst work ms | Calls | Triangles | Package increments |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Earlier | 29.72 | 45.23 | 51.16 | 6/401 | 99.0 | 14.7 | 74.0 | 80 | 583,220 | 0–0 |
+| First | Four rows | 29.75 | 43.75 | 48.55 | 4/400 | 55.2 | 14.5 | 28.0 | 80 | 583,193 | 0–0 |
+| Reverse | Earlier | 29.89 | 43.22 | 50.83 | 5/493 | 79.4 | 14.0 | 44.6 | 81 | 583,690 | 0–0 |
+| Reverse | Four rows | 29.70 | 45.53 | 50.60 | 5/489 | 68.0 | 14.8 | 32.6 | 81 | 583,738 | 0–0 |
+
+Four rows at a time reduced the crossing peak in both comparisons. A separate instrumented pass found that some four-row steps elsewhere took up to 9.6 ms. The final version checks the clock after each row and stops at six rows or about 1 ms. Finishing a row, computing mesh bounds or scheduling delays can still take it over budget.
+
+In an instrumented repeat, the three tiles finished about 1.90 s and 0.78 s before the measured interval and 0.56 s into it. They reached the scene at 8.24, 8.28 and 8.32 s. Each was ready. The measured CPU cost to attach a prepared tile was at most 0.1 ms, excluding its later GPU upload. Of the 160 preparation steps during the sample, 95% took at most 1.9 ms. The longest took 5.4 ms.
+
+### Lighting birches and tropical trees
+
+The [grove builder](../../packages/terrae-worlds/src/shared-scene/grove-model.ts) gives both species the same crown shading and leaf texture as the other broadleaf trees. Each species uses its own scale to break up the straight rings in the foliage. The bark stays fixed. The [geometry tests](../../src/ride/grove-model.test.ts) check the edited crowns against their original faces.
+
+Compare 45 rider-camera pairs at identical positions on Bali, Sweden, Peru, Lake Siljan, Mende and Monte Zoncolan. All pairs matched on draw calls, triangles, rider counts and tree counts. The new material appeared in 26 views. Across the 45 earlier frames and again across the 45 updated frames the renderer submitted 1,694 birch instances and 5,387 tropical trees. A tree can appear in more than one view. The two race climbs serve as controls.
+
+A separate comparison used the first road on 37 free-ride maps and nine crossing maps. For each, take the tile containing the track sample at 27% of the point count. Compare the earlier and updated terrain arrays at 12.5, 50 and 100 m spacing. Positions, normals, colours and indices matched byte for byte on all 138 tiles, covering 228,666 vertices. This samples the ground beneath the scene. It does not check every tile or the separate water and ice overlays. The [tile tests](../lib/terrain-tile.test.ts) also cover resuming a partial job, shared normals, stream cuts and skirts.
+
+### Full changes on the laptop
+
+The following pairs include the new foliage and the time budget. Measure 16.5 s per ride. The first two Bali pairs reversed the build order. Start with the earlier build on Sweden at 16% of its route, then the updated build first on Mende. Use 280 W for free rides and 445 W for the 20-minute Mende race at index 34 with all 40 riders. The third Bali pair checks an unusually long gap in the second. It repeats the order of the first pair.
+
+| Ride | Build | FPS | p95 ms | p99 ms | Above 50 ms | Worst ms | Work p95 ms | Worst work ms | Calls | Triangles | Package increments |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bali 1 | Earlier | 29.60 | 44.39 | 49.36 | 3/487 | 60.5 | 12.7 | 35.0 | 81 | 583,767 | 0–0 |
+| Bali 1 | Updated | 29.46 | 43.77 | 49.87 | 4/485 | 57.2 | 13.0 | 19.6 | 81 | 583,996 | 0–0 |
+| Bali 2 | Earlier | 29.46 | 43.75 | 53.01 | 8/485 | 63.0 | 13.9 | 52.5 | 81 | 583,752 | 0–0 |
+| Bali 2 | Updated | 29.55 | 44.56 | 55.59 | 8/487 | 92.9 | 14.0 | 40.5 | 81 | 583,849 | 0–0 |
+| Bali 3 | Earlier | 29.56 | 44.23 | 51.35 | 7/487 | 98.3 | 13.1 | 76.8 | 81 | 583,967 | 0–0 |
+| Bali 3 | Updated | 29.68 | 44.70 | 52.49 | 7/488 | 55.0 | 14.0 | 29.1 | 81 | 583,837 | 3–3 |
+| Sweden | Earlier | 29.78 | 45.32 | 52.10 | 7/491 | 99.5 | 12.5 | 76.8 | 74 | 344,481 | 0–0 |
+| Sweden | Updated | 29.80 | 44.44 | 49.19 | 4/490 | 58.2 | 13.0 | 28.6 | 74 | 344,361 | 0–0 |
+| Mende | Earlier | 29.70 | 45.94 | 53.61 | 11/489 | 62.9 | 23.7 | 38.6 | 191 | 1,548,066 | 0–0 |
+| Mende | Updated | 29.74 | 45.86 | 56.06 | 14/490 | 85.8 | 25.2 | 52.5 | 190 | 1,547,521 | 5–5 |
+
+At the Bali crossing, peak draw time fell from 35.0, 52.5 and 76.8 ms to 18.3, 21.8 and 18.9 ms. Across the complete runs, Bali averaged 29.56 FPS after the change versus 29.54 before. One 92.9 ms gap occurred about five seconds before the crossing.
+
+Take the largest work duration with a start between 7.35 and 9.35 s from the first draw. In the corresponding window on the display clock, the longest intervals fell from 59.3, 59.4 and 98.3 ms to 56.1, 47.4 and 51.5 ms. The two clocks have slightly different origins. The evidence supports a smaller stall at this particular terrain boundary.
+
+Across all three Bali runs, display p95 rose from 44.20 to 44.54 ms and gaps above 50 ms went from 18 of 1,459 intervals to 19 of 1,460. The 92.9 ms interval began at 3.39 s, close to a 40.5 ms draw. The trace cannot identify which operation delayed that frame. The third updated pass recorded three CPU package throttle increments and the Mende update recorded five. Keep both in the results. Sweden had a shorter worst interval in one pair. More data would be needed to establish a general pacing improvement.
+
+### Crowded climb control
+
+Mende uses the race landscape, outside this terrain path. The earlier and updated rides both had a 40-rider field, 5,968 summit fans, 16 campers and 584 spectators at the rail. The updated ride averaged 29.74 FPS, with 14 gaps over 50 ms and a worst interval of 85.8 ms. A separate earlier-build profile sampled 6,518 stacks in the game draw. Of those, 5,049 included rendering, 1,881 included direct buffer submission and 1,018 included shadow rendering. These inclusive counts point to rendering as the next place to investigate. They cannot separate driver stalls from JavaScript execution. A steady 33.3 ms interval remains the goal.
+
+## Stock road wheels and fullscreen timing
+
+The [road bike](../../packages/terrae-cycling/src/shared-scene/rider.ts) uses vertex colours to shade the casing. The tread stays black and each stock rim has two satin highlights. Custom rim colours and the time trial wheels keep their previous finishes. Both the player and nearby racers use the road model. No texture, material or draw pass was added.
+
+### Checking the finish independently
+
+The renderer is unchanged in this comparison. After the prototype tests below, run two new pairs of 14.5 seconds per climb. Use a fresh browser for each, reverse build order in the second pair, and start with the wheel update on Piani di Bobbio and the earlier build on Mende. Use the same 20-minute approach, 40 racers, 30 FPS cap, Ultra, full effects, 4096² shadows, audio and 1920 × 1080 private 60 Hz output. Verify the same crowd inventory at each start. The arrows point from the previous build to the wheel finish alone. The table pools individual Chrome compositor intervals on the laptop's Intel HD Graphics 620.
+
+For both stock and custom rims, a direct comparison of all triangle corners found identical positions and normals. Each detailed wheel still uses 928 triangles. Separate colours at the edge of a highlight require distinct indexed vertices. The detailed stock wheel uses 789 vertices, up from 730. The lower detail wheel uses 523, up from 485, with the same 530 triangles. The selected blue rims retained the original vertex counts at both detail levels.
+
+| Climb and pass | FPS | p95 gap | Gaps > 50 ms | Longest gap | Draws | Mean frame work |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · First | 29.70 → 29.75 | 45.70 ms → 45.73 ms | 9 / 430 → 11 / 431 | 73.0 ms → 77.8 ms | 191 → 191 | 12.15 ms → 12.78 ms |
+| Mende · Reverse | 29.79 → 29.78 | 47.11 ms → 43.75 ms | 17 / 431 → 7 / 431 | 65.1 ms → 72.9 ms | 191 → 191 | 12.25 ms → 12.06 ms |
+| Mende | 29.75 → 29.77 | 46.24 ms → 44.96 ms | 26 / 861 → 18 / 862 | 73.0 ms → 77.8 ms | 191 → 191 | 12.20 ms → 12.42 ms |
+| Piani di Bobbio · First | 29.60 → 29.76 | 46.09 ms → 46.83 ms | 10 / 428 → 11 / 431 | 91.9 ms → 59.2 ms | 179 → 179 | 12.42 ms → 12.33 ms |
+| Piani di Bobbio · Reverse | 29.80 → 29.86 | 45.91 ms → 46.74 ms | 9 / 432 → 16 / 432 | 58.0 ms → 66.7 ms | 179 → 179 | 12.81 ms → 12.02 ms |
+| Piani di Bobbio | 29.70 → 29.81 | 45.95 ms → 46.74 ms | 19 / 860 → 27 / 863 | 91.9 ms → 66.7 ms | 179 → 179 | 12.62 ms → 12.18 ms |
+| Combined | 29.72 → 29.79 | 46.04 ms → 45.96 ms | 45 / 1,721 → 45 / 1,725 | 91.9 ms → 77.8 ms | 185 → 185 | 12.41 ms → 12.30 ms |
+
+The new finish averaged 29.79 FPS. Both builds had 45 display gaps over 50 ms across the two climbs. Mende went from 26 to 18, while Piani di Bobbio went from 19 to 27. The longest gap fell from 91.9 to 77.8 ms overall. These short tests show no consistent pacing gain. Only 43.1% of the new intervals fell between 30 and 37 ms.
+
+### Fullscreen startup
+
+Chrome can report fullscreen dimensions before it dispatches the resize event from switching to fullscreen. In 18 alternating browser launches, two of nine immediate starts saw a window change in the first three refreshes. Zero of nine saw one after waiting for two refreshes. A simulated resize still invalidated all 18 samples. The [benchmark](benchmark.mjs) now waits before arming the window monitor. Scene loading, warm-up and the measured ride remain guarded. The original Laruns and Piani di Bobbio attempts that failed the guard were discarded and rerun.
+
+### A rider prototype we set aside
+
+A per-part visibility test rejected zero instances on 159 frames at Mende and 158 at Monte Zoncolan. The test checked each instanced racer part's bounding sphere with 3 cm of extra room against the chase camera. Those two stretches gave no reason to add the test to every frame.
+
+An experimental version of the [nearby racers](../../src/components/world3d/near-racers.ts) used a list of animated joints for each road and time trial kit. The list stored references to the moving parts. Each cyclist still got a fresh pose, paint, equipment and bib. Reusing the list avoided another scene traversal and material lookup per rider. Two identical sleeves shared a model while their transforms remained independent. Hands stayed separate because their thumbs face opposite ways.
+
+A wheel's spokes and rim share a transform and material. The prototype merged them for colour and shadow and kept the original rim geometry for the outline. Together with the shared sleeves this saved two draws in the colour pass, two in the shadow pass and one outline draw for a road group. Each time trial bike kept its original wheels.
+
+In an isolated CPU test, updating eight nearby road racers took 50.0 µs per frame, down from 69.5 µs. Twelve went from 101.5 to 72.7 µs, eight time trial riders from 43.9 to 32.8 µs and eight teammates from 61.7 to 46.1 µs. These are medians of 27 alternating batches of 400 frames after warm-up. The eight-rider road saving is about 0.02 ms of the 33.3 ms frame budget. A separate check compared the pose matrices and triangle totals over 120 road and time trial changes.
+
+### Frozen rider cameras
+
+Hold pedal pose, lighting, shadows and the original paint fixed on each climb. Render each version in the same scene. Compare all four channels at 1920 × 1080 and record 16 GPU samples per version and climb. All 8,294,400 pixels matched. The GPU measurements vary by climb. The arrows below run from the earlier renderer to the prototype.
+
+| Climb | Draws | Triangles | Pixels changed | Median GPU (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Mende | 200 → 195 | 1,658,447 | 0 | 27.251 → 27.123 |
+| Monte Zoncolan | 195 → 190 | 1,617,549 | 0 | 28.758 → 28.091 |
+| Laruns | 171 → 166 | 1,308,783 | 0 | 28.888 → 29.257 |
+| Piani di Bobbio | 176 → 171 | 1,481,723 | 0 | 30.684 → 30.219 |
+
+A second prototype packed multiple joints into a shader. It removed fifteen draws but increased median submission time from 10.7 to 12.1 ms at Mende and 9.7 to 11.5 ms at Monte Zoncolan. This was a useful reason to test CPU and GPU cost separately. The prototype was discarded.
+
+### Moving races with both the prototype and the new wheels
+
+Use the [fullscreen benchmark](README.md#fullscreen-desktop-timing) with a fresh hardware-accelerated browser for each ride. The laptop uses Intel HD Graphics 620. Its private 60 Hz Wayland output reported DMA-BUF feedback warnings. Display gaps measure Chrome compositor events on this output. The physical screen may differ. Frame work includes time in the driver.
+
+Set `FRAME_RATE=30 DETAIL=ultra POST=full RIDE_AUDIO=1 RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DISPLAY_TRACE=1 THERMAL_TRACE=1 WARM_MS=2500`. Use the 20-minute stages at 445 W with 40 riders. Sample 13.5 s per version and climb, then reverse build order for another 16.5 s. Start earlier first on Mende and Laruns and updated first on Monte Zoncolan and Piani di Bobbio. Keep both game buffers at 1920 × 1080 with 4096² shadows. Verify identical crowd and prop counts and 39 opponents at both ends of each ride.
+
+The four starts are Mende at 51.4%, Monte Zoncolan at 73.4%, Laruns at 42.1% and Piani di Bobbio at 86.8%. They have 5,968, 5,184, 10,081 and 9,915 summit fan instances respectively. These are counts in the loaded scene. The camera can see a subset. The table pools individual display gaps. Moving draw counts are rounded averages because the frames fall at slightly different positions.
+
+| Climb | FPS | p95 gap | Gaps > 50 ms | Longest gap | Draws | Mean frame work |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende | 29.83 → 29.76 | 43.42 ms → 45.07 ms | 12 / 893 → 21 / 891 | 64.8 ms → 73.8 ms | 191 → 186 | 12.12 ms → 12.32 ms |
+| Monte Zoncolan | 29.77 → 29.72 | 45.70 ms → 46.43 ms | 24 / 892 → 24 / 891 | 84.0 ms → 64.3 ms | 194 → 188 | 12.28 ms → 13.20 ms |
+| Laruns | 29.75 → 29.73 | 45.26 ms → 45.38 ms | 16 / 891 → 16 / 890 | 84.3 ms → 76.6 ms | 177 → 172 | 11.99 ms → 12.17 ms |
+| Piani di Bobbio | 29.85 → 29.81 | 46.13 ms → 47.70 ms | 19 / 895 → 33 / 892 | 70.1 ms → 74.7 ms | 178 → 174 | 11.35 ms → 12.67 ms |
+| First pass | 29.79 → 29.76 | 44.45 ms → 46.30 ms | 25 / 1,606 → 47 / 1,603 | 84.3 ms → 73.8 ms | 185 → 180 | 12.24 ms → 13.18 ms |
+| Reverse pass | 29.81 → 29.75 | 45.86 ms → 45.91 ms | 46 / 1,965 → 47 / 1,961 | 84.0 ms → 76.6 ms | 185 → 180 | 11.68 ms → 12.11 ms |
+| Combined | 29.80 → 29.76 | 45.17 ms → 46.12 ms | 71 / 3,571 → 94 / 3,564 | 84.3 ms → 76.6 ms | 185 → 180 | 11.94 ms → 12.59 ms |
+
+Across four climbs the prototype averaged 29.76 FPS. Gaps over 50 ms rose from 71 to 94, while the longest fell from 84.3 to 76.6 ms. Fewer draw calls did not produce steadier delivery.
+
+On the same two passes, the number of gaps over 50 ms between draw starts fell from six to four. Between submissions the count rose from 41 to 47. Chrome recorded 71 and 94 long display gaps. The three clocks cover different work and their events can overlap. In 45 of the 47 long submission intervals, the later draw took over 15 ms including driver waits. In 27 of the 47, the gap before that draw exceeded 32 ms. Tuning only the frame limiter would leave substantial variation after each draw begins.
+
+### Repeating the two largest differences
+
+Run two more pairs of 18.5 seconds on each of the climbs with more long intervals in the first comparison. For Mende use earlier first, then updated first. For Piani di Bobbio use the opposite order. Use the same game builds and settings as above. The only benchmark change is waiting for fullscreen to settle before watching the window. Keep this follow-up separate so the four-climb result gives each climb equal time.
+
+| Climb and pass | FPS | p95 gap | Gaps > 50 ms | Longest gap | Draws | Mean frame work |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · First | 29.77 → 29.70 | 44.45 ms → 45.07 ms | 5 / 401 → 12 / 400 | 60.1 ms → 73.8 ms | 192 → 187 | 12.18 ms → 13.25 ms |
+| Mende · Reverse | 29.88 → 29.81 | 42.86 ms → 44.93 ms | 7 / 492 → 9 / 491 | 64.8 ms → 60.6 ms | 190 → 186 | 12.07 ms → 11.56 ms |
+| Mende · Third | 29.93 → 29.86 | 45.07 ms → 44.96 ms | 13 / 553 → 11 / 552 | 76.3 ms → 112.2 ms | 190 → 185 | 11.68 ms → 11.54 ms |
+| Mende · Fourth | 29.88 → 29.77 | 44.16 ms → 44.22 ms | 10 / 551 → 12 / 550 | 59.3 ms → 72.8 ms | 190 → 185 | 11.95 ms → 11.10 ms |
+| Piani di Bobbio · First | 29.87 → 29.80 | 45.20 ms → 49.92 ms | 8 / 403 → 20 / 401 | 70.1 ms → 65.8 ms | 178 → 173 | 11.77 ms → 13.51 ms |
+| Piani di Bobbio · Reverse | 29.83 → 29.81 | 46.41 ms → 46.43 ms | 11 / 492 → 13 / 491 | 67.0 ms → 74.7 ms | 179 → 174 | 11.01 ms → 11.99 ms |
+| Piani di Bobbio · Third | 29.83 → 29.81 | 44.17 ms → 45.52 ms | 7 / 551 → 12 / 550 | 61.9 ms → 84.7 ms | 179 → 174 | 11.73 ms → 11.96 ms |
+| Piani di Bobbio · Fourth | 29.61 → 29.75 | 44.70 ms → 46.40 ms | 6 / 546 → 14 / 549 | 136.5 ms → 66.6 ms | 179 → 174 | 11.32 ms → 12.17 ms |
+
+Across all four pairs on Mende, gaps over 50 ms went from 35 of 1,997 to 44 of 1,993. The 95th percentile went from 44.16 to 44.91 ms. Across all four pairs on Piani di Bobbio, gaps over 50 ms went from 32 of 1,992 to 59 of 1,991. The 95th percentile went from 45.02 to 46.63 ms.
+
+The five fewer draws and the faster pose updates were measurable. The moving runs gave too little reason to use the prototype. The original rider renderer remains in place. The wheel finish was then tested on its own.
+
+### How often frames arrive on time
+
+At 30 FPS a frame lasts 33.33 ms. The first column counts intervals in a 30–37 ms band around that target. The last three columns count long gaps at increasingly visible thresholds. These counts overlap. Each row compares the earlier build with the named change. The two experiments used different samples and durations.
+
+| Comparison | Within 30–37 ms | Over 50 ms | Over 66.7 ms | Over 100 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Wheel finish · Mende | 43.7% → 46.9% | 26 → 18 | 1 → 2 | 0 → 0 |
+| Wheel finish · Piani di Bobbio | 41.0% → 39.3% | 19 → 27 | 1 → 0 | 0 → 0 |
+| Wheel finish · combined | 42.4% → 43.1% | 45 → 45 | 2 → 2 | 0 → 0 |
+| Prototype · initial four climbs | 46.8% → 42.9% | 71 → 94 | 7 → 4 | 0 → 0 |
+
+### Thermal and display checks
+
+The table gives increments of the CPU package thermal throttling counter during each measured ride, earlier → updated. Both builds experienced throttling. The results include all valid fullscreen samples. A thermal event does not establish which individual frame it affected.
+
+| Pass | Mende | Monte Zoncolan | Laruns | Piani di Bobbio |
+| --- | ---: | ---: | ---: | ---: |
+| Prototype · First | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| Prototype · Reverse | 0 → 0 | 1 → 0 | 19 → 0 | 3 → 0 |
+| Prototype · Third | 4 → 5 | — | — | 0 → 2 |
+| Prototype · Fourth | 0 → 0 | — | — | 4–5 → 11 |
+| Paint · First | 0 → 0 | — | — | 0 → 0 |
+| Paint · Reverse | 2 → 0 | — | — | 0 → 0 |
+
+During the third Mende comparison, the updated build had a 112.2 ms display gap about 15.1 seconds into the sample. No interval between submissions exceeded 59.2 ms in that ride. The next three display gaps were 17.6, 16.3 and 16.3 ms. This sequence is consistent with a queue draining after a stall. Separating GPU execution from compositor delay would require more instrumentation. On the fourth Piani di Bobbio pass, the earlier build recorded a 136.5 ms display gap and a 109.6 ms draw near 18.3 s. Both kinds of stall are worth tracking.
+
+## Camera and shadow visibility on climbs and free rides
+
+A 30 FPS frame lasts 33.3 ms. In separate Ultra diagnostics, the median GPU sample was 27.0 ms at Mende and 28.1 ms at Piani di Bobbio. Chrome's swap call averaged about 0.5 ms at Mende. A short swap call does not measure the queue ahead of the display. CPU and GPU work can overlap.
+
+### Keep the original bounds
+
+The camera and sun revisit groups of up to 16 bounds for roadside objects, terrain and vegetation. Reject the whole group first, then test only the planes crossing it. Store six coordinates per box together in a Float64Array when building grouped bounds. This adds 48 bytes per grouped box and avoids rounding an object off the screen or out of a shadow. Rebuild the packed limits with the original bounds when an instance changes.
+
+A replay of 16 sampled frames per ride matched the previous selections and Three.js across 31,110 groups and 414,981 box checks. These are median CPU microseconds for the visibility calculation per captured frame in a Node replay. Each pair alternated the implementations over 224 frames after warmup.
+
+| Ride | Box checks | Earlier (µs) | Packed (µs) | Faster pairs of 33 |
+|---|---:|---:|---:|---:|
+| Mende | 72,352 | 87.43 | 68.61 | 33 |
+| Monte Zoncolan | 66,134 | 74.69 | 60.55 | 31 |
+| Laruns | 61,194 | 94.13 | 67.67 | 32 |
+| Piani di Bobbio | 59,370 | 71.44 | 49.73 | 33 |
+| Paris | 29,844 | 33.94 | 24.69 | 31 |
+| Misano | 32,131 | 48.11 | 32.42 | 33 |
+| Alps | 23,122 | 23.11 | 16.59 | 33 |
+| Japan | 13,805 | 14.93 | 10.80 | 32 |
+| Norway | 57,029 | 54.09 | 40.19 | 33 |
+
+The saving at Mende is about 0.019 ms per sampled frame. It is reproducible in isolation and too small to explain large changes in whole-frame timing.
+
+### Separate movement from the artwork
+
+These 13.3-second comparisons change only visibility. Each pair held the scene inventory, roadside crowd count, graphics settings and start position fixed. The 20-minute race stages kept all 39 opponents. The Norway free ride used the same display settings. Each ride used Intel HD Graphics 620, 1920 × 1080 fullscreen Ultra, full effects and audio, 4096 shadows and a 30 FPS target. Chrome recorded display intervals on a private 60 Hz compositor. These timings do not measure physical panel scanout.
+
+| Ride | FPS | p95 gap (ms) | Gaps over 50 ms | Worst gap (ms) | Mean work (ms) |
+|---|---:|---:|---:|---:|---:|
+| Mende | 29.69 → 29.98 | 45.45 → 43.72 | 4/393 → 9/398 | 90.9 → 65.3 | 11.55 → 12.15 |
+| Piani di Bobbio | 29.74 → 29.83 | 46.1 → 45.71 | 6/395 → 7/396 | 57.2 → 59.3 | 12.5 → 10.88 |
+| Monte Zoncolan | 29.9 → 29.85 | 45.25 → 43.22 | 7/397 → 6/397 | 63.8 → 58.0 | 12.84 → 11.57 |
+| Norway | 29.71 → 29.57 | 45.33 → 45.23 | 7/395 → 7/392 | 73.2 → 69.6 | 11.21 → 10.19 |
+| Combined | 29.76 → 29.81 | 45.45 → 44.93 | 24/1580 → 29/1583 | 90.9 → 69.6 | 12.02 → 11.2 |
+
+The average moved little. There were more gaps over 50 ms despite the shorter worst gap. A single pair per route cannot establish a pacing win.
+
+### Paint the road at setup
+
+Draw local lettering, country colours and worn wheel tracks into the eight existing road panels when the stage texture is created. Keep separate seeds for paint and roadside placement. Longer names can use two lines to stay legible in perspective. A browser comparison of all 42 stage textures kept the eight flag panels pixel-identical and found no unsupported lettering in the current road labels. The same geometry, material, texture dimensions and draw calls remain in use.

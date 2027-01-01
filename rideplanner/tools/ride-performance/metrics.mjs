@@ -72,7 +72,7 @@ export function evaluateRide(row, reference) {
 
 // DevTools timestamps are in microseconds. Batches can arrive out of order.
 // Discard partial intervals at either end of the marked sample.
-export function displayedIntervals(events) {
+function sampleWindow(events) {
   const mark = name => {
     const matches = events.filter(e => e.name === name)
     if (matches.length !== 1) throw Error('Expected one ' + name + ' mark in the display trace')
@@ -80,6 +80,38 @@ export function displayedIntervals(events) {
   }
   const start = mark('ride-sample-start')
   const end = mark('ride-sample-end')
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw Error('Invalid ride window')
+  return { start, end }
+}
+
+// Both the Chrome trace and the Linux sampler use monotonic microseconds.
+// A read crossing a mark cannot establish on which side the counter rose.
+// Bound the change using the inner and outer pairs of complete reads.
+export function packageThrottles(events, readings) {
+  const { start, end } = sampleWindow(events)
+  let previous, before, after, first, last
+  for (const r of readings) {
+    if (!Number.isSafeInteger(r.count) || r.count < 0 ||
+        !Number.isFinite(r.begin) || !Number.isFinite(r.end) || r.end < r.begin ||
+        (previous && (previous.end > r.begin || previous.count > r.count)))
+      throw Error('Invalid package throttle sample')
+    if (r.end <= start) before = r
+    else if (r.begin >= end) after ??= r
+    else if (r.begin >= start && r.end <= end) {
+      first ??= r
+      last = r
+    }
+    previous = r
+  }
+  if (!before || !after || !first || first === last) throw Error('Insufficient coverage of the ride window')
+  return {
+    minimum: last.count - first.count, maximum: after.count - before.count,
+    insideMs: (last.begin - first.end) / 1000, outsideMs: (after.end - before.begin) / 1000,
+  }
+}
+
+export function displayedIntervals(events) {
+  const { start, end } = sampleWindow(events)
   const displayed = events.filter(e => e.name === 'Display::FrameDisplayed' &&
     ['X', 'B', 'I', 'i', 'b', 'R'].includes(e.ph) && e.ts >= start && e.ts <= end)
   const times = [...new Set(displayed.map(e => e.ts))].sort((a, b) => a - b)
@@ -94,7 +126,7 @@ export function displayedIntervals(events) {
 // after submission, so measure actual presentation independently.
 export function drawGaps(starts, submits, skippedAt = []) {
   if (starts.length !== submits.length) throw Error('Unpaired draw samples')
-  const work = [], wait = [], slow = [], skipped = [], firstRefresh = []
+  const work = [], wait = [], slow = [], skipped = [], firstRefresh = [], lastSkipped = []
   // The trace can begin or end with a partial interval. Count only
   // callbacks between paired draws, in their original wall-clock order.
   for (let i = 0; i < skippedAt.length; i++) {
@@ -114,9 +146,23 @@ export function drawGaps(starts, submits, skippedAt = []) {
     if (first < cursor && skippedAt[first] < submits[i - 1]) throw Error('Refresh inside a draw')
     skipped.push(cursor - first)
     firstRefresh.push(first === cursor ? idle : skippedAt[first] - submits[i - 1])
+    // If more than one refresh was declined, the first can be too
+    // early for the limiter while the last is close to its deadline.
+    lastSkipped.push(first === cursor ? null : skippedAt[cursor - 1] - submits[i - 1])
     wait.push(idle)
     const gap = submits[i] - submits[i - 1]
     if (gap > 50) slow.push({ index: i, at: starts[i] - starts[0], gap, wait: idle, work: ms })
   }
-  return { work, wait, slow, skipped, firstRefresh }
+  return { work, wait, slow, skipped, firstRefresh, lastSkipped }
+}
+
+// The scene and output can both be 1080p while the window manager has
+// assigned a smaller tile. A fullscreen run must present one to one.
+export function verifyFullscreen(view, viewport, scene, output) {
+  const { width, height } = viewport
+  const expected = width + 'x' + height
+  if (view.changed || !view.visible || !view.fullscreen || view.dpr !== 1 || view.scale !== 1 ||
+      view.width !== width || view.height !== height || view.screenWidth !== width || view.screenHeight !== height ||
+      [scene, output].some(sizes => sizes.length !== 1 || sizes[0] !== expected))
+    throw Error('Invalid fullscreen sample for ' + expected + ' ' + JSON.stringify({ view, scene, output }))
 }

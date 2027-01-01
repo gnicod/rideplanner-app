@@ -38,6 +38,28 @@ describe('ride frame rate', () => {
     expect(draws.length).toBeLessThanOrEqual(1801)
   })
 
+  it('takes a near-period callback after an early draw and repays the advance', () => {
+    const pacer = new RideFramePacer(() => '30')
+    // At 60.5 ms the second opportunity after the last draw is 6.17 ms
+    // early. Waiting until 80 ms instead would leave a 50 ms interval.
+    const ticks = [0, 15, 30, 45, 60.5, 80, 90, 106, 113, 121, 139]
+    expect(ticks.filter(t => pacer.due(t, true))).toEqual([0, 30, 60.5, 90, 121])
+  })
+
+  it('keeps the minimum spacing and long-term cap on an uneven stream of callbacks', () => {
+    const pacer = new RideFramePacer(() => '30')
+    const ticks = [0]
+    for (let i = 0; i < 1800; i++) {
+      const ms = i * 1000 / 30
+      ticks.push(ms + 12, ms + 23, ms + 28, ms + 31)
+    }
+    const draws = ticks.filter(t => pacer.due(t, true))
+    expect(Math.abs(draws.length - 1800)).toBeLessThanOrEqual(1)
+    const gaps = draws.slice(1).map((t, i) => t - draws[i])
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(22)
+    expect(Math.max(...gaps)).toBeLessThan(42)
+  })
+
   it('avoids a short catch-up draw after a late callback', () => {
     const pacer = new RideFramePacer(() => '30')
     expect([0, 49, 70, 83, 100, 116].map(t => pacer.due(t, true))).toEqual([true, true, false, true, false, true])
