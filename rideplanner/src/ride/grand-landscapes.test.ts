@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { GRAND_TOURS } from './grand-tours'
 import { foothillRange, outlooks } from '../../packages/terrae-worlds/src/shared-scene/stage-range'
 import { stageFlora, standColours } from '../../packages/terrae-worlds/src/shared-scene/stage-flora'
-import { roadCut } from '../../packages/terrae-worlds/src/shared-scene/stage-outcrop'
+import { bankProfile, bankFeature, roadCut } from '../../packages/terrae-worlds/src/shared-scene/stage-outcrop'
 import { tourFields } from '../../packages/terrae-worlds/src/shared-scene/tour-fields'
 import { tourSites } from '../../packages/terrae-worlds/src/shared-scene/tour-sites'
 
@@ -101,5 +102,35 @@ describe('Grand Tour landscapes', () => {
     expect(rows).toContain('gt-carlisle')
     expect(rows).toContain('gt-veneto')
     expect(rows).toContain('gt-mugello')
+  })
+})
+
+describe('Hérisson road banks', () => {
+  it('reserves the waterfall cliffs for the original ride', () => {
+    expect(bankProfile()).toBeUndefined()
+    const rides = GRAND_TOURS.flatMap(tour => tour.stages)
+    const banks = rides.filter(day => day.style.region === 'herisson').map(day => day.style.landmark)
+    expect(banks).toHaveLength(3)
+    expect(sites.filter(site => bankProfile(site)).sort()).toEqual(banks.sort())
+  })
+
+  it('varies the banks in runs and keeps the lower stages open', () => {
+    for (const [site, shape, max] of [
+      ['gt-due-santi', 'scree', 5],
+      ['gt-plumelec', 'hedge', 1.25],
+      ['gt-albi', 'scree', 2.3],
+    ] as const) {
+      const profile = bankProfile(site)!
+      const heights: number[] = []
+      for (let s = 0; s < 960; s += 8) {
+        const f = bankFeature(profile, s, (s % 88) / 80)
+        expect(f.shape).toBe(shape)
+        expect(f.height).toBeGreaterThan(f.sink)
+        expect(f.depth).toBeLessThan(2.5)
+        heights.push(f.height)
+      }
+      expect(Math.max(...heights)).toBeLessThanOrEqual(max)
+      expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(.56)
+    }
   })
 })
