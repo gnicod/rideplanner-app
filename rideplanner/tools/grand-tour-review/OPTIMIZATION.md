@@ -1702,3 +1702,82 @@ Use the [mixed benchmark](README.md#shared-renderer-benchmark) with FRAME_RATE=3
 At 1408 × 792 the pooled average moved from 29.06 to 29.19 FPS, while the share of intervals over 50 ms rose from 3.07% to 3.51%. At 1920 × 1080 the first six-ride sample was slower by 0.90 FPS. All three races ran the new build first in that sample. Repeating each race for 19 seconds with the older build first gave 21.69 FPS before and 21.72 after across the three climbs. The 95th percentile moved from 64.87 ms to 63.31 ms, with 34.93% and 34.36% of display intervals over 50 ms.
 
 The first 8.8 seconds of those longer repeats also changed relative to the first run. With the same pooling they gave 21.76 FPS before and 21.92 after. The order and laptop conditions varied between samples. These measurements do not establish an overall frame rate gain or rule out a regression. The reliable result is less individual visibility work with the same selection and more varied foliage. Sustained 30 FPS on Ultra remains open on this laptop. The separate World v2 renderer and mobile devices were outside this test.
+
+## Make the light follow the leaves and simplify FXAA edge selection
+
+The leaves used to have a mask attached to each branch, plus brushwork in world coordinates. Wind displaced the branch under that second projection. The [branch tile](../../packages/terrae-worlds/src/shared-scene/branch-tile.ts) now stores one group of four values for each point on the shoot. Red carries the light shared by a cluster. Green describes folds and fine marks. Blue picks out warmer new growth toward the tips. Alpha holds the original light mask. Comparing all 131,072 mask bytes against the previous generator found zero differences.
+
+[Canopy lighting](../../packages/terrae-worlds/src/shared-scene/canopy-light.ts) reads all four channels in branch coordinates before applying the existing light, weather and season. In the painterly style the relief derivatives now use the same local sample as the colour. This removes one separate world-space lookup. Firs use one projected sample and rounded trees blend three. The two canopy levels still share the same wind, paint and fade. Other styles retain their original texture inputs. A 256 × 256 tile now uses RGBA8 in place of R8. Including mipmaps that costs about 256 KiB extra for a scene with one crown type or 512 KiB with two.
+
+[Ride post-processing](../../src/components/world3d/ride-post.ts) selects the horizontal or vertical step and the two distances in FXAA with conditional expressions. Keep the two edge searches, their exact step sizes, the distance tie and the final blend. Only replace both blocks when both match the known shader. A different experiment reused one rotation for all five PCF taps. It changed shadow edges and had mixed timings, so the sun filter stays unchanged.
+
+### GPU time by pass
+
+At 1920 × 1080, pause 34 metres beyond the review approach. For the canopy, alternate both shader paths on the same scene with the same sun map, reading the previous pigment from an independent R8 texture. Sum the WebGL timer queries for the canopy draws in each frame. For FXAA, alternate the shaders against the same graded image. Report the median of 30 measurements per variant. Repeat the canopy test with the order changed and 26 measurements per variant, including a third trial deriving all colour channels from one mask. The table shows only the original and selected variants. Each cell gives milliseconds before and after.
+
+| Route | Canopy | Canopy repeat | FXAA |
+| --- | ---: | ---: | ---: |
+| Zoncolan | 2.021 → 1.995 | 2.014 → 2.009 | 2.710 → 2.684 |
+| Mende | 1.582 → 1.577 | 1.604 → 1.593 | 2.709 → 2.675 |
+| Laruns | 2.974 → 2.886 | 2.964 → 2.968 | 2.956 → 2.929 |
+| Alps | 2.222 → 2.629 | 2.041 → 2.036 | 2.916 → 2.882 |
+| Norway | 3.862 → 3.829 | 4.301 → 3.958 | 2.789 → 2.767 |
+| Japan | 2.627 → 3.265 | 2.993 → 2.481 | 2.916 → 2.876 |
+
+The mean FXAA time fell from 2.833 to 2.802 ms. The canopy differences reversed on some routes. Across the six views the mean rose by 0.149 ms in the first test and fell by 0.145 ms in the second. Treat this as a visual improvement with uncertain GPU cost. A lower lookup count alone cannot establish higher frame rates.
+
+### Camera checks
+
+Use the 20-minute profiles, summer lighting and the Ultra rider camera at 1408 × 792. Sample every race at the approach and 55 metres from the line. In the Alps, Japan, Jura, Norway, Outback, Costa Brava and Tuscany sample 36% and 69% of each free ride.
+
+First hold the scene and sun map still. Read the HDR buffer with both canopy paths, then restore the new one and read it again. The controls matched on every view. Each version had the same number of camera draws and triangles. The full draw and triangle counts including the sun also matched the earlier review. All 49 routes retained their lengths and tracked populations of fans, roadside props and trees.
+
+Then compare both FXAA paths in the unscaled 8-bit output buffer, keeping the graded image identical for each pair. The comparison covered all four channels. No pixel changed in these views. The JPEG pairs illustrate the two builds separately, so flags, clouds and people can move between shots.
+
+| Sample | Views | HDR pixels per version | Views with leaf changes | HDR pixels changed | Any channel changed by more than 0.005 | FXAA pixels changed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Giro | 42 | 46,835,712 | 39 | 5,221,192 | 3,218,840 | 0 |
+| Tour | 42 | 46,835,712 | 42 | 5,653,019 | 3,357,214 | 0 |
+| Free rides | 14 | 15,611,904 | 10 | 1,873,706 | 1,034,827 | 0 |
+| All | 98 | 109,283,328 | 91 | 12,747,917 | 7,610,881 | 0 |
+
+An HDR difference can disappear in the final display. These counts locate affected areas and check for unintended changes. They cannot score how natural a tree looks.
+
+### Measure presentation on the laptop
+
+The [mixed benchmark](README.md#shared-renderer-benchmark) ran on Intel HD Graphics 620 with `FRAME_RATE=30 DETAIL=ultra POST=full DISPLAY_TRACE=1 RIDE_AUDIO=1`. The route order used the zero-based arguments `--mixed 19 norway 34 alps 39 japan`. All rides retained 4096² sun shadows. Crowd counts and field sizes matched, with 40 riders in each race and one on each free ride.
+
+The first sample used 2.5 seconds of warmup and 8.8 seconds per recording. Each pair compared independent production review builds. The starting order alternated between climbs and free rides, with the Mende order reversed. At native 1080p each pair started with the other build. The 19-second repeats started with the newer build at 1080p and the older build at 792p. Norway ran again after the laptop rested.
+
+The combined figures pool Chrome display intervals from the six short rides per resolution. The race and free ride rows show subsets of each group. The p95 column gives the frame time that 95% of the recorded intervals met or beat.
+
+| Ultra sample | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 792p · Combined | 28.99 | 29.07 | 47.77 | 47.06 | 3.08% | 2.54% |
+| 792p · Races | 28.37 | 28.53 | 49.06 | 48.76 | 4.28% | 3.46% |
+| 792p · Carnia · Monte Zoncolan | 27.91 | 29.28 | 48.16 | 46.48 | 4.08% | 0.78% |
+| 792p · Free rides | 29.60 | 29.62 | 45.67 | 43.98 | 1.92% | 1.66% |
+| 792p · Norway | 29.70 | 29.85 | 44.26 | 47.09 | 0.38% | 1.52% |
+| 792p · Mende · Croix Neuve | 29.62 | 28.64 | 44.99 | 48.76 | 2.69% | 3.98% |
+| 792p · Alps | 29.87 | 29.76 | 44.44 | 41.93 | 2.28% | 1.15% |
+| 792p · Ossau · Laruns | 27.60 | 27.66 | 50.11 | 50.64 | 6.20% | 5.76% |
+| 792p · Japan | 29.24 | 29.24 | 47.91 | 46.09 | 3.11% | 2.33% |
+| 1080p · Combined | 22.71 | 23.21 | 60.68 | 60.02 | 30.10% | 27.33% |
+| 1080p · Races | 21.90 | 21.72 | 62.35 | 61.91 | 34.32% | 36.19% |
+| 1080p · Carnia · Monte Zoncolan | 20.20 | 20.47 | 64.26 | 64.36 | 51.12% | 48.33% |
+| 1080p · Free rides | 23.51 | 24.70 | 58.74 | 56.06 | 26.17% | 19.54% |
+| 1080p · Norway | 22.10 | 25.78 | 61.60 | 54.09 | 37.63% | 12.83% |
+| 1080p · Mende · Croix Neuve | 22.25 | 21.44 | 61.19 | 63.25 | 35.90% | 42.02% |
+| 1080p · Alps | 21.72 | 21.31 | 60.18 | 59.52 | 40.53% | 43.85% |
+| 1080p · Ossau · Laruns | 23.26 | 23.24 | 59.63 | 58.91 | 18.14% | 20.10% |
+| 1080p · Japan | 26.70 | 27.01 | 50.13 | 50.61 | 5.11% | 6.75% |
+| 1080p · Mende repeat | 22.01 | 22.00 | 59.73 | 62.31 | 36.60% | 37.89% |
+| 1080p · Norway repeat | 24.89 | 15.97 | 55.91 | 170.86 | 16.07% | 37.29% |
+| 792p · Mende repeat | 29.33 | 29.13 | 46.35 | 46.83 | 3.23% | 3.44% |
+| 1080p · Norway after rest | 21.95 | 21.93 | 60.99 | 60.00 | 36.45% | 37.26% |
+
+The combined 792p result was close to the 30 FPS cap. One frame in twenty still took about 47 ms or longer. The clearest gain came on Zoncolan, where intervals over 50 ms fell from 4.08% to 0.78% in the short run. Mende went the other way. Its longer runs were closer in average FPS, with slower p95 times on both resolutions. The share of long frames also grew across the three races at 1080p. A 0.03 ms saving on FXAA cannot close that gap.
+
+Norway shows why the free ride average needs context. The first 19-second recording with the new build had 68 display intervals over 100 ms. The GPU averaged 639 MHz versus 966 MHz for the older build. The CPU core throttle counter rose by 64 in the first six seconds. Between roughly 8 and 16 seconds the GPU sampled at 300 MHz throughout and 59 of those 68 stalls occurred. Clock samples were about 240 ms apart. They show when the slowdown happened, but cannot establish its cause.
+
+After 58 seconds of idle time the package temperature was 56 °C. With the new build first again, Norway ran at 21.93 FPS with a mean GPU clock of 968 MHz. The previous build ran at 21.95 FPS at 1026 MHz. Neither showed a throttle increment or a frame over 100 ms. Log both clocks and display times in future comparisons and keep anomalous runs visible. Stable 30 FPS on Ultra remains an open target.

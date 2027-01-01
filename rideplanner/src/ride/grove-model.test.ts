@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Color, LinearMipmapLinearFilter, Matrix4, RedFormat, RepeatWrapping, Vector3 } from 'three'
+import { Color, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
 import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
 import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
@@ -110,13 +110,19 @@ describe('Regional vegetation', () => {
   it('uses the same mip-filtered light pattern in independently disposable tree materials', () => {
     const a = branchTile(), b = branchTile()
     expect(a).not.toBe(b)
-    expect(a.format).toBe(RedFormat)
+    expect(a.format).toBe(RGBAFormat)
     expect(a.generateMipmaps).toBe(true)
     expect(a.minFilter).toBe(LinearMipmapLinearFilter)
     expect([a.wrapS, a.wrapT]).toEqual([RepeatWrapping, RepeatWrapping])
     const pixels = a.image.data, other = b.image.data
-    if (!(pixels instanceof Uint8Array && other instanceof Uint8Array)) throw Error('Expected single channel byte data')
-    expect(pixels.byteLength).toBe(256 * 256)
+    if (!(pixels instanceof Uint8Array && other instanceof Uint8Array)) throw Error('Expected packed branch paint')
+    expect(a.userData.branchPaint).toBe(true)
+    expect(pixels.byteLength).toBe(256 * 256 * 4)
+    for (let channel = 0; channel < 4; channel++) {
+      const field = pixels.filter((_, i) => i % 4 === channel)
+      expect(field.some(v => v < 100)).toBe(true)
+      expect(field.some(v => v > 150)).toBe(true)
+    }
     expect(pixels.some(v => v < 70)).toBe(true)
     expect(pixels.some(v => v > 200)).toBe(true)
     expect(pixels.every((v, i) => v === other[i])).toBe(true)
@@ -128,9 +134,10 @@ describe('Regional vegetation', () => {
 
   it('separates street tree leaves from fir needles while retaining similar light at a distance', () => {
     const leaves = branchTile('broadleaf'), fir = branchTile()
-    const a = leaves.image.data, b = fir.image.data
-    if (!(a instanceof Uint8Array && b instanceof Uint8Array)) throw Error('Expected single channel byte data')
-    expect(leaves.format).toBe(RedFormat)
+    const rounded = leaves.image.data, pointed = fir.image.data
+    if (!(rounded instanceof Uint8Array && pointed instanceof Uint8Array)) throw Error('Expected packed branch paint')
+    const a = rounded.filter((_, i) => i % 4 === 3), b = pointed.filter((_, i) => i % 4 === 3)
+    expect(leaves.format).toBe(RGBAFormat)
     expect(a.length).toBe(b.length)
     const mean = (pixels: Uint8Array) => pixels.reduce((sum, v) => sum + v, 0) / pixels.length
     expect(Math.abs(mean(a) - mean(b))).toBeLessThan(4)

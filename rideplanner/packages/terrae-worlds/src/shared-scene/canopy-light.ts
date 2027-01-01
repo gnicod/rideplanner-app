@@ -66,9 +66,10 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
   m.userData.isFoliage = true
   const before = m.onBeforeCompile,
     key = m.customProgramCacheKey()
-  const branches = atlas?.format === THREE.RedFormat
+  const packed = atlas?.userData.branchPaint === true
+  const branches = packed || atlas?.format === THREE.RedFormat
   const wrap = branches && avenue
-  const paint = branches ? '|branch-paint' : atlas ? '|canopy-paint' : '|canopy'
+  const paint = packed ? '|branch-relief' : branches ? '|branch-paint' : atlas ? '|canopy-paint' : '|canopy'
   m.customProgramCacheKey = () => key + paint + (wrap ? '/avenue' : '')
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer)
@@ -86,11 +87,12 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
         : branches
           ? 'vBranch = aLeaf.yzx;'
           : 'vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf.x);'
-      const pigment = wrap
-        ? `float pad = dot(vBlend, vec3(texture2D(leafMarks, vTwig.zy).r,
-                  texture2D(leafMarks, vTwig.xz).r, texture2D(leafMarks, vTwig.xy).r));`
-        : `vec4 brush = texture2D(leafMarks, vBranch.xy);
-           float pad = ${branches ? 'brush.r' : '.46*brush.r + .25*brush.g + .29*brush.a'};`
+      const sample = wrap
+        ? `texture2D(leafMarks, vTwig.zy) * vBlend.x
+         + texture2D(leafMarks, vTwig.xz) * vBlend.y
+         + texture2D(leafMarks, vTwig.xy) * vBlend.z`
+        : 'texture2D(leafMarks, vBranch.xy)'
+      const pigment = packed ? 'leafStroke.a' : branches ? 'leafStroke.r' : '.46*leafStroke.r + .25*leafStroke.g + .29*leafStroke.a'
       sh.vertexShader =
         decl + sh.vertexShader.replace('#include <project_vertex>', stroke + '\n#include <project_vertex>')
       sh.fragmentShader =
@@ -99,12 +101,23 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
         sh.fragmentShader.replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+        vec4 leafStroke = ${sample};
         {
-          ${pigment}
+          float pad = ${pigment};
           vec3 tips = mix(vec3(.32,.54,.79),vec3(2.07,1.68,1.14),smoothstep(.26,.77,pad));
           diffuseColor.rgb *= mix(${branches ? 'vec3(.55 + .96*pad)' : 'vec3(1.)'},tips,${wrap ? 'vTwig.w' : 'vBranch.z'});
         }`,
         )
+      // The painterly style used to sample a second texture in world
+      // space. Keep the relief on the swaying branch. Other styles
+      // retain their own brushwork, as do materials without this tile.
+      if (packed && sh.fragmentShader.includes('vec4 leafStroke = ')) {
+        const style = sh.fragmentShader.indexOf('if (uStyleMode > 0.5 && uStyleMode < 1.5) {')
+        const world = 'vec4 txF0 = texture2D(uTexFoliage, vFxW.xz * 0.22 + vec2(vFxW.y * 0.15, -vFxW.y * 0.09));'
+        const at = sh.fragmentShader.indexOf(world)
+        if (style >= 0 && at > style && !sh.fragmentShader.slice(style, at).includes('}'))
+          sh.fragmentShader = sh.fragmentShader.replace(world, 'vec4 txF0 = leafStroke;')
+      }
     }
     sh.uniforms.lifeTime = LIFE_UNIFORMS.lifeTime
     sh.uniforms.windDir = WIND_UNIFORMS.windDir

@@ -8,7 +8,14 @@ type Crown = 'needles' | 'broadleaf'
 const patterns: Partial<Record<Crown, Uint8Array>> = {}
 
 function paint(broad: boolean) {
-  const pixels = new Uint8Array(size * size).fill(96)
+  // The paint shader consumes RGB as cluster shade, fine marks and
+  // warmth. Alpha holds the original light mask and supplies relief.
+  const pixels = new Uint8Array(size * size * 4)
+  for (let k = 0; k < pixels.length; k += 4) {
+    pixels[k] = pixels[k + 1] = 128
+    pixels[k + 2] = pixels[k + 3] = 96
+  }
+  let cluster = 128
   let seed = 12631
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -29,11 +36,20 @@ function paint(broad: boolean) {
         const edge = leaf ? b / (1 - (broad ? .22 : .36) * a) : b
         const weight = 1 - a * a - edge * edge
         if (weight <= 0) continue
-        const k = (j & (size - 1)) * size + (i & (size - 1))
+        const k = ((j & (size - 1)) * size + (i & (size - 1))) * 4
         const pigment = leaf
           ? ink + 24 * a + (edge > 0 ? 17 : -22) + 32 * Math.max(0, 1 - Math.abs(b) * 6)
           : ink
-        pixels[k] += (Math.max(0, Math.min(255, pigment)) - pixels[k]) * Math.min(1, weight * (leaf ? 3 : 1.8))
+        // Each spray has one broad pool of light. Fold the fine marks
+        // about its spine and pick out the new growth at the ends.
+        const alpha = Math.min(1, weight * (leaf ? 3 : 1.8))
+        const rim = leaf ? 1 - Math.abs(edge) : 0
+        const fleck = leaf ? 101 + 46 * rim + 34 * a + 28 * edge : 117
+        const warmth = leaf ? 108 + 48 * a + 42 * rim + (cluster - 128) * .54 : 86
+        pixels[k] += (cluster - pixels[k]) * alpha
+        pixels[k + 1] += (fleck - pixels[k + 1]) * alpha
+        pixels[k + 2] += (warmth - pixels[k + 2]) * alpha
+        pixels[k + 3] += (Math.max(0, Math.min(255, pigment)) - pixels[k + 3]) * alpha
       }
     }
   }
@@ -42,7 +58,9 @@ function paint(broad: boolean) {
     const x = random() * size, y = random() * size
     const a = .35 + 2.45 * random()
     const c = Math.cos(a), s = Math.sin(a)
-    const light = (broad ? 78 : 99) + 75 * random()
+    const sun = random()
+    const light = (broad ? 78 : 99) + 75 * sun
+    cluster = 128 + (sun - .5) * 78
     const reach = 9 + 10 * random()
     stroke(x, y, a, reach * 1.35, reach * .68, light * .55)
     stroke(x, y, a, reach, .85, light * .85)
@@ -68,7 +86,8 @@ export function branchTile(crown: Crown = 'needles') {
   // Retain the pigment only. Each scene owns its texture and can release
   // the GPU allocation without changing another view's material.
   const pattern = patterns[crown] ??= paint(crown === 'broadleaf')
-  const tile = new THREE.DataTexture(pattern.slice(), size, size, THREE.RedFormat)
+  const tile = new THREE.DataTexture(pattern.slice(), size, size, THREE.RGBAFormat)
+  tile.userData.branchPaint = true
   tile.wrapS = tile.wrapT = THREE.RepeatWrapping
   tile.magFilter = THREE.LinearFilter
   tile.minFilter = THREE.LinearMipmapLinearFilter

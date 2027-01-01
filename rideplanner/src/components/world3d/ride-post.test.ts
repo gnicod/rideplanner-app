@@ -31,6 +31,23 @@ describe('Ride display', () => {
     expect(deferDiagonals(source)).toBe(source)
   })
 
+  it('selects the FXAA axis without changing the search steps or the distance tie', () => {
+    const original = FXAAShader.fragmentShader
+    const source = deferDiagonals(original)
+    expect(source).toContain('edgeStep = e.isHorizontal ? vec2(texSize.x, 0.) : vec2(0., texSize.y);')
+    expect(source).toContain('pDistance = e.isHorizontal ? puv.x - uv.x : puv.y - uv.y;')
+    expect(source).toContain('nDistance = e.isHorizontal ? uv.x - nuv.x : uv.y - nuv.y;')
+    expect(source).toContain('if ( pDistance <= nDistance )')
+    const search = (s: string) => s.slice(s.indexOf('float edgeLuminance ='), s.indexOf('float pDistance, nDistance;'))
+    expect(search(source)).toBe(search(original))
+    for (const change of ['uvEdge.y += e.pixelStep * 0.5', 'pDistance = puv.x - uv.x']) {
+      const altered = deferDiagonals(original.replace(change, change + ' + 0.01'))
+      expect(altered).toContain(change + ' + 0.01')
+      expect(altered).not.toContain('edgeStep = e.isHorizontal ?')
+      expect(altered).not.toContain('pDistance = e.isHorizontal ?')
+    }
+  })
+
   function mockRenderer(parallel = true) {
     const start = new THREE.WebGLRenderTarget(17, 15)
     let target: THREE.WebGLRenderTarget | null = start

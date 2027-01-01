@@ -144,6 +144,36 @@ it('wraps the street foliage around rounded crowns and keeps the single lookup o
   tile.dispose()
 })
 
+it('uses the moving branch for painterly relief and leaves other texture sources alone', () => {
+  const tile = branchTile()
+  const toon = makeToon()
+  const generic = new THREE.Texture()
+  const world = 'vec4 txF0 = texture2D(uTexFoliage,'
+  for (const rounded of [true, false]) {
+    const { leaves, solidLeaves } = canopyPair(toon, tile, rounded)
+    for (const material of [leaves, solidLeaves]) {
+      const shader = compile(material).fragmentShader
+      const begin = shader.indexOf('if (uStyleMode > 0.5 && uStyleMode < 1.5)')
+      const next = shader.indexOf('else if (uStyleMode > 1.5', begin)
+      expect(begin).toBeGreaterThan(shader.indexOf('vec4 leafStroke = texture2D(leafMarks,'))
+      expect(next).toBeGreaterThan(begin)
+      expect(shader.slice(begin, next)).toContain('vec4 txF0 = leafStroke;')
+      expect(shader.slice(begin, next)).not.toContain(world)
+      expect(shader.slice(next)).toContain(world)
+      expect(shader).toContain('float pad = leafStroke.a;')
+      expect(shader).toContain('dFdx(txF0.a)')
+      material.dispose()
+    }
+  }
+  const ordinary = canopyMaterial(toon, false, generic)
+  const plain = compile(ordinary).fragmentShader
+  expect(plain).toContain(world)
+  expect(plain).not.toContain('vec4 txF0 = leafStroke;')
+  ordinary.dispose()
+  generic.dispose()
+  tile.dispose()
+})
+
 it('skips only zero-weight haze, preserving facet fill and the live fog boundary', () => {
   patchFogChunks()
   const original = THREE.ShaderChunk.fog_fragment

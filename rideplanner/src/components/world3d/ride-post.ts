@@ -37,6 +37,32 @@ export function rideDisplay(gpu: string, renderer: THREE.WebGLRenderer) {
   }
 }
 
+// The two axis choices straddle FXAA's edge searches. Select the step
+// and distances directly, retaining the exact sample positions and tie
+// rule. Leave both blocks alone if the upstream shader changes either.
+function edgeAxis(source: string) {
+  const turn = source.indexOf('if (e.isHorizontal) {')
+  const limit = source.indexOf('float edgeLuminance =', turn)
+  const span = source.indexOf('if ( e.isHorizontal ) {', limit)
+  const end = source.indexOf('float shortestDistance;', span)
+  if (turn < 0 || limit <= turn || span <= limit || end <= span) return source
+  const step = source.slice(turn, limit).replace(/\s+/g, '')
+  const distance = source.slice(span, end).replace(/\s+/g, '')
+  if (
+    step !== 'if(e.isHorizontal){uvEdge.y+=e.pixelStep*0.5;edgeStep=vec2(texSize.x,0.0);}' +
+      'else{uvEdge.x+=e.pixelStep*0.5;edgeStep=vec2(0.0,texSize.y);}' ||
+    distance !== 'if(e.isHorizontal){pDistance=puv.x-uv.x;nDistance=uv.x-nuv.x;}' +
+      'else{pDistance=puv.y-uv.y;nDistance=uv.y-nuv.y;}'
+  ) return source
+  return source.slice(0, turn) + `
+    uvEdge += e.isHorizontal ? vec2(0., e.pixelStep * .5) : vec2(e.pixelStep * .5, 0.);
+    edgeStep = e.isHorizontal ? vec2(texSize.x, 0.) : vec2(0., texSize.y);
+  ` + source.slice(limit, span) + `
+    pDistance = e.isHorizontal ? puv.x - uv.x : puv.y - uv.y;
+    nDistance = e.isHorizontal ? uv.x - nuv.x : uv.y - nuv.y;
+  ` + source.slice(end)
+}
+
 // Three's FXAA can reject a flat pixel using only the centre and the
 // four axial neighbours. Move the diagonal reads past this test only
 // when the shader still has that exact dependency. The ride colour
@@ -56,7 +82,7 @@ export function deferDiagonals(source: string) {
   if (lines.length !== 4 || !['ne', 'nw', 'se', 'sw'].every((key, i) =>
     lines[i].trim().startsWith(`l.${key} = SampleLuminance( tex2D, texSize, uv,`))) return source
   if (/\bl\.(ne|nw|se|sw)\b/.test(source.slice(end, helper))) return source
-  return (source.slice(0, start) + source.slice(end))
+  return edgeAxis(source.slice(0, start) + source.slice(end))
     .replace(blend, taps.replace(/\bl\./g, 'luminance.') + blend)
     .replace(sample, 'return textureLod( tex2D, uv, 0.0 );')
 }
@@ -133,10 +159,9 @@ export class StageWater {
 
   track(material: THREE.ShaderMaterial) {
     const before = material.onBeforeRender
-    const water = this
-    material.onBeforeRender = function (...args) {
-      water.drawn = true
-      before.apply(this, args)
+    material.onBeforeRender = (...args) => {
+      this.drawn = true
+      before.apply(material, args)
     }
   }
 }
