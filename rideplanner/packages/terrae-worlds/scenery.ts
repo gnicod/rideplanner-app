@@ -4,3 +4,4 @@ export { SCENIC_FOG, scenicAmount, scenicLight, scenicDaylight, livingLight } fr
 export { tourAtmosphere } from './src/shared-scene/tour-atmosphere'
 export { CameraInstances } from './src/shared-scene/tour-visibility'
 export { roadGround } from './src/shared-scene/regional-ground'
+export { crownTips } from './src/shared-scene/canopy-light'

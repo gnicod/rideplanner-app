@@ -1,4 +1,4 @@
-import { CameraInstances } from '../../../packages/terrae-worlds/scenery'
+import { CameraInstances, crownTips } from '../../../packages/terrae-worlds/scenery'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
@@ -9,7 +9,6 @@ import { useFacingInstances as attachFacingInstances } from './facing-instances'
 // stands of the same model. The light collects a separate set of pages
 // from the original casters after their own visibility and animation tests.
 const pageSize = 1024
-const identity = new THREE.Matrix4()
 type Mesh = THREE.InstancedMesh
 type Geometry = THREE.BufferGeometry
 type Slot = { id: number; revision: number; offset: number; count: number; matrices: number; colors: number; fade: number }
@@ -43,6 +42,46 @@ function depthMaterial(surface: THREE.MeshLambertMaterial) {
   return depth
 }
 
+// The instance offsets live in the draw's local frame. On long rides
+// the world origin moves by kilometres while the camera stays near zero.
+// Subtract that translation once per page. Only rotated or scaled parents
+// need the full horizontal projection of each trunk or wall.
+function distanceXZ2(a: THREE.InstancedBufferAttribute['array'], i: number, x: number, z: number, m: THREE.Matrix4['elements'] | null) {
+  let dx = a[i] - x, dz = a[i + 2] - z
+  if (m) {
+    dx = m[0] * a[i] + m[4] * a[i + 1] + m[8] * a[i + 2] - x
+    dz = m[2] * a[i] + m[6] * a[i + 1] + m[10] * a[i + 2] - z
+  }
+  return dx * dx + dz * dz
+}
+
+// The extra needles reuse the nearest solid stand's shader, placements
+// and season colours. Trees beyond the last close one need no extra work.
+function drawTips(draw: Mesh, detail: Geometry, eye: THREE.Vector3) {
+  const tips = new THREE.InstancedMesh(detail, draw.material, 0)
+  tips.name = 'Fir shoots'
+  tips.matrixAutoUpdate = tips.matrixWorldAutoUpdate = false
+  tips.matrixWorld = draw.matrixWorld
+  tips.renderOrder = draw.renderOrder
+  tips.intersectsFrustum = () => {
+    if (!Number.isFinite(eye.x)) return false
+    const m = draw.matrixWorld.elements
+    const x = eye.x - m[12], z = eye.z - m[14]
+    let count = draw.count
+    const a = draw.instanceMatrix.array
+    while (count && distanceXZ2(a, count * 16 - 4, x, z, m) > 50 * 50) count--
+    if (!count) return false
+    tips.instanceMatrix = draw.instanceMatrix
+    tips.instanceColor = draw.instanceColor
+    tips.receiveShadow = draw.receiveShadow
+    tips.count = count
+    tips.boundingSphere = draw.boundingSphere
+    return true
+  }
+  draw.add(tips)
+  draw.addEventListener('dispose', () => tips.dispose())
+}
+
 function sceneryDepth(
   draw: Mesh,
   surface: THREE.MeshLambertMaterial,
@@ -64,66 +103,44 @@ function sceneryDepth(
   cover.renderOrder = draw.renderOrder - 0.001
   cover.intersectsFrustum = () => {
     if (!Number.isFinite(eye.x) || draw.material !== surface || surface.wireframe) return false
+    if (
+      surface.alphaMap || surface.transparent || surface.alphaTest || surface.alphaHash ||
+      !surface.visible || !surface.depthWrite || !surface.depthTest || surface.depthFunc !== THREE.LessEqualDepth ||
+      surface.polygonOffset || surface.side !== THREE.FrontSide || surface.clippingPlanes
+    ) return false
+    // A single supporter next to the rider can fill the frame. Only
+    // replay opaque geometry and borrow the current buffers after the
+    // directional buckets have grown and the camera has culled them.
     let count = draw.count
-    if (!canopy) {
-      // A single supporter next to the rider can fill the frame. Only
-      // replay opaque geometry and borrow the current buffers after the
-      // directional buckets have grown and the camera has culled them.
-      if (
-        draw.count < (house || crowd ? 1 : 768) ||
-        surface.alphaMap ||
-        surface.transparent ||
-        surface.alphaTest ||
-        surface.alphaHash ||
-        !surface.visible ||
-        !surface.depthWrite ||
-        !surface.depthTest ||
-        surface.depthFunc !== THREE.LessEqualDepth ||
-        surface.polygonOffset ||
-        surface.side !== THREE.FrontSide ||
-        surface.clippingPlanes
-      )
-        return false
-      // At street level a single house can cover a quarter of the
-      // image. Test for a nearby wall before repeating the vertex pass.
-      if (house) {
-        const a = draw.instanceMatrix.array
-        let close = false
-        for (let i = 12; i < draw.count * 16; i += 16) {
-          const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-          if (dx * dx + dz * dz < 45 * 45) {
-            close = true
-            break
-          }
-        }
-        if (!close) return false
-      }
-    } else {
-      // The front few firs can cover most of a valley even if the rest
-      // of the stand is distant. Use a short depth pass for that case.
-      if (draw.count < 3) return false
-      let nearby = 0, close = 0
+    if (count < (house || crowd || canopy ? 1 : 768)) return false
+    if (house || canopy) {
+      const m = draw.matrixWorld.elements
+      const basis = m[0] === 1 && m[10] === 1 && !m[2] && !m[4] && !m[6] && !m[8] ? null : m
+      const x = eye.x - m[12], z = eye.z - m[14]
       const a = draw.instanceMatrix.array
-      for (let i = 12; i < draw.count * 16; i += 16) {
-        const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-        const d2 = dx * dx + dz * dz
-        if (d2 < 24 * 24) close++
-        if (d2 < 65 * 65 && ++nearby >= 16 && draw.count >= 24) break
-      }
-      const dense = nearby >= 16 && draw.count >= 24
-      if (!dense && close < 3) return false
-      const reach2 = dense ? 96 * 96 : 46 * 46
-      // Only the foreground needs an occluder. Sectors usually arrive in
-      // road order, so trim the tail without sorting or changing buffers.
-      // Keep any distant trees interleaved by a bend. Every tree still
-      // writes depth and colour in the main pass and casts the same shadow.
-      if (draw.matrixWorld.equals(identity)) {
-        while (count > (dense ? 16 : 3)) {
-          const i = count * 16 - 4
-          const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-          if (dx * dx + dz * dz <= reach2) break
-          count--
+      if (house) {
+        let i = 12
+        while (i < count * 16 && distanceXZ2(a, i, x, z, basis) >= 45 * 45) i += 16
+        if (i >= count * 16) return false
+      } else {
+        // Even a lone tree close to the lens can cover most of a hillside.
+        // Track the last tree inside each reach as we count them. A bend
+        // can bring a later tree back into view after several distant ones.
+        let close = 0, nearby = 0, short = 0, long = 0
+        let nearest = Infinity
+        for (let j = 0; j < count; j++) {
+          const d2 = distanceXZ2(a, j * 16 + 12, x, z, basis)
+          if (d2 > 96 * 96) continue
+          long = j + 1
+          if (d2 < 65 * 65) nearby++
+          if (d2 > 46 * 46) continue
+          short = j + 1
+          if (d2 < 24 * 24) close++
+          nearest = Math.min(nearest, d2)
         }
+        if (nearby >= 16 && count >= 24) count = long
+        else if (close >= 3 || nearest < 18 * 18) count = short
+        else return false
       }
     }
     cover.instanceMatrix = draw.instanceMatrix
@@ -436,6 +453,10 @@ export class SceneryDraws extends THREE.Group {
     }
     if (this.prefill && (g.hasAttribute('aPane') || (solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)))
       sceneryDepth(page.draw, material, this.eye, this.sharedDepth(material, g))
+    if (solid === material && m.userData.isFoliage) {
+      const detail = crownTips(g)
+      if (detail) drawTips(page.draw, detail, this.eye)
+    }
     if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade) {
       // Use the exact animated camera mesh and pose. The sun's crowdDepth
       // material is for a different silhouette and stays on the caster.

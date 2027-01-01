@@ -4,7 +4,7 @@ import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
 import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
 import { treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
-import { paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
+import { crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
 
 describe('Regional vegetation', () => {
   it('keeps every exported triangle, its winding and its face pigment across ink seams', () => {
@@ -124,6 +124,40 @@ describe('Regional vegetation', () => {
     a.dispose()
     expect(other[0]).toBeGreaterThan(0)
     b.dispose()
+  })
+
+  it('unfolds both faces of each fir spray and keeps the original bark projection', () => {
+    const tree = treeModel('silver-fir')
+    const { position, aCrown } = tree.attributes
+    const index = tree.index!.array.slice()
+    weatherSpruce(tree)
+    paintCrown(tree)
+    const leaf = tree.attributes.aLeaf
+    expect(leaf.itemSize).toBe(3)
+    expect(tree.index!.array).toEqual(index)
+    let sides = 0
+    for (let j = 0; j < index.length; j += 3) {
+      const a = index[j], b = index[j + 1], c = index[j + 2]
+      expect(leaf.getX(a)).toBe(aCrown.getX(a))
+      if (!leaf.getX(a)) {
+        expect(leaf.getZ(a)).toBeCloseTo(position.getY(a) * .095)
+        continue
+      }
+      const area = (leaf.getY(b) - leaf.getY(a)) * (leaf.getZ(c) - leaf.getZ(a))
+                 - (leaf.getY(c) - leaf.getY(a)) * (leaf.getZ(b) - leaf.getZ(a))
+      expect(Math.abs(area)).toBeGreaterThan(.001)
+      sides++
+    }
+    expect(sides).toBeGreaterThan(300)
+    const tips = crownTips(tree)!
+    expect(tips.attributes.aLeaf.itemSize).toBe(4)
+    for (let i = 0; i < tips.attributes.aLeaf.count; i++) expect(tips.attributes.aLeaf.getW(i)).toBeLessThan(0)
+    tree.dispose()
+    expect(crownTips(tree)).toBeUndefined()
+    const oak = treeModel('oak')
+    paintCrown(oak)
+    expect(crownTips(oak)).toBeUndefined()
+    oak.dispose()
   })
 
   it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {

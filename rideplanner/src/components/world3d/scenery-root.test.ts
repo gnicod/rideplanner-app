@@ -1,3 +1,5 @@
+import { crownTips, paintCrown, weatherSpruce } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
+import { treeModel } from '../../../packages/terrae-worlds/src/shared-scene/tree-models'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { ShadowBounds } from './shadow-bounds'
@@ -323,6 +325,96 @@ describe('Scenery draw sharing', () => {
     expect(prepare(-15)).toBe(0)
     expect(prepare(0)).toBe(10)
     queue.dispose()
+    solid.dispose()
+  })
+
+  it('keeps the same nearby crowns when the world origin or the camera changes', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(11, 1, 5)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    trees.geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(trees.geometry.attributes.position.count), 1))
+    for (const [j, x] of [11, 89, 39, 73, 110].entries()) trees.setMatrixAt(j, new THREE.Matrix4().makeTranslation(x, 0, 0))
+    const lens = new THREE.PerspectiveCamera()
+    function prepare(origin: THREE.Matrix4, x = 0) {
+      trees.matrixWorld.copy(origin)
+      lens.position.set(x, 0, 0).applyMatrix4(origin)
+      lens.updateMatrixWorld()
+      queue.begin(lens)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children[0] as THREE.InstancedMesh
+      const cover = page.children[0] as THREE.InstancedMesh
+      expect(page.count).toBe(5)
+      const count = cover.intersectsFrustum(camera) ? cover.count : 0
+      queue.end()
+      return count
+    }
+    const offset = new THREE.Matrix4().makeTranslation(5500, -4, -1840)
+    expect(prepare(new THREE.Matrix4())).toBe(3)
+    expect(prepare(offset)).toBe(3)
+    expect(prepare(offset, -20)).toBe(0)
+    expect(prepare(offset, 84)).toBe(5)
+    const turn = offset.clone().multiply(new THREE.Matrix4().makeRotationY(1.3))
+    expect(prepare(turn)).toBe(3)
+    expect(prepare(turn.scale(new THREE.Vector3(2, 1, 1)))).toBe(0)
+    solid.transparent = true
+    expect(prepare(offset)).toBe(0)
+    queue.dispose()
+    solid.dispose()
+  })
+
+  it('shares the full fir silhouette with the sun and draws fine tips only beside the rider', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(0, 1, 4)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    const fir = treeModel('silver-fir')
+    weatherSpruce(fir)
+    paintCrown(fir)
+    const detail = crownTips(fir)!
+    const release = vi.spyOn(detail, 'dispose')
+    const fade = trees.geometry.attributes.aFade
+    const view = new THREE.BufferGeometry()
+    for (const [k, attr] of Object.entries(fir.attributes)) view.setAttribute(k, attr)
+    view.setAttribute('aFade', fade)
+    view.setIndex(fir.index)
+    trees.geometry = view
+    trees.matrixWorld.makeTranslation(5500, 0, -1840)
+    for (const [i, x] of [5, 96, 42, 170].entries()) trees.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))
+    const lens = new THREE.PerspectiveCamera()
+    function prepare(x: number) {
+      lens.position.set(x + 5500, 0, -1840)
+      lens.updateMatrixWorld()
+      queue.begin(lens)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh
+      expect(page.count).toBe(4)
+      expect(page.geometry.index).toBe(fir.index)
+      queue.end()
+      return page
+    }
+    const page = prepare(0)
+    const tips = page.children.find(c => c.name === 'Fir shoots') as THREE.InstancedMesh
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.count).toBe(3)
+    expect(tips.material).toBe(solid)
+    expect(tips.geometry).toBe(detail)
+    expect(tips.instanceColor).toBe(page.instanceColor)
+    expect(tips.instanceMatrix).toBe(page.instanceMatrix)
+    expect(tips.castShadow).toBe(false)
+    prepare(-62)
+    expect(tips.intersectsFrustum(camera)).toBe(false)
+    prepare(169)
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.count).toBe(4)
+    fade.setX(0, .35)
+    expect(prepare(0).children).toHaveLength(0)
+    queue.dispose()
+    expect(release).not.toHaveBeenCalled()
+    fir.dispose()
+    expect(release).toHaveBeenCalledOnce()
     solid.dispose()
   })
 
@@ -652,6 +744,11 @@ it('reuses camera instances for nearby solid houses and skips distant or translu
   expect(depth.intersectsFrustum(camera)).toBe(false)
   material.transparent = false
   drawAt(0)
+  expect(depth.intersectsFrustum(camera)).toBe(false)
+  house.matrixWorld.makeTranslation(5500, 0, 0)
+  drawAt(5530)
+  expect(depth.intersectsFrustum(camera)).toBe(true)
+  drawAt(30)
   expect(depth.intersectsFrustum(camera)).toBe(false)
   queue.dispose()
   expect(release).toHaveBeenCalledOnce()

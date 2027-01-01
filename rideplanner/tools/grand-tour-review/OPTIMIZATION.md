@@ -1451,3 +1451,100 @@ The 1080p runs alternate build order and sample 7.5 seconds after 2.5 seconds of
 The six short laptop rides improved by 0.55 FPS and had fewer intervals over 50 ms, but the longer climbs lost 0.19 FPS and had more long gaps. Mende was particularly variable. The longer ride on the updated road averaged 842 MHz on the GPU, compared with 911 MHz before. On Monte Zoncolan the GPU ran faster in the updated build, yet the 95th percentile still worsened. Record both temperature and clock alongside each result.
 
 At 1080p the four short runs lost 0.61 FPS. In the reverse-order retest on Mende and Norway the combined result gained 0.29 FPS, with fewer frames over 50 ms but a longer worst frame in Norway. The native panel remains below 30 FPS. The measurable benefit is a lower cost for rendering the road in the eight fixed views. A steadier ride still needs more time saved across the rest of the frame.
+
+## Draw near trees in the correct coordinate system
+
+In the Norway free ride, the eye and the stand had different origins. At 36% of the route, the stand was translated by 5,500 m on X and −1,840 m on Z. The closest silver fir measured 11 m from the camera. Comparing its local offset with the camera’s world position gave about 5,800 m. This accidentally disabled the depth pass on some of the largest overlapping crowns. Facades used the same distance test.
+
+The [scenery renderer](../../src/components/world3d/scenery-draws.ts) now removes the origin shift once per page. For tilted or scaled parents, project the instance centre onto the horizontal plane with the parent transform. Measure every candidate with the current camera, including cameras that cut between riders. Keep the original order because a road can loop back towards the camera after several distant stands.
+
+One opaque tree within 18 m can justify a depth pass. Keep the three-tree rule at 24 m and the denser stand rule at 65 m. Track the last tree inside the short and long reaches in one pass. Draw the prefix through that tree, including any intervening instances. No additional matrix or colour uploads are needed. A facade within 45 m qualifies its whole page. Exclude alpha-tested, clipped and blended materials. Each original camera and sun draw retains its instances.
+
+### Keep the detail local to each branch
+
+A tilted texture projection could look almost edge-on along one triangle of a fir. The [canopy builder](../../packages/terrae-worlds/src/shared-scene/canopy-light.ts) unfolds each pair of fans around its own axis. It bakes the coordinates together with the leaf mask, keeps the bark mapping separate and varies the inclination of the lower branches while preserving the original tip. The fragment shader still reads the needle texture once on mountain trees.
+
+Long side shoots break the outline close to the camera. A test that put them on every full-size fir added about 0.28 ms to the Alps tree draws and 0.46 ms at Laruns. Keep them on a separate camera mesh sharing the stand’s material, wind, transforms and season colours. Fine shoots receive the existing sun shadows. Only the main crown casts them. The original geometry also remains the occluder in the camera depth pass.
+
+The leaf attribute on the original tree has three components. Its implicit fourth component is one. On the shoots the fourth component encodes the negative attachment height. From 25 to 49 m the shader folds each triangle into its stem before applying wind. Beyond 50 m the CPU can skip the trailing instances. Farther trees between two close ones stay in the draw as degenerate triangles. The full crown remains in place. The fade views and the distant silhouette use only their own original geometry.
+
+### Check the depth shortcut separately from the artwork
+
+Use the production rider camera at 1408 × 792 in summer, fixed Ultra, 20-minute stages. Take the approach and 55 m before the line on each race day. Sample the Alps, Costa Brava, Japan, Jura, Norway, Outback and Tuscany at 36% and 69%. Freeze the simulation tick and the existing sun map, render into the same HDR target and compare all four channels before post-processing. The extra shoots are visible in 21 views. Other changes to branch shape and needle mapping are present on both sides of this pixel test. The separate before and after pictures use the two complete builds.
+
+| Rides | Views | Views with depth draws for crowns or facades | Pixels compared | Different with previous depth selection | Different with both depth passes off | Changed by shoots | Different on repeat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Giro | 42 | 29 | 46,835,712 | 0 | 0 | 129,510 | 0 |
+| Tour | 42 | 33 | 46,835,712 | 0 | 0 | 98,829 | 0 |
+| Free ride | 14 | 11 | 15,611,904 | 0 | 0 | 109,926 | 0 |
+| All | 98 | 73 | 109,283,328 | 0 | 0 | 338,265 | 0 |
+
+### Isolate tree and building draw times
+
+At 1920 × 1080, use WebGL timer queries on camera draws with leaf or facade attributes, including their depth draws. Sum those durations per frame. Keep the updated geometry and shaders throughout. Compare the old distance rule with the new one. Then omit just the close shoots under the new rule. This last variant is a measurement control. Each cell below is the median of 24 samples in milliseconds. These timings exclude the rest of the scene and the overhead of presenting a frame.
+
+| Route | Previous depth rule | New rule | New rule without shoots |
+| --- | ---: | ---: | ---: |
+| Norway | 4.854 | 3.637 | 3.389 |
+| Misano · Adriatico | 2.835 | 2.738 | 2.702 |
+| Alps | 2.311 | 2.157 | 1.982 |
+| Ossau · Laruns | 3.304 | 4.024 | 3.097 |
+| Japan | 2.885 | 2.425 | 2.423 |
+| Mende · Croix Neuve | 2.670 | 3.451 | 2.712 |
+| Carnia · Monte Zoncolan | 7.320 | 7.301 | 6.881 |
+| Jura | 2.394 | 2.582 | 2.458 |
+| Tuscany | 1.352 | 1.087 | 1.084 |
+
+Norway, Japan and Tuscany benefited most. At Laruns, the two runs with all the shoots had 10th percentiles of 3.217 and 3.226 ms even though their medians differed by 0.720 ms. At Mende the shoots changed zero pixels. Timing only its three cypresses over 50 samples gave 0.010 ms with either rule. The full set of trees and walls was slower there. At Monte Zoncolan the difference between the 10th percentile and the median exceeded 5 ms under both rules. Use the moving camera results alongside these short, variable samples.
+
+### Time the whole ride including the new branches
+
+Use the [mixed benchmark](README.md#shared-renderer-benchmark) with FRAME_RATE=30, DETAIL=ultra, POST=full, DISPLAY_TRACE=1, RIDE_AUDIO=1 and 40 racers. On Intel HD Graphics 620, alternate independent production review builds by route. Reverse the starting order at native 1080p. Use 2.5 seconds of warmup and 8.8 seconds per recording, then repeat Mende in reverse order for 19 seconds at 1408 × 792. Repeat Laruns and Monte Zoncolan at 1920 × 1080 for 16 seconds each, running the new build first on both climbs. Here the figures pool Chrome display intervals within each group. All courses retained the 4096² sun texture. Recorded crowd counts and field sizes matched. The race and solo rows are subsets of the six-ride samples.
+
+| Ultra sample | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 792p · Combined | 29.46 | 29.53 | 45.97 | 45.35 | 2.32% | 1.93% |
+| 792p · Free rides | 29.41 | 29.82 | 45.10 | 45.19 | 1.81% | 1.91% |
+| 792p · Norway | 29.14 | 29.64 | 46.27 | 46.84 | 2.34% | 1.92% |
+| 792p · Races | 29.52 | 29.24 | 46.17 | 45.86 | 2.83% | 1.95% |
+| 792p · Mende · Croix Neuve | 29.67 | 29.40 | 46.17 | 46.24 | 3.08% | 3.10% |
+| 792p · Alps | 29.25 | 29.84 | 46.49 | 44.96 | 1.95% | 3.05% |
+| 792p · Ossau · Laruns | 29.42 | 29.25 | 46.13 | 44.51 | 4.26% | 0.39% |
+| 792p · Japan | 29.83 | 30.00 | 43.11 | 42.82 | 1.15% | 0.76% |
+| 792p · Carnia · Monte Zoncolan | 29.48 | 29.08 | 46.20 | 46.70 | 1.16% | 2.34% |
+| 1080p · Combined | 24.58 | 24.72 | 56.56 | 58.01 | 15.94% | 15.35% |
+| 1080p · Free rides | 24.67 | 25.84 | 56.98 | 55.24 | 16.64% | 11.47% |
+| 1080p · Norway | 22.26 | 25.57 | 61.00 | 55.24 | 29.74% | 12.50% |
+| 1080p · Races | 24.49 | 23.61 | 55.98 | 59.41 | 15.24% | 19.58% |
+| 1080p · Mende · Croix Neuve | 24.76 | 25.28 | 55.59 | 57.02 | 13.36% | 13.51% |
+| 1080p · Alps | 24.95 | 25.24 | 55.19 | 56.38 | 15.53% | 14.41% |
+| 1080p · Ossau · Laruns | 24.19 | 22.58 | 55.88 | 60.55 | 17.92% | 25.63% |
+| 1080p · Japan | 26.81 | 26.70 | 50.74 | 53.19 | 6.81% | 7.69% |
+| 1080p · Carnia · Monte Zoncolan | 24.51 | 22.98 | 56.68 | 60.42 | 14.49% | 20.30% |
+| 792p · Mende repeat | 29.74 | 29.62 | 45.58 | 46.74 | 2.30% | 2.31% |
+| 1080p · Repeated climbs | 22.19 | 21.19 | 61.56 | 63.70 | 31.59% | 40.47% |
+| 1080p · Laruns repeat | 20.61 | 20.43 | 63.12 | 64.67 | 46.81% | 46.01% |
+| 1080p · Monte Zoncolan repeat | 23.77 | 21.94 | 59.32 | 62.09 | 18.42% | 35.33% |
+
+The six-ride averages mask different outcomes. On free rides at 1080p the largest gain was in Norway, up from 22.26 to 25.57 FPS. The three races together slowed at that size and had more displayed intervals over 50 ms. At 792p the race sample also lost a fraction of a frame per second but the share over 50 ms fell. The 19-second Mende repeat at 792p had 13 intervals over 50 ms each time. Its maximum gap grew from 62.13 to 87.92 ms even though median drawing work on the CPU dropped from 15.0 to 12.8 ms.
+
+Laruns lost 1.61 FPS in the first 1080p pair and 0.18 in the longer pair. Monte Zoncolan lost 1.53 and 1.83 FPS. Those longer rides cover more of each climb. Compare builds within each row. Neither the 8.8-second samples nor their repeats establish a sustained rate. GPU clock rates varied and the package reported thermal throttling in some short recordings. Stable 30 FPS remains an open target on this laptop.
+
+### Follow Monte Zoncolan for 58 metres
+
+Check five rider positions inside the longer 1080p sample. Use the same light and camera position for each shader variant. Draw the original build, the new build twice, then the original again. At each position take 12 GPU samples per configuration. Within the new build, rotate and reverse the draw order of the three variants. Read back a single pixel between groups to limit the queued work. This changes scheduling, so keep these measurements separate from the moving ride.
+
+Each cell is the mean of two run medians in milliseconds. Each reading covers the camera draws for trees and facades, including their depth draws. The crown column uses the new mesh and UVs with the previous depth rule and the extra shoots hidden. Read across to see the effect of updating the depth rule and then adding the shoots.
+
+| Rider position | Original | New crown | With new depth rule | With shoots |
+| --- | ---: | ---: | ---: | ---: |
+| 2846 m | 3.54 | 2.329 | 2.319 | 2.453 |
+| 2860 m | 2.015 | 2.069 | 1.982 | 2.122 |
+| 2875 m | 2.192 | 2.252 | 2.231 | 2.378 |
+| 2890 m | 2.159 | 2.151 | 2.135 | 2.29 |
+| 2904 m | 3.295 | 2.36 | 2.273 | 2.846 |
+| Mean | 2.640 | 2.232 | 2.188 | 2.418 |
+
+Across the three middle locations the full change added 0.107 to 0.186 ms. With the new crown held fixed, the revised depth rule saved 0.010 to 0.087 ms at all five locations. The shoots added 0.134 to 0.155 ms at the first four, then 0.573 ms at the last. The original build varied by about 2 ms between repetitions at both ends, so the overall mean is sensitive to those two points.
+
+The 16-second repeat lost 1.83 FPS, about 3.5 ms more per displayed frame. These isolated draws show a small cost for the extra geometry and do not account for that whole gap. They exclude the rest of the camera pass, shadows, post-processing, simulation and presentation. The measurements support keeping the corrected distance test. They leave the source of the larger climb slowdown unresolved.

@@ -2,28 +2,57 @@ import * as THREE from 'three'
 import { LIFE_UNIFORMS, WIND_UNIFORMS } from '@terrae/engine/scene'
 import { lodFade, withCloudShadow, type makeToon } from '@terrae/engine/scene-kit'
 
+// The camera and the fade views share the original position attribute.
+// Only nearby solid trees draw the fine tips. The tree owns their buffers.
+const tips = new WeakMap<THREE.BufferGeometry['attributes'][string], THREE.BufferGeometry>()
+
+export function crownTips(g: THREE.BufferGeometry) {
+  return tips.get(g.attributes.position)
+}
+
 // A stand shares the crown mesh across thousands of placements. Bake
 // sheltered needles and sunlit tips once, before the per-stand fade wrappers.
 // The seasonal palette stays on the instances and bark never takes leaf dye.
 export function paintCrown(g: THREE.BufferGeometry) {
   const { position: p, normal: n, color: c } = g.attributes
   if (g.hasAttribute('aLeaf') || !c || !n) return
-  const leaf = new Uint8Array(p.count)
+  // Keep the leaf mask and the two brush coordinates in one vertex
+  // attribute. Bake the projections once per species, before wind.
+  const leaf = new Float32Array(p.count * 3)
+  const needles = g.attributes.aNeedles
   if (!g.boundingBox) g.computeBoundingBox()
   const top = Math.max(0.1, g.boundingBox!.max.y)
   for (let i = 0; i < p.count; i++) {
-    if (Math.min(c.getX(i), c.getY(i), c.getZ(i)) < 0.98) continue
-    leaf[i] = 1
-    const x = p.getX(i),
-      y = p.getY(i),
-      z = p.getZ(i)
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    const k = i * 3
+    if (Math.min(c.getX(i), c.getY(i), c.getZ(i)) < 0.98) {
+      leaf[k + 1] = x * 1.63 + z * .92
+      leaf[k + 2] = y * .095
+      continue
+    }
+    leaf[k] = 1
+    // Each whorl has a different angle. A single tilted projection can
+    // graze an entire fan, stretching the texture into vertical stripes.
+    leaf[k + 1] = needles ? needles.getX(i) : (x * .705 + z * .451) * .61
+    leaf[k + 2] = needles ? needles.getY(i) : (y * .89 - z * .43) * .61
     const cap = THREE.MathUtils.smoothstep(n.getY(i), -0.26, 0.8)
     const tip = THREE.MathUtils.smoothstep(y / top, 0.21, 1)
     const broken = Math.sin(x * 3.4 + z * 2.3 + y * 4.12) * 0.1 + Math.cos(x * 1.8 - y * 3.1 + z * 4.4) * 0.09
     const light = 0.62 * cap + 0.38 * tip + broken
     c.setXYZ(i, 0.58 + light * 1.36, 0.72 + light * 0.85, 0.9 + light * 0.13)
   }
-  g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 1))
+  g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 3))
+  if (needles) {
+    g.deleteAttribute('aNeedles')
+    const detail = branchlets(g)
+    if (detail) {
+      tips.set(p, detail)
+      g.addEventListener('dispose', () => {
+        tips.delete(p)
+        detail.dispose()
+      })
+    }
+  }
 }
 
 // Only for the landscape's orthogonal TRS placements. Their three columns
@@ -52,10 +81,11 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
       sh.uniforms.leafMarks = { value: atlas }
       const decl = wrap ? 'varying vec4 vTwig;\nvarying vec3 vBlend;\n' : 'varying vec3 vBranch;\n'
       const stroke = wrap
-        ? `vTwig = vec4(position * mix(vec3(1.7,.095,1.7), vec3(.46), aLeaf), aLeaf);
+        ? `vTwig = vec4(position * mix(vec3(1.7,.095,1.7), vec3(.46), aLeaf.x), aLeaf.x);
            vBlend = normal * normal;`
-        : `vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf);
-           ${branches ? 'vBranch.xy = mix(vec2(position.x*1.63 + position.z*.92, position.y*.095), vBranch.xy*.61, aLeaf);' : ''}`
+        : branches
+          ? 'vBranch = aLeaf.yzx;'
+          : 'vBranch = vec3(position.x*.705 + position.z*.451, position.y*.89 - position.z*.43, aLeaf.x);'
       const pigment = wrap
         ? `float pad = dot(vBlend, vec3(texture2D(leafMarks, vTwig.zy).r,
                   texture2D(leafMarks, vTwig.xz).r, texture2D(leafMarks, vTwig.xy).r));`
@@ -81,7 +111,7 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
     sh.uniforms.windK = WIND_UNIFORMS.windK
     sh.vertexShader =
       `
-      attribute float aLeaf;
+      attribute vec4 aLeaf;
       uniform float lifeTime, windK;
       uniform vec2 windDir;
     ` +
@@ -90,18 +120,25 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
           '#include <color_vertex>',
           THREE.ShaderChunk.color_vertex.replace(
             'vColor.rgb *= instanceColor.rgb;',
-            'vColor.rgb *= mix(vec3(1.),instanceColor.rgb,aLeaf);',
+            'vColor.rgb *= mix(vec3(1.),instanceColor.rgb,aLeaf.x);',
           ),
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
       #ifdef USE_INSTANCING
+        // The main mesh supplies three components (implicit w = 1).
+        // Each spray folds into its own stem before the CPU skips it.
+        if (aLeaf.w < 0.) {
+          vec3 root = (modelMatrix * instanceMatrix[3]).xyz;
+          float fold = smoothstep(25., 49., distance(cameraPosition.xz, root.xz));
+          transformed = mix(position, vec3(0., -aLeaf.w, 0.), fold);
+        }
         mat3 axes = mat3(instanceMatrix);
-        vec2 siteXZ = (instanceMatrix * vec4(position,1.)).xz;
+        vec2 siteXZ = (instanceMatrix * vec4(transformed,1.)).xz;
         float gust = sin(lifeTime*1.3 - dot(siteXZ,windDir)*.056)*.6+.4;
         float sway = sin(lifeTime*(1.4+.7*windK)+dot(siteXZ,vec2(.31,.23)))*.6+gust;
-        float h = clamp(position.y,0.,12.);
+        float h = clamp(transformed.y,0.,12.);
         vec3 breeze = vec3(windDir.x,0.,windDir.y) * (sway*.0004*windK*h*h);
         vec3 scale2 = vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
         transformed += (breeze * axes) / max(scale2,vec3(1.e-12));
@@ -146,6 +183,7 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
   if (!crown || !index) return
   g.computeBoundingBox()
   const top = g.boundingBox!.max.y
+  const uv = new Float32Array(p.count * 2)
   let axis = -1, ring = 0, spoke = 0
   for (let j = 0; j + 5 < index.count; j += 6) {
     // The older course fir lists the lower fan first. Its seam also
@@ -157,6 +195,15 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
       axis = hub
       spoke = 0
       ring++
+      // Broad, flatter lower whorls give way to a slim upright leader.
+      // Keep the paired fans together and the tip at its exported height.
+      const underside = index.getX(j + (lowerFirst ? 0 : 3))
+      uv[hub * 2] = uv[underside * 2] = ring * .23
+      uv[hub * 2 + 1] = uv[underside * 2 + 1] = ring * .37
+      const base = p.getY(underside)
+      const height = p.getY(hub)
+      const lower = 1 - THREE.MathUtils.smoothstep(height / top, .6, .99)
+      p.setY(hub, height - (height - base) * lower * (.285 + .12 * Math.sin(ring * 4.36)))
     }
     const tip = spoke++ % 2 === (lowerFirst ? 1 : 0)
     const bx = p.getX(hub), by = p.getY(hub), bz = p.getZ(hub)
@@ -168,18 +215,69 @@ export function weatherSpruce(g: THREE.BufferGeometry) {
     // Expose the fork between successive sprays. A short lower bough
     // leaves a window into the shaded needles in the whorl behind it.
     const short = Math.sin(spoke * 4.31 + ring * 2.57) > .63
-    const reach = tip ? (short ? .81 : .975) + .15 * gust : .8 + .155 * fork
+    const leader = THREE.MathUtils.smoothstep(by / top, .55, 1)
+    const reach = tip ? (short ? .71 : .99) + .205 * gust : .83 + .12 * fork
     const turn = angle + .105 * fork + .045 * gust
-    const dy = tip ? (short ? .33 : .19) + .126 * fork + .11 * gust : .13 * gust + .06
+    const dy = tip ? (short ? .455 : .18) + .165 * fork + .11 * gust + .06 * leader : .18 * gust + .08
     p.setXYZ(i, bx + r * reach * Math.cos(turn),
       THREE.MathUtils.clamp(y + (by - y) * dy, .12, top),
       bz + r * reach * Math.sin(turn))
+    // Unfold the sprays around their own stem. Both sides meet at
+    // the same rim coordinates and the leading shoots retain their scale.
+    const span = .54 * Math.hypot(r * reach, (by - p.getY(i)) * .72)
+    uv[i * 2] = uv[hub * 2] + span * Math.cos(angle)
+    uv[i * 2 + 1] = uv[hub * 2 + 1] + span * Math.sin(angle)
     // The soft outer needles catch the light, with deeper shade toward
     // the fork. Retain the baked normal of the original upward shoot.
-    const slope = tip ? .63 + .28 * gust : -.045 + .17 * fork
+    const slope = tip ? .55 + .3 * gust + .12 * leader : -.105 + .18 * fork
     const inv = 1 / Math.hypot(1, slope)
     normal.setXYZ(i, Math.cos(turn) * inv, slope * inv, Math.sin(turn) * inv)
   }
   g.computeBoundingBox()
+  if (ring) g.setAttribute('aNeedles', new THREE.BufferAttribute(uv, 2))
   g.computeBoundingSphere()
+}
+
+// On each drooping bough two slim side shoots break up the straight
+// silhouette. Wind, bark, needle colour and snow use the crown material.
+function branchlets(g: THREE.BufferGeometry) {
+  const { position: p, normal: n, color: c, aLeaf: leaf } = g.attributes
+  const idx = g.index!
+  const points: number[] = [], normals: number[] = [], colors: number[] = []
+  const paint: number[] = [], faces: number[] = []
+  for (let j = 0; j + 5 < idx.count; j += 6) {
+    const a = idx.getX(j), b = idx.getX(j + 3), i = idx.getX(j + 1), k = idx.getX(j + 2)
+    if (!leaf.getX(a) || !leaf.getX(b) || i !== idx.getX(j + 5) || k !== idx.getX(j + 4)) continue
+    const hub = p.getY(a) > p.getY(b) ? a : b
+    const x = p.getX(hub), y = p.getY(hub), z = p.getZ(hub)
+    const dx = p.getX(i) - x, dz = p.getZ(i) - z, dy = p.getY(i) - y
+    const r = Math.hypot(dx, dz)
+    if (r < .45 || p.getY(i) > p.getY(k)) continue
+    const seed = Math.sin(i * 35.01 + j * 2.43)
+    const scale = Math.min(1, r * .34)
+    for (let side = -1; side <= 1; side += 2) {
+      const t = .70 + .13 * seed * side
+      const w = (.38 + seed * .12) * scale * side
+      const first = points.length / 3
+      const corner = (u: number, v: number, rise: number, light: number) => {
+        points.push(x + u * dx - v * dz / r, y + u * dy + rise, z + u * dz + v * dx / r)
+        normals.push(n.getX(i), n.getY(i), n.getZ(i))
+        colors.push(light * c.getX(i), light * c.getY(i), light * c.getZ(i))
+        paint.push(1, leaf.getY(i) - (1-u) * dx * .57 - v, leaf.getZ(i) - (1-u) * dz * .57 + .13 * v, -y)
+      }
+      corner(t - .32, .06 * w, 0, .58)
+      corner(t + .10, .06 * w, .063 * scale, .91)
+      corner(t + .27, 1.04 * w, -.35 * scale, 1.08)
+      faces.push(first, first + 1, first + 2, first, first + 2, first + 1)
+    }
+  }
+  if (!faces.length) return
+  const detail = new THREE.BufferGeometry()
+  detail.setIndex(faces)
+  detail.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+  detail.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  detail.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  detail.setAttribute('aCrown', new THREE.Float32BufferAttribute(new Float32Array(points.length / 3).fill(1), 1))
+  detail.setAttribute('aLeaf', new THREE.Float32BufferAttribute(paint, 4))
+  return detail
 }
