@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { clipBatch, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
+import { CameraInstances, clipBatch, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { supporter } from '../../packages/terrae-worlds/src/shared-scene/tour-roadside'
 import { detailedBuilding } from '../../packages/terrae-worlds/src/shared-scene/architecture'
 import { markWindows } from '../../packages/terrae-worlds/src/shared-scene/village-glass'
@@ -130,6 +130,75 @@ describe('Grand Tour rendering', () => {
     expect(main.count).toBe(3)
     expect(main.instanceColor!.getX(2)).toBe(.5)
     expect(row.count).toBe(5)
+  })
+
+  it('reuses complete stands, but rechecks boundaries, caster receivers and seasonal paint', () => {
+    const row = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 12)
+    row.userData.caster = true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i - 6, 0, 0))
+      row.setColorAt(i, new THREE.Color(i / 12, 0, 0))
+    }
+    const view = look(0), sun = look(0)
+    const boxes = vi.spyOn(view, 'intersectsBox')
+    let cutoff = -10
+    clipBatch(row, sun, { intersectsBox: b => b.min.x > cutoff }, true)
+    const [main, depth] = row.children as THREE.InstancedMesh[]
+    row.updateMatrixWorld()
+    expect(main.intersectsFrustum(view)).toBe(true)
+    const version = main.instanceMatrix.version
+    expect(main.intersectsFrustum(view)).toBe(true)
+    expect(main.count).toBe(12)
+    expect(boxes).not.toHaveBeenCalled()
+    row.setColorAt(11, new THREE.Color('cyan'))
+    row.instanceColor!.needsUpdate = true
+    main.intersectsFrustum(view)
+    expect(main.instanceColor!.getY(11)).toBe(1)
+    expect(main.instanceMatrix.version).toBe(version)
+    depth.intersectsFrustum(sun)
+    expect(depth.count).toBe(12)
+    cutoff = 0
+    depth.intersectsFrustum(sun)
+    expect(depth.count).toBe(3)
+    main.intersectsFrustum(look(16))
+    expect(main.count).toBe(4)
+    expect(main.instanceColor!.getY(3)).toBe(1)
+    const partial = main.instanceMatrix.version
+    row.setColorAt(8, new THREE.Color('blue'))
+    row.instanceColor!.needsUpdate = true
+    main.intersectsFrustum(look(16))
+    expect(main.instanceMatrix.version).toBe(partial)
+    expect(main.instanceColor!.getZ(0)).toBe(1)
+    main.intersectsFrustum(view)
+    expect(main.instanceMatrix.array).toEqual(row.instanceMatrix.array)
+    expect(main.instanceColor!.array).toEqual(row.instanceColor!.array)
+  })
+
+  it('keeps free ride instance order on equal-size selections, transforms and tile changes', () => {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 16)
+    for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(3 * i, 0, 0))
+    const page = new CameraInstances()
+    const out = new THREE.InstancedBufferAttribute(new Float32Array(16 * 16), 16)
+    function visible(x: number) {
+      page.update(mesh, look(x))
+      page.copy(mesh.instanceMatrix, out, 0)
+      return Array.from({ length: page.count }, (_, i) => out.array[16 * i + 12])
+    }
+    expect(visible(0)).toEqual([0, 3, 6, 9, 12])
+    const revision = page.revision
+    visible(0)
+    expect(page.revision).toBe(revision)
+    expect(visible(45)).toEqual([33, 36, 39, 42, 45])
+    expect(page.revision).toBeGreaterThan(revision)
+    mesh.position.x = 45
+    mesh.updateMatrixWorld()
+    expect(visible(45)).toEqual([0, 3, 6, 9, 12])
+    mesh.count = 5
+    expect(visible(0)).toEqual([])
+    expect(visible(51)).toEqual([0, 3, 6, 9, 12])
+    mesh.setMatrixAt(3, new THREE.Matrix4().makeTranslation(200, 0, 0))
+    mesh.instanceMatrix.needsUpdate = true
+    expect(visible(51)).toEqual([0, 3, 6, 12])
   })
 
   it('keeps offscreen shadow casters, full inventories, paint and transform changes after seeks', () => {

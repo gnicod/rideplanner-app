@@ -22,8 +22,11 @@ function inside(view: View, bounds: THREE.Box3, world: THREE.Matrix4 | null) {
 // side of a frustum plane. Classify their union once. Only boundary groups
 // need individual tests. A caster still has to pass the receiver test.
 const bandSize = 16
-function groupBounds(runs: Run[]) {
-  if (runs.length < 2 * bandSize) return
+// Even a short stand can stay wholly in view through a bend. One box
+// represents up to sixteen runs. Keep direct tests for the tiniest stands.
+const minStand = 5
+function groupBounds(runs: Run[], minimum = 2 * bandSize) {
+  if (runs.length < minimum) return
   const bands: THREE.Box3[] = []
   for (let i = 0; i < runs.length; i += bandSize) {
     const bounds = new THREE.Box3()
@@ -139,7 +142,7 @@ export function clipBatch(
       if (depth !== (frustum === shadow)) return false
       if (!runs) {
         runs = boundsFor(source, canopy || landform)
-        bands = groupBounds(runs)
+        bands = groupBounds(runs, minStand)
         if (!source.boundingSphere) source.computeBoundingSphere()
         source.boundingSphere!.radius += 1.6
       }
@@ -155,7 +158,8 @@ export function clipBatch(
             THREE.DynamicDrawUsage,
           )
       }
-      let changed = !depth && colors.version !== colorVersion
+      const repaint = !depth && colors.version !== colorVersion
+      let changed = false
       const world = draw.matrixWorld.equals(identity) ? null : draw.matrixWorld
       let length = 0
       let from = 0,
@@ -163,7 +167,13 @@ export function clipBatch(
       for (let i = 0; i < runs.length; i++) {
         const run = runs[i]
         const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
-        if (bands && !world && i % bandSize === 0) band = classify(frustum, bands[i / bandSize])
+        if (bands && !world && i % bandSize === 0) {
+          band = classify(frustum, bands[i / bandSize])
+          // Only reuse a complete camera selection. The sun and ridge
+          // can still remove instances inside the camera box.
+          if (band > 0 && bands.length === 1 && !depth && !cover && !repaint && draw.count === source.count)
+            return true
+        }
         const show =
           (band > 0 || (band === 0 && frustum.intersectsBox(bounds))) &&
           (!depth || !casters || casters.intersectsBox(bounds)) &&
@@ -176,16 +186,17 @@ export function clipBatch(
           changed = true
         }
         if (!show) continue
-        if (changed) {
+        if (changed)
           draw.instanceMatrix.array.set(source.instanceMatrix.array.subarray(run.first * 16, run.end * 16), length * 16)
+        if (changed || repaint)
           draw.instanceColor?.array.set(colors.array.subarray(run.first * 3, run.end * 3), length * 3)
-        }
         length += run.end - run.first
       }
       draw.count = length
-      if (changed && length > from) {
-        dirtyInstances(draw.instanceMatrix, from, length - from)
-        if (draw.instanceColor) dirtyInstances(draw.instanceColor, from, length - from)
+      if (changed && length > from) dirtyInstances(draw.instanceMatrix, from, length - from)
+      if (draw.instanceColor && (changed || repaint)) {
+        const start = repaint ? 0 : from
+        if (length > start) dirtyInstances(draw.instanceColor, start, length - start)
         colorVersion = colors.version
       }
       return length > 0
@@ -222,6 +233,7 @@ function ribbonMask(view: THREE.Frustum, band: THREE.Box3, runs: Run[], first: n
 export class CameraInstances {
   private runs: Run[] = []
   private bands?: THREE.Box3[]
+  private lastMask = -1
   private readonly world = new THREE.Matrix4()
   private geometry?: THREE.BufferGeometry
   private matrices?: THREE.InstancedBufferAttribute
@@ -242,7 +254,8 @@ export class CameraInstances {
       this.world.copy(mesh.matrixWorld)
       this.runs = boundsFor(mesh, true)
       if (!this.world.equals(identity)) for (const run of this.runs) run.bounds.applyMatrix4(this.world)
-      this.bands = groupBounds(this.runs)
+      this.bands = groupBounds(this.runs, minStand)
+      this.lastMask = -1
       if (this.order.length < mesh.count) this.order = new Uint16Array(mesh.count)
       this.revision++
     }
@@ -251,7 +264,14 @@ export class CameraInstances {
     for (let first = 0; first < runs.length; first += bandSize) {
       const end = Math.min(first + bandSize, runs.length)
       let mask = (1 << (end - first)) - 1
-      if (bands) mask = ribbonMask(view, bands[first / bandSize], runs, first, end, mask)
+      if (bands) {
+        mask = ribbonMask(view, bands[first / bandSize], runs, first, end, mask)
+        // For a single band the mask describes the entire ordered selection.
+        if (bands.length === 1) {
+          if (mask === this.lastMask) return
+          this.lastMask = mask
+        }
+      }
       while (mask) {
         const i = first + 31 - Math.clz32(mask & -mask)
         mask &= mask - 1

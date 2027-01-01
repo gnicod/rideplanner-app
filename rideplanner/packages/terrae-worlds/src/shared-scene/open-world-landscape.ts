@@ -189,7 +189,8 @@ export function openWorldLandscape(
   canopy.userData.isFoliage = true
   const branches = branchTile()
   const sprays = canopyPair(toon, branches)
-  const rounded = canopyPair(toon, branches, true)
+  const leafClusters = branchTile('broadleaf')
+  const rounded = canopyPair(toon, leafClusters, true)
   const whorls = (k: Shape) => /fir|spruce|larch/.test(k)
   const lavender = withCloudShadow(lavenderPaint(toon({ vertexColors: true, flatShading: false, side: THREE.DoubleSide })))
   const tussocks = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })), .12, 'plant'))
@@ -1207,6 +1208,7 @@ export function openWorldLandscape(
         solidLeaves.dispose()
       }
       branches.dispose()
+      leafClusters.dispose()
       lit.dispose()
       canvas.dispose()
       brushwork?.dispose()

@@ -300,7 +300,7 @@ export function scenicLandscape(
   rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
   const terrainPaint = biome && paintHillsides(land, biome)
   const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
-  const branchPaint = site ? branchTile() : undefined
+  const branchPaint = site ? branchTile(city ? 'broadleaf' : 'needles') : undefined
   const paintLeaves = branchPaint ?? (terrainPaint || undefined)
   const { leaves, solidLeaves } = canopyPair(toon, paintLeaves, city)
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air

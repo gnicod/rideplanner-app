@@ -126,6 +126,19 @@ describe('Regional vegetation', () => {
     b.dispose()
   })
 
+  it('separates street tree leaves from fir needles while retaining similar light at a distance', () => {
+    const leaves = branchTile('broadleaf'), fir = branchTile()
+    const a = leaves.image.data, b = fir.image.data
+    if (!(a instanceof Uint8Array && b instanceof Uint8Array)) throw Error('Expected single channel byte data')
+    expect(leaves.format).toBe(RedFormat)
+    expect(a.length).toBe(b.length)
+    const mean = (pixels: Uint8Array) => pixels.reduce((sum, v) => sum + v, 0) / pixels.length
+    expect(Math.abs(mean(a) - mean(b))).toBeLessThan(4)
+    expect(a.filter((v, i) => Math.abs(v - b[i]) > 12).length).toBeGreaterThan(a.length / 2)
+    leaves.dispose()
+    fir.dispose()
+  })
+
   it('unfolds both faces of each fir spray and keeps the original bark projection', () => {
     const tree = treeModel('silver-fir')
     const { position, aCrown } = tree.attributes
