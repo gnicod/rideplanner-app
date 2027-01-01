@@ -40,6 +40,7 @@ import { farTree, treeModel } from './tree-models'
 import { landmarkModel, type Landmark } from './landmark-models'
 import { canopyScale } from '@terrae/engine/simulation'
 import * as THREE from 'three'
+import { PlacementGroup } from './placement-group'
 import { countrySites } from '@terrae/engine/scene-kit'
 import { rangeAir } from '@terrae/engine/scene-kit'
 import { mountainLight } from '@terrae/engine/scene-kit'
@@ -2509,7 +2510,7 @@ export function scenicLandscape(
   }
   for (const [start, end] of blocks) {
     const group = new THREE.Group()
-    const farGroup = new THREE.Group()
+    const farGroup = new PlacementGroup()
     far.add(farGroup)
     sectors.push({ group, mid: start + span / 2, far: farGroup })
     root.add(group, farGroup)

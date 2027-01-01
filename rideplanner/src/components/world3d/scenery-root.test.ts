@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { SceneryRoot } from './scenery-root'
 import { SceneryDraws } from './scenery-draws'
+import { RideShadows } from './ride-shadows'
 
 describe('Ride scenery', () => {
   it('skips hidden sections and refreshes their frozen descendants the moment they return', () => {
@@ -655,4 +656,108 @@ it('reuses camera instances for nearby solid houses and skips distant or translu
   queue.dispose()
   expect(release).toHaveBeenCalledOnce()
   expect(queue.shaderSamples()).toHaveLength(0)
+})
+
+describe('Shared sun draws', () => {
+  it('keeps complete caster poses, colours and masks apart from the camera draw', () => {
+    const { queue, light, camera, make } = stands()
+    const shadows = new RideShadows()
+    const one = make(8, 0.25)
+    const two = make(22, 0.5)
+    for (const mesh of [one, two]) {
+      mesh.castShadow = true
+      shadows.prepare(mesh)
+    }
+    queue.begin()
+    expect(one.intersectsFrustum(camera)).toBe(false)
+    expect(one.intersectsFrustum(light)).toBe(false)
+    expect(two.intersectsFrustum(light)).toBe(false)
+    const [eye, sun] = queue.children as THREE.InstancedMesh[]
+    expect(queue.children).toHaveLength(2)
+    expect(eye.count).toBe(3)
+    expect(sun.castShadow).toBe(true)
+    expect(sun.intersectsFrustum(camera)).toBe(false)
+    expect(sun.intersectsFrustum(light)).toBe(true)
+    expect(sun.customDepthMaterial).toBe(one.customDepthMaterial)
+    expect(sun.count).toBe(6)
+    expect(sun.instanceMatrix.array[3 * 16 + 12]).toBe(22)
+    expect(sun.instanceColor!.getX(4)).toBe(two.instanceColor!.getX(1))
+    expect(Array.from(sun.geometry.attributes.aFade.array.slice(0, 6))).toEqual([.25, .25, .25, .5, .5, .5])
+    queue.end()
+    expect(two.intersectsFrustum(light)).toBe(true)
+    queue.begin()
+    expect(sun.visible).toBe(false)
+    expect(two.intersectsFrustum(light)).toBe(false)
+    expect(sun.count).toBe(3)
+    expect(sun.instanceMatrix.array[12]).toBe(22)
+    expect(eye.visible).toBe(false)
+    queue.dispose()
+    shadows.dispose()
+  })
+
+  it('updates a clipped shadow view when a camera cut leaves the number of casters unchanged', () => {
+    const { queue, light } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const row = new THREE.InstancedMesh(model, new THREE.MeshLambertMaterial(), 12)
+    row.userData.caster = true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 35, 0, 0))
+      row.setColorAt(i, new THREE.Color(1, 0, 0))
+    }
+    clipBatch(row, light)
+    const caster = row.children[1] as THREE.InstancedMesh
+    caster.castShadow = true
+    shadows.prepare(caster)
+    queue.track(caster)
+    for (const x of [70, 315, 0]) {
+      light.setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(x - 5, x + 5, 5, -5, -5, 5))
+      queue.begin()
+      expect(caster.intersectsFrustum(light)).toBe(false)
+      expect(queue.children).toHaveLength(1)
+      const page = queue.children[0] as THREE.InstancedMesh
+      expect(page.count).toBe(1)
+      expect(page.instanceMatrix.array[12]).toBe(x)
+      queue.end()
+    }
+    queue.dispose()
+    shadows.dispose()
+  })
+
+  it('respects per-sector culling and falls back for custom shadows', () => {
+    const { queue, light } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const material = new THREE.MeshLambertMaterial()
+    const create = (visible: boolean) => {
+      const row = new THREE.InstancedMesh(model, material, 4)
+      row.castShadow = row.userData.sharedCaster = true
+      row.intersectsFrustum = view => view === light && visible
+      shadows.prepare(row)
+      queue.track(row)
+      return row
+    }
+    const a = create(true), b = create(true), culled = create(false)
+    queue.begin()
+    expect(culled.intersectsFrustum(light)).toBe(false)
+    expect(queue.children).toHaveLength(0)
+    expect(a.intersectsFrustum(light)).toBe(false)
+    expect(b.intersectsFrustum(light)).toBe(false)
+    const [page] = queue.children as THREE.InstancedMesh[]
+    expect(page.instanceColor).toBeNull()
+    expect(page.count).toBe(8)
+    const custom = create(true)
+    custom.customDepthMaterial = new THREE.MeshDepthMaterial()
+    expect(custom.intersectsFrustum(light)).toBe(true)
+    const hooked = create(true)
+    hooked.onBeforeShadow = vi.fn()
+    expect(hooked.intersectsFrustum(light)).toBe(true)
+    expect(queue.children).toHaveLength(1)
+    expect(page.count).toBe(8)
+    custom.customDepthMaterial.dispose()
+    queue.dispose()
+    shadows.dispose()
+  })
 })

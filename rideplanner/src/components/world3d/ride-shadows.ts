@@ -116,6 +116,10 @@ export class RideShadows {
   private readonly plain = new THREE.MeshDepthMaterial({ colorWrite: false })
   private readonly painted = new THREE.MeshDepthMaterial({ colorWrite: false })
 
+  constructor() {
+    this.plain.userData.sharedDepth = this.painted.userData.sharedDepth = true
+  }
+
   private readonly opening = new Map<THREE.Material, THREE.InstancedMesh>()
 
   warmOpening(scene: THREE.Scene, prepare: (samples: THREE.InstancedMesh[]) => void) {

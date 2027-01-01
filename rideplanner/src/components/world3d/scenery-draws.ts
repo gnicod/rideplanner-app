@@ -6,7 +6,8 @@ import { useFacingInstances as attachFacingInstances } from './facing-instances'
 
 // World tiles and course sectors own their own animation, LOD and culling.
 // Once Three has accepted a stand, submit it together with the other visible
-// stands of the same model. Keep the unmodified sources for the light's view.
+// stands of the same model. The light collects a separate set of pages
+// from the original casters after their own visibility and animation tests.
 const pageSize = 1024
 const identity = new THREE.Matrix4()
 type Mesh = THREE.InstancedMesh
@@ -165,7 +166,7 @@ class DrawPage {
     draw.name = 'Scenery · ' + mesh.name
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
     draw.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    draw.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(
+    if (mesh.instanceColor) draw.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(
       THREE.DynamicDrawUsage,
     )
     draw.frustumCulled = false
@@ -193,7 +194,7 @@ class DrawPage {
       draw.visible = true
     }
     const mat = source.instanceMatrix
-    const color = source.instanceColor!
+    const color = source.instanceColor
     const fade = this.fade ? source.geometry.attributes.aFade.getX(0) : 1
     // Slots retain numbers only. Retiring a tile releases all of its meshes.
     const slot = (this.slots[this.used] ??= { id: -1, revision, offset, count, matrices: -1, colors: -1, fade: 0 })
@@ -204,7 +205,7 @@ class DrawPage {
       dirtyInstances(draw.instanceMatrix, offset, count)
       slot.matrices = mat.version
     }
-    if (moved || color.version !== slot.colors) {
+    if (color && (moved || color.version !== slot.colors)) {
       if (selection) selection.copy(color, draw.instanceColor!, offset)
       else draw.instanceColor!.array.set(
         color.count === count ? color.array : color.array.subarray(0, count * 3),
@@ -232,6 +233,8 @@ class DrawPage {
 // to one render, including in multi-camera TV mode.
 export class SceneryDraws extends THREE.Group {
   private readonly pages = new Map<Geometry['attributes'][string], DrawPage[]>()
+  private readonly sunPages = new Map<Geometry['attributes'][string], DrawPage[]>()
+  private readonly sunViews = new WeakMap<Geometry, DrawPage[]>()
   private readonly tracked = new WeakSet<Mesh>()
   private readonly views = new WeakMap<Geometry, DrawPage[]>()
   private active = false
@@ -266,6 +269,7 @@ export class SceneryDraws extends THREE.Group {
       this.eye.setFromMatrixPosition(camera.matrixWorld)
     else this.eye.x = NaN
     for (const group of this.pages.values()) for (const page of group) page.reset()
+    for (const group of this.sunPages.values()) for (const page of group) page.reset()
     this.visible = this.active = true
   }
 
@@ -292,7 +296,8 @@ export class SceneryDraws extends THREE.Group {
 
   track(mesh: Mesh) {
     if (this.tracked.has(mesh) || !mesh.frustumCulled || mesh.morphTexture) return
-    if (!mesh.geometry.hasAttribute('aFade') && !mesh.userData.sharedScenery) return
+    const cameraPage = mesh.geometry.hasAttribute('aFade') || mesh.userData.sharedScenery
+    if (!cameraPage && !mesh.userData.sharedCaster) return
     if (
       mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ||
       mesh.onAfterRender !== THREE.Object3D.prototype.onAfterRender
@@ -335,7 +340,9 @@ export class SceneryDraws extends THREE.Group {
     const accepts = mesh.intersectsFrustum
     mesh.intersectsFrustum = (view) => {
       if (!accepts.call(mesh, view)) return false
-      if (!this.active || view === this.light) return true
+      if (!this.active) return true
+      if (view === this.light) return !this.submit(mesh, undefined, true)
+      if (!cameraPage) return true
       if (selection && mesh.count > 1 && mesh.count <= pageSize && view instanceof THREE.Frustum) {
         selection.update(mesh, view)
         if (!selection.count) return false
@@ -345,7 +352,7 @@ export class SceneryDraws extends THREE.Group {
     }
   }
 
-  private submit(mesh: Mesh, selection?: CameraInstances) {
+  private submit(mesh: Mesh, selection?: CameraInstances, shadow = false) {
     const m = mesh.material
     if (
       !(m instanceof THREE.MeshLambertMaterial) ||
@@ -354,9 +361,9 @@ export class SceneryDraws extends THREE.Group {
       !m.depthTest ||
       !m.depthWrite ||
       !m.visible ||
-      !mesh.instanceColor ||
-      mesh.instanceColor.normalized ||
-      mesh.instanceColor.meshPerAttribute !== 1 ||
+      (!shadow && !mesh.instanceColor) ||
+      (mesh.instanceColor && (mesh.instanceColor.normalized || mesh.instanceColor.meshPerAttribute !== 1 ||
+        mesh.instanceColor.itemSize !== 3 || !(mesh.instanceColor.array instanceof Float32Array))) ||
       mesh.instanceMatrix.meshPerAttribute !== 1 ||
       mesh.layers.mask !== 1 ||
       !mesh.count ||
@@ -367,7 +374,16 @@ export class SceneryDraws extends THREE.Group {
     if (g.drawRange.start || g.drawRange.count !== Infinity) return false
     const fade = g.attributes.aFade
     if (fade && (!(fade instanceof THREE.InstancedBufferAttribute) || fade.meshPerAttribute < mesh.count)) return false
-    let pages = this.views.get(g)
+    const depth = mesh.customDepthMaterial
+    if (shadow && (
+      !mesh.castShadow || !(depth instanceof THREE.MeshDepthMaterial) || (!depth.userData.sharedDepth && depth !== m.userData.crowdDepth) ||
+      mesh.onBeforeShadow !== THREE.Object3D.prototype.onBeforeShadow ||
+      mesh.onAfterShadow !== THREE.Object3D.prototype.onAfterShadow ||
+      m.wireframe || m.clipShadows || m.alphaMap || m.alphaTest || m.alphaToCoverage || m.map
+    )) return false
+    const views = shadow ? this.sunViews : this.views
+    const groups = shadow ? this.sunPages : this.pages
+    let pages = views.get(g)
     if (!pages) {
       const attrs = g.attributes
       if (g.groups.length || !attrs.position || Object.keys(g.morphAttributes).length) return false
@@ -379,10 +395,10 @@ export class SceneryDraws extends THREE.Group {
         )
           return false
       }
-      pages = this.pages.get(attrs.position)
-      if (!pages) this.pages.set(attrs.position, (pages = []))
+      pages = groups.get(attrs.position)
+      if (!pages) groups.set(attrs.position, (pages = []))
       if (pages.length && !compatible(g, pages[0].draw.geometry)) return false
-      this.views.set(g, pages)
+      views.set(g, pages)
     }
     // A single stand crossing the fade boundary used to force every
     // foreground tree of the species through a shader with discard. Keep
@@ -390,15 +406,34 @@ export class SceneryDraws extends THREE.Group {
     // lodFade uses 1 for a fully visible near stand and -2 for a fully
     // visible distant twin. Intermediate values need complementary masks.
     const coverage = fade?.getX(0)
-    const solid = (coverage === 1 || coverage === -2) && m.userData.fullCoverage
+    const solid = !shadow && (coverage === 1 || coverage === -2) && m.userData.fullCoverage
     const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
-    for (const page of pages) if (page.append(mesh, material, selection)) return true
+    for (const page of pages) {
+      if (shadow && (page.draw.customDepthMaterial !== depth || !!page.draw.instanceColor !== !!mesh.instanceColor)) continue
+      if (page.append(mesh, material, selection)) return true
+    }
     // A long straight can bring more than one normal page of supporters
     // into the same view. Keep the camera-facing meshes active through
     // that threshold. Allocate for this stand only, including after a
     // camera cut. Other scenery still uses the fixed-size pages.
-    const capacity = mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
+    // The sun often sees several crowd sectors together. Most other
+    // models only need a handful of slots for all nearby casters.
+    const capacity = shadow ? Math.max(m.userData.crowdDepth ? pageSize : 256, THREE.MathUtils.ceilPowerOfTwo(mesh.count))
+      : mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
     const page = new DrawPage(mesh, material, capacity)
+    if (shadow) {
+      // The world precedes this group in the scene. The camera has
+      // already built its render list when Three visits the sun casters.
+      const draw = page.draw
+      draw.name = 'Sun · ' + mesh.name
+      draw.castShadow = draw.userData.caster = true
+      draw.customDepthMaterial = depth
+      draw.frustumCulled = true
+      draw.intersectsFrustum = view => view === this.light && draw.count > 0
+      pages.push(page)
+      this.add(draw)
+      return page.append(mesh, material)
+    }
     if (this.prefill && (g.hasAttribute('aPane') || (solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)))
       sceneryDepth(page.draw, material, this.eye, this.sharedDepth(material, g))
     if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade) {
@@ -421,17 +456,20 @@ export class SceneryDraws extends THREE.Group {
 
   dispose() {
     this.end()
-    for (const group of this.pages.values())
-      for (const { draw } of group) {
-        draw.geometry.dispose()
-        draw.dispose()
+    for (const pages of [this.pages, this.sunPages]) {
+      for (const group of pages.values()) {
+        for (const { draw } of group) {
+          draw.geometry.dispose()
+          draw.dispose()
+        }
       }
+      pages.clear()
+    }
     for (const sample of this.depthSamples.values()) {
       sample.material.dispose()
       sample.dispose()
     }
     this.depthSamples.clear()
-    this.pages.clear()
     this.clear()
   }
 }

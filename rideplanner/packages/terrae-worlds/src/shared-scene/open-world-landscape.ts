@@ -33,6 +33,7 @@ import { bikeLamp, lanternFlight, lightWindows, litFrontage } from './open-world
 import { rangeAir } from '@terrae/engine/scene-kit'
 import { mountainLight } from '@terrae/engine/scene-kit'
 import * as THREE from 'three'
+import { PlacementGroup } from './placement-group'
 import { trackAt, type Track } from '@terrae/engine/simulation'
 import type { Season } from '@terrae/engine/simulation'
 import type { CompiledWorld, PlaceDef } from '../shared/open-world/world-map'
@@ -742,7 +743,7 @@ export function openWorldLandscape(
       const k = site.young ? .72 : 1
       prop(site.young ? 'fawn' : 'roe', site.x, site.y, site.z, k, k, k, '#ffffff', site.yaw)
     }
-    const g = new THREE.Group()
+    const g = new PlacementGroup()
     // These centres already passed the kit's land and pavement tests.
     // Store anchors in ride coordinates, like the live routes.
     if (meadow && !['utah', 'cappadocia'].includes(w.def.id)) {
@@ -840,7 +841,7 @@ export function openWorldLandscape(
   rand = seeded(4242)
   for (const p of w.def.places) {
     kit.place(p as PlaceDef, api)
-    const g = new THREE.Group()
+    const g = new PlacementGroup()
     flush(g, false)
     root.add(g)
     sets.push({ g, x: p.x, z: p.z })

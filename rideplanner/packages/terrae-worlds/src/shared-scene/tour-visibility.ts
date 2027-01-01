@@ -126,6 +126,7 @@ export function clipBatch(
     draw.name = source.name + (depth ? '/depth' : '/view')
     draw.userData.caster = depth
     draw.userData.sharedScenery = !depth
+    draw.userData.sharedCaster = depth
     // Both passes are identity children of the same stand. Keep their
     // transform in sync even when a hidden sector returns after a seek.
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false

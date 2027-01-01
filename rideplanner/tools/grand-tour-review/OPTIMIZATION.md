@@ -1242,3 +1242,59 @@ Use Chrome display intervals with Ultra, full effects, 4096² sun shadows, audio
 Mende went from 29.24 to 29.71 FPS at 1408 × 792 with almost identical p95 intervals. Laruns, Norway and Japan lost ground at that resolution even on a second pass in reverse build order. The longer Laruns run (22 seconds after 4.2 seconds of warmup) reduced the gap. Over the two short Laruns samples the new build ran at a mean GPU clock roughly 100 MHz lower than the original. The longer sample reversed that clock difference.
 
 The material change saved GPU time in the fixed summer views. The moving trials do not establish an overall speedup, and slower frames still exceed the 33.3 ms budget. Keep the two measurements separate, check a longer run and report the slow frames along with FPS.
+
+## Share shadow draws while keeping each sector’s visibility test
+
+Most of the trees, small roadside props and spectators in one world use a few models. Each stretch of road has to decide independently which ones cast shadows. The renderer can combine the survivors after those decisions. This is especially useful on riders’ routes through wooded valleys, where the sun sees several stretches of road at once.
+
+### What the renderer can reuse
+
+- Use `PlacementGroup` for finished scenery whose children stay fixed in group space. A changed world matrix or a newly attached stand refreshes the group, including hidden views. This skips repeated matrix updates on stable frames. Foliage, colours, poses, fades and individual instance buffers still animate. Use an ordinary group if a child can change its own transform or acquire moving descendants.
+- Collect a separate set of instanced draws for the directional light. The camera can miss a tree that casts a shadow across the road. Keep each sector’s original light test, ground bounds, model, colour, fade and depth material. A spectator can retain a different silhouette for the sun. Skip custom shadow hooks, cutouts, unknown depth shaders and incompatible instance layouts.
+- Keep the collector after the world in scene order. In Three r186 the renderer builds the camera list first. It then visits the original casters before the combined shadow draws. Clear the counts at the start of every render. Recheck this ordering after a renderer upgrade.
+
+This covers the shared scenery in both tours, scenic rides and open worlds. It leaves the separate World v2 renderer alone.
+
+### Compare the same rider pose
+
+On the Intel HD 620, render an identical simulation tick with both shortcuts disabled and enabled. Force a fresh sun map for each pass. Compare the ordered camera draws, the transformed casters including per-instance data, submitted vertex counts and all four channels of the HDR scene before post-processing. Use the route benchmark position and 55 m before the finish on each 20-minute stage. In free rides use 36% and 69% of the route. Sample Ultra at 1408 × 792 in summer.
+
+| Area | Poses | Sun draws before | Sun draws after | Fewer draws | Median world transform time in ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Giro, all 21 stages | 42 | 1,637 | 1,398 | 14.6% | 0.046 → 0.029 |
+| Tour, all 21 stages | 42 | 1,627 | 1,370 | 15.8% | 0.038 → 0.025 |
+| Seven free rides | 14 | 579 | 310 | 46.5% | 0.092 → 0.013 |
+| Combined | 98 | 3,843 | 3,078 | 19.9% | 0.042 → 0.025 |
+
+All 109,283,328 HDR pixel comparisons matched. The camera draws and all 149,542 caster instances matched too. The free rides were the Alps, Costa Brava, Japan, Jura, Norway, Outback and Tuscany. Timings use the first pose per route, with 24 alternating samples of 24 calls after warmup. These measure just the world transform update.
+
+The first Mende view still submitted 1,208,724 vertex references to the sun pass. It saved three calls out of 61. The Alps saved 25 out of 47. Combining draws mainly reduces CPU submission work. A dense climb can still spend most of its frame drawing the same triangles and shading the same pixels.
+
+### Check the 33.3 ms frame budget
+
+Run independent builds with the 30 FPS setting, Ultra, full post-processing, 4096² sun shadows, audio and 40 racers on race days. Alternate build order by route and reverse the starting order at 1080p. Use 2.5 seconds of warmup, then record Chrome’s displayed frame intervals for 7.5 seconds per ride at 1408 × 792 and 6.8 seconds at 1920 × 1080. Pool intervals within each row. Mende, Laruns, Norway and the Alps run at both sizes. Monte Zoncolan and Japan join at the smaller size. Repeat the two slower cases in reverse build order after 4.2 seconds of warmup, with 22 seconds in Laruns and 18 in the Alps. Keep these repeats separate from the pooled results.
+
+| Rides | FPS before → after | p95 frame interval in ms | Frames over 50 ms | Mean draws per ride frame |
+| --- | ---: | ---: | ---: | ---: |
+| 1408 × 792, combined | 29.35 → 29.51 | 46.08 → 46.16 | 2.05% → 2.04% | 168.8 → 155.2 |
+| 1408 × 792, races | 29.31 → 29.36 | 46.23 → 47.33 | 1.82% → 2.73% | 208.3 → 201.0 |
+| 1408 × 792, free rides | 29.38 → 29.66 | 45.45 → 44.58 | 2.27% → 1.35% | 129.3 → 109.3 |
+| 1408 × 792, Mende | 29.08 → 29.49 | 46.30 → 45.65 | 1.84% → 1.81% | 212.0 → 206.0 |
+| 1408 × 792, Laruns | 29.63 → 29.17 | 44.94 → 49.93 | 1.35% → 4.57% | 195.0 → 187.0 |
+| 1408 × 792, Monte Zoncolan | 29.22 → 29.42 | 47.98 → 45.78 | 2.28% → 1.82% | 218.0 → 210.0 |
+| 1408 × 792, Norway | 29.22 → 29.56 | 46.88 → 44.97 | 3.20% → 0.90% | 136.0 → 120.0 |
+| 1408 × 792, Alps | 29.60 → 29.75 | 44.41 → 43.24 | 1.35% → 1.79% | 133.0 → 111.0 |
+| 1408 × 792, Japan | 29.32 → 29.66 | 46.82 → 43.31 | 2.27% → 1.35% | 119.0 → 97.0 |
+| 1920 × 1080, combined | 23.36 → 23.57 | 60.64 → 58.88 | 18.80% → 20.53% | 169.5 → 156.8 |
+| 1920 × 1080, races | 23.20 → 24.13 | 60.72 → 58.03 | 19.11% → 17.48% | 205.0 → 198.0 |
+| 1920 × 1080, free rides | 23.52 → 23.00 | 60.18 → 59.69 | 18.50% → 23.72% | 134.0 → 115.5 |
+| 1920 × 1080, Mende | 24.22 → 24.31 | 58.67 → 56.61 | 16.46% → 15.85% | 213.0 → 207.0 |
+| 1920 × 1080, Laruns | 22.18 → 23.96 | 65.22 → 58.63 | 22.00% → 19.14% | 197.0 → 189.0 |
+| 1920 × 1080, Norway | 23.16 → 23.19 | 61.57 → 60.34 | 17.83% → 18.47% | 136.0 → 120.0 |
+| 1920 × 1080, Alps | 23.88 → 22.82 | 57.61 → 59.51 | 19.14% → 29.03% | 132.0 → 111.0 |
+| 1408 × 792, Laruns repeat | 29.06 → 29.23 | 46.46 → 44.94 | 2.97% → 1.71% | 196.0 → 190.0 |
+| 1920 × 1080, Alps repeat | 24.41 → 24.71 | 57.60 → 54.26 | 15.72% → 14.19% | 132.0 → 112.0 |
+
+The strongest repeatable result is fewer submissions on the same scenes. The game still shades the same pixels. At 1408 × 792 the average rose by 0.16 FPS across six rides, with little change in the share of frames above 50 ms. At 1080p the average rose by 0.21 FPS, while the share above 50 ms increased. Neither run achieved a steady 30 FPS. The short Laruns slowdown reversed in a longer sample at similar mean GPU clocks.
+
+In the short Alps sample the GPU averaged 1,017 MHz before and 938 MHz after. In the longer repeat it averaged 1,001 MHz before and 1,025 MHz after. The average and p95 then improved, though the longest frame reached 94.6 ms. These short runs establish no consistent improvement in frame pacing. Keep the hardware clock, individual outliers and resolution in the record. Check pixel shading and time waiting for the GPU alongside draw counts when investigating further.
