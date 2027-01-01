@@ -292,6 +292,14 @@ WARM_MS=3200 SAMPLE_MS=6000 REST_MS=5500 node tools/grand-tour-review/benchmark.
 
 This interleaves six race segments with five open-world loops and Costa Brava. It skips the aerial intro, samples the chase camera at 1280 × 720, and records the actual drawing buffer sizes. Solo rides use 280 W at 36% of the route. Race segments use 445 W with a bunch except in the time trial. Each PNG is taken before the timed window. Each JSON includes the frame intervals, draw calls, triangle count and scenery inventory. Check the images, inventories and buffer sizes alongside frame times.
 
+To reproduce a specific mix, give `--mixed` the loop IDs, scenic IDs and zero-based race indices in the order to ride. Use a fixed post-processing setting for GPU profiling so the automatic resolution controller leaves the timer available.
+
+```sh
+DETAIL=ultra POST=full VIEWPORT=1920x1080 GPU_PROFILE=1 node tools/grand-tour-review/benchmark.mjs /tmp/ride-gpu http://localhost:5173 --mixed alps scenic-costa-brava 34
+```
+
+For displayed frame times, replace `GPU_PROFILE=1` with `DISPLAY_TRACE=1 FRAME_RATE=30` and use a separate output directory.
+
 ## Stage launch on mobile
 
 With the ride app running and the Playwright dependencies installed in `e2e/`, run

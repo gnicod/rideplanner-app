@@ -156,9 +156,9 @@ function lightVapour(clouds: THREE.InstancedMesh, atlas: THREE.Texture) {
   const outline = [
     [0, 7],
     [256, 7],
-    [256, 68],
+    [256, 70],
     [200, 139],
-    [64, 139],
+    [56, 139],
     [0, 70],
   ]
   const hull = outline.flatMap(([x, y]) => [x / 128 - 1, y / 160, 0])
@@ -195,15 +195,20 @@ function lightVapour(clouds: THREE.InstancedMesh, atlas: THREE.Texture) {
         float width = length(instanceMatrix[0].xyz);
         float height = length(instanceMatrix[1].xyz);
         float turn = instanceMatrix[0].z / max(.001, width);
-        // Heading and aspect survive stream-window changes and frustum compaction.
-        vec2 tile = step(0., vec2(turn, instanceMatrix[0].x));
+        // Neighbours on the horizon have nearly identical headings. Choose
+        // a projection from the fixed width of each passing cloud or shelf.
+        // Distant banks grow and turn with the wind, but retain their haze.
+        float seed = aBank > .25 ? aBank * 1000. : width;
+        vec3 variation = fract(seed * vec3(.1271, .0737, .1639));
+        vec2 tile = step(vec2(.5), variation.xy);
+        float flip = variation.z < .5 ? -1. : 1.;
         float sx = 1. + turn * .12;
         float steeper = face.y * face.y;
         vec2 local = vec2(position.x * width * 1.39 * sx,
           (position.y * 1.67 - .22) * height);
         local.y = mix(local.y, (position.y - .5) * 2.45 * width, steeper);
         vec3 world = center + right * local.x + up * local.y;
-        cloudUv = .5 * (vec2(position.x * .5 + .5, position.y) + tile);
+        cloudUv = .5 * (vec2(position.x * flip * .5 + .5, position.y) + tile);
         gl_Position = projectionMatrix * viewMatrix * vec4(world,1.);
 
         cool = vec3(.8);
@@ -213,10 +218,10 @@ function lightVapour(clouds: THREE.InstancedMesh, atlas: THREE.Texture) {
           vec3 silver = directionalLights[0].color;
           vec3 bounce = hemisphereLights[0].skyColor;
           float toward = dot(sun, face);
-          float side = dot(sun, right);
+          float side = dot(sun, right) * flip;
           float front = clamp(.18 + toward * .83, 0., 1.);
           weights = vec3((.5 - .5 * side) * (1.-front), (.5 + .5 * side) * (1.-front), front);
-          cool = bounce * vec3(.067, .092, .137);
+          cool = bounce * vec3(.085, .116, .16);
           lightRange = bounce * .22 + silver * vec3(.32, .292, .239) - cool;
           rimLight = silver * (.04 + .45 * max(-toward,0.));
         #endif

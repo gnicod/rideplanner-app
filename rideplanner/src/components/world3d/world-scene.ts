@@ -551,7 +551,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     },
   }
 
-  if (typeof opts.scenic === 'object' && opts.scenic.landmark?.startsWith('gt-')) own(stageAsphalt(mats.ourBase))
+  // The asphalt and sky belong to the ride renderer. Keep local weather,
+  // biomes and route-specific landmarks independent of the surface style.
+  const detailedRide = !!stageSky || theme === RIDE_THEME
+  if (detailedRide) own(stageAsphalt(mats.ourBase))
   // One material tag for procedural foliage leaf textures without touching bareCrowns source
   mats.tree.userData.isFoliage = true
   const tiles = new TileStore(route.proj, opts.endpoints)
@@ -659,7 +662,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   const stretches = env.stretches
   const world = new SceneryRoot()
-  const stageLighting = stageSky ? new StageLighting(theme === RIDE_THEME) : undefined
+  const lighting = new StageLighting(theme === RIDE_THEME)
   const cloudCoverage = resolution.integrated ? null : new CloudCoverage()
   const shadows = new RideShadows()
   const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
@@ -683,6 +686,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     if (stageWater) stageWater.drawn = false
     farLayer?.prepareDraw?.(activeCamera)
     casters?.update(activeCamera, sunDir)
+    if (landscape && 'ridgeCover' in landscape) landscape.ridgeCover?.begin(activeCamera)
     draws.begin(activeCamera, display.sceneHeight)
   }
   scene.onAfterRender = () => draws.end()
@@ -867,7 +871,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let cloudX = 0
   let cloudZ = 0
   const cover = stageSky ? stageSky.cover : skyInfo ? cloudCover(skyInfo, monthForPick(season, skyAt[1]), season) : 1
-  const clouds = makeClouds(track, toon, cover, det.tier === 'epic', opts.openWorld || stageSky ? 'cumulus' : false, true)
+  const clouds = makeClouds(track, toon, cover, det.tier === 'epic', opts.openWorld || detailedRide ? 'cumulus' : false, true)
   // The shade of the clouds overhead follows the same cover (a near-empty desert sky casts little);
   // real weather sets it from its cloud cover, none under a sky with no sun to cast it
   const applyWeatherShade = () => {
@@ -878,7 +882,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     CLOUD_SHADOW.csCover.value = !weather ? 0.6 * cover : weather.sky === 'clear' || weather.sky === 'partly' ? Math.min(0.9, weather.cloud) : 0
   }
   applyWeatherShade()
-  const layerBanks = stageSky ? lightCumulus(clouds) : undefined
+  const layerBanks = detailedRide ? lightCumulus(clouds) : undefined
   own(clouds.geometry)
   own(clouds.material as THREE.Material)
   // Opaque foreground and terrain already have depth by this point.
@@ -906,7 +910,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const rider: Rider = makeRider(toon, gd.hiPolyRiders ? 2.5 : 1, opts.riderKit, broadcast ? 'player' : undefined)
   scene.add(rider.group)
   const dossard = stageSky ? playerDossard(rider.group) : undefined
-  const riderInk = prepareRiderShadows(rider.group, !!stageSky)
+  const riderInk = prepareRiderShadows(rider.group, detailedRide)
   // The ghost riders: one draw each, no shadow (ghost-scene.ts)
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
@@ -1025,7 +1029,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       o.castShadow = on && !!o.userData.caster && (allCasters || isRiderPart(o))
       shadows.prepare(o)
       cloudCoverage?.prepare(o.material)
-      stageLighting?.prepare(o.material)
+      lighting.prepare(o.material)
     })
   }
   // Anisotropic filtering on every material texture by detail level (capped by the GPU)
@@ -2291,7 +2295,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     setTheme: (th) => {
       FX.facet.value = facetShareOf(th)
       setFxStyle(styleModeOf(th))
-      stageLighting?.setActive(th === RIDE_THEME)
+      lighting.setActive(th === RIDE_THEME)
       post.setTheme(th)
       refreshGrade?.()
       canvas.dataset.theme = th

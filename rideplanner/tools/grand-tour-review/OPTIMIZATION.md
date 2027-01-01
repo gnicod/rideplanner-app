@@ -905,3 +905,61 @@ We timed Chrome display intervals with the 30 fps setting, full effects, 4096² 
 The isolated CPU saving did not yield a consistent frame-rate gain. Mende improved from 29.50 to 29.76 fps at 1408 × 792, but Paris had a 112 ms hitch and Laruns had more frames over 50 ms. The two 1080p trials varied more between runs than between builds. Continue measuring displayed intervals alongside CPU and GPU time.
 
 One tempting shortcut was to drop the spectator depth pass. On fixed views it increased the cost of drawing the crowds on all five tested sections. Mende rose from 2.885 to 3.790 ms and Paris from 2.201 to 2.891 ms. Keep that pass and the full crowds.
+
+## Shared scenery and rider rendering
+
+The race, scenic and open-world branches of [createWorld](../../src/components/world3d/world-scene.ts) now use the same asphalt grain and tyre wear, directional cloud lighting, rider outline batching and ride-theme shader constants. Weather, vegetation, landmarks and the race palette still come from each ride. The separate Atelier and streamed World v2 renderers have their own pipelines.
+
+Adjacent clouds in a bank often point in almost the same direction. Choosing their shapes from heading alone repeated the same silhouette. The [sky shader](../../src/components/world3d/sunlit-clouds.ts) now chooses from four projections and their reflections using a stable cloud width, or a fixed haze value for a growing distant bank. Reflecting the illumination channels too keeps the sun on the correct side. A softer base lets the next layer show through. The atlas still takes one filtered sample per fragment.
+
+### What can safely disappear
+
+A single long cliff mesh can cost over 11,000 triangles. Give detailed scenery individual padded bounds even when the group is small. A bend can hide several sections behind the near hillside. [RidgeCover](../../packages/terrae-worlds/src/shared-scene/ridge-cover.ts) tests whether the edges of a continuous opaque slope surround the entire projected box with clearance, and whether that slope is well in front of it. It rejects ambiguous cases, including interrupted circuits and changing terrain meshes. Recompute the test from the current eye before each camera pass. Keep the shadow test independent.
+
+Before the last cloud refinement we compared full 1920 × 1080 HDR buffers at a race section and 55 metres from the line on every 20-minute stage. We also took ten raised or turned views on each of seven stages. The reference used the previous group visibility rule in the same frozen scene. Each of the 154 views matched twice, first with individual bounds alone and then with terrain cover added. This comparison isolates landform visibility. The new sky and road finish are intentional visual changes.
+
+Across the 84 standard views the two tests together saved 1,086,593 camera triangles in total. 34 of 42 stages saved triangles in at least one of the two views. The benefit varies with the route. Carlisle's race view went from 1,492,779 to 1,306,955 while Mende went from 1,263,142 to 1,262,026.
+
+### Alternating runs before the last cloud refinement
+
+We tested the Alps, Costa Brava, Outback, Japan, Tuscany and Norway alongside Carlisle, Mende, Monte Zoncolan and Laruns on the Intel HD 620 laptop. We alternated build order. The race samples kept 40 riders and the same spectator, sign, camper and bell inventories. We fixed Ultra, full effects and 4096² sun shadows, enabled audio and confirmed the requested scene and output sizes. The six solo views each saved 32 draw calls per frame with the combined player outline and shadow.
+
+We pooled Chrome display intervals within each group. The 1408 × 792 samples ran for 6.2 seconds after 2.3 seconds of warmup. The 1080p samples ran for 7.9 seconds after 2.45 seconds of warmup.
+
+| Group | Before FPS | After FPS | Before p95, ms | After p95, ms | Before over 50 ms | After over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Solo at 1408 × 792 | 28.75 | 29.35 | 47.33 | 45.54 | 2.63% | 1.65% |
+| Race at 1408 × 792 | 29.24 | 29.19 | 44.53 | 46.36 | 1.39% | 2.35% |
+| All at 1408 × 792 | 28.95 | 29.29 | 46.07 | 45.81 | 2.13% | 1.93% |
+| Solo at 1920 × 1080 | 23.17 | 23.90 | 61.92 | 60.49 | 22.56% | 20.09% |
+| Race at 1920 × 1080 | 22.78 | 22.88 | 59.98 | 60.49 | 22.95% | 22.16% |
+| All at 1920 × 1080 | 23.01 | 23.49 | 60.79 | 60.49 | 22.71% | 20.90% |
+
+A file indexing job ran during part of the 1080p test. We repeated the Japan, Outback, Costa Brava and Carlisle pairs after indexing, and retested the Alps in reverse order. The table uses those repeats. The other five pairs come from the original run. Clock and temperature changes remain a source of variation. Short averages near 30 FPS still include frames over the 33.3 ms budget.
+
+### Separate GPU profile
+
+At 1080p the median GPU time went from 39.85 to 38.43 ms in the Alps, from 29.27 to 28.08 ms on Costa Brava and from 36.25 to 36.83 ms on Mende. We repeated the Alps GPU pair after an unusually slow first sample of 110 ms on the previous build. These timings use GPU queries in separate runs. Mende spent 22.42 ms in the main scene alone after the changes. Reducing the number of draws helps CPU submission, but full-resolution scene shading and post-processing remain expensive.
+
+To profile the same game path across ride types, use the [mixed benchmark](README.md#shared-renderer-benchmark) with a fixed effect level. Run GPU queries separately from display tracing.
+
+### Final build
+
+A longer 13.5 second Mende trial with the builds reversed showed why a near-30 average is insufficient. The previous renderer recorded 29.63 FPS and a 45.00 ms p95. The shared renderer recorded 29.10 FPS and a 48.75 ms p95.
+
+We moved the lower cloud edge fade to [the volume baker](bake-cumulus.mjs). This keeps the falloff through the mip levels and removes per-pixel work from every ride. In a separate 9.6 second comparison at 1408 × 792, the fraction over 50 ms went from 4.06% to 3.25% on Mende and from 1.77% to 0.70% in the Alps. Both used the same field, post-processing, lighting and resolution. Mende was still slower than the target.
+
+We then measured all ten sections again with the final texture and shader. This pass used the same settings, warmups and sample durations as the table above. It ran separately from the original build, so small differences may reflect temperature and system load. The first table shows the earlier alternating runs. These are Chrome display timings for the final build.
+
+| Group | FPS | p95, ms | Over 50 ms | Worst, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Solo at 1408 × 792 | 28.94 | 46.59 | 2.88% | 71.15 |
+| Race at 1408 × 792 | 28.36 | 49.75 | 4.69% | 71.59 |
+| All at 1408 × 792 | 28.71 | 48.12 | 3.60% | 71.59 |
+| Mende at 1408 × 792 | 29.44 | 46.13 | 3.30% | 58.77 |
+| Solo at 1920 × 1080 | 24.59 | 57.16 | 15.21% | 70.70 |
+| Race at 1920 × 1080 | 23.08 | 58.68 | 20.19% | 78.55 |
+| All at 1920 × 1080 | 23.99 | 57.95 | 17.12% | 78.55 |
+| Mende at 1920 × 1080 | 23.37 | 56.26 | 19.57% | 77.43 |
+
+Keep full-quality image checks independent of frame pacing. Individual terrain bounds can save a large number of triangles on a particular view without changing visible output. The rider batch reduces draw calls across the solo rides. Neither saving guarantees a stable 30 FPS on the integrated GPU.

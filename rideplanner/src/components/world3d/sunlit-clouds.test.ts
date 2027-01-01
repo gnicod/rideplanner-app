@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { makeClouds, makeToon } from '@terrae/engine/scene'
 import { lightCumulus } from './sunlit-clouds'
 
-it('lights the race sky within the original cloud budget and leaves horizon data intact', () => {
+it('lights the shared ride sky within the original cloud budget and leaves horizon data intact', () => {
   const clouds = createClouds()
   const geometry = clouds.geometry
   const { position, aBank } = geometry.attributes
@@ -92,6 +92,17 @@ it('draws the banks first without changing the shadow field, visibility or fog w
   expect(shader.uniforms.vapour.value).toBe(atlas)
   expect(shader.vertexShader).toContain('aBank')
   expect(shader.vertexShader).toContain('directionalLights')
+  // Reflected projections must have the same silhouette and exchange the
+  // left and right illumination channels, even on a change of heading.
+  const hull = clouds.geometry.getAttribute('position')
+  for (let i = 0; i < hull.count; i++) {
+    const mirror = Array.from({ length: hull.count }, (_, j) => j)
+      .find(j => hull.getX(j) === -hull.getX(i) && hull.getY(j) === hull.getY(i))
+    expect(mirror).toBeDefined()
+  }
+  expect(shader.vertexShader).toContain('position.x * flip')
+  expect(shader.vertexShader).toContain('dot(sun, right) * flip')
+  expect(shader.vertexShader).not.toContain('gl_InstanceID')
   expect(shader.fragmentShader.match(/texture2D/g)).toHaveLength(1)
   for (const fair of [true, false, true]) {
     clouds.setFair(fair)

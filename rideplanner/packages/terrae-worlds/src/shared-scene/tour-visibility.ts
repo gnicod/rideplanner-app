@@ -1,3 +1,4 @@
+import type { RidgeCover } from './ridge-cover'
 import { StageBox } from '../../stage-box'
 import { dirtyInstances } from '../../instance-updates'
 import * as THREE from 'three'
@@ -49,7 +50,7 @@ function classify(view: View, bounds: THREE.Box3) {
   return result
 }
 
-function boundsFor(mesh: THREE.InstancedMesh) {
+function boundsFor(mesh: THREE.InstancedMesh, separate: boolean) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
   const runs: Run[] = []
@@ -59,7 +60,7 @@ function boundsFor(mesh: THREE.InstancedMesh) {
   // One detailed crown can cost more than an entire roadside fence.
   // Keep the wind margin and test its own bounds in each pass instead of
   // sending four trees to the GPU when only one branch is on screen.
-  const limit = mesh.name === 'box' ? 32 : geo.hasAttribute('aLeaf') ? 1 : 4
+  const limit = separate ? 1 : mesh.name === 'box' ? 32 : 4
   let run: Run | undefined
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix)
@@ -93,11 +94,16 @@ export function clipBatch(
   source: THREE.InstancedMesh,
   shadow: THREE.Frustum,
   casters?: Pick<THREE.Frustum, 'intersectsBox'>,
+  landform = false,
+  cover?: RidgeCover,
 ) {
   if (!source.instanceColor || source.morphTexture) return
   // Small props don't need a second instance buffer, but repeat across
   // many sectors. Let their visible instances join the same camera page.
-  if (source.count < (source.geometry.hasAttribute('aLeaf') ? 4 : 12)) {
+  // A single cliff section can contain over 11,000 triangles. Even a
+  // short run can span both sides of a bend or most of the horizon.
+  const canopy = source.geometry.hasAttribute('aLeaf')
+  if (source.count < (landform ? 2 : canopy ? 4 : 12)) {
     source.userData.sharedScenery = true
     return
   }
@@ -129,7 +135,7 @@ export function clipBatch(
     draw.intersectsFrustum = (frustum) => {
       if (depth !== (frustum === shadow)) return false
       if (!runs) {
-        runs = boundsFor(source)
+        runs = boundsFor(source, canopy || landform)
         bands = groupBounds(runs)
         if (!source.boundingSphere) source.computeBoundingSphere()
         source.boundingSphere!.radius += 1.6
@@ -157,7 +163,8 @@ export function clipBatch(
         if (bands && !world && i % bandSize === 0) band = classify(frustum, bands[i / bandSize])
         const show =
           (band > 0 || (band === 0 && frustum.intersectsBox(bounds))) &&
-          (!depth || !casters || casters.intersectsBox(bounds))
+          (!depth || !casters || casters.intersectsBox(bounds)) &&
+          (depth || world !== null || !cover?.hides(bounds))
             ? 1
             : 0
         if (visible[i] !== show) {

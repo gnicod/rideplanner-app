@@ -1,3 +1,4 @@
+import { RidgeCover } from './ridge-cover'
 import { branchTile } from './branch-tile'
 import { galleryShift } from '../../portet-profile'
 import { balconyColours, cafeFront, cafeTable } from './village-frontages'
@@ -2711,6 +2712,7 @@ export function scenicLandscape(
     flush(avenueGroup)
   }
   climbs?.finish()
+  let ridgeCover: RidgeCover | undefined
   if (shadowFrustum) {
     const batches: THREE.InstancedMesh[] = []
     root.traverse(o => {
@@ -2722,11 +2724,20 @@ export function scenicLandscape(
       // All of these props are expressed in the instance buffer. The
       // batch itself stays at identity while the sector can still move.
       mesh.matrixAutoUpdate = false
-      clipBatch(mesh, shadowFrustum, casters)
+      const landform = HEROES.has(mesh.name)
+      // Only a continuous, static terrain grid can hide a distant cliff.
+      // Other landforms still get individual camera bounds.
+      const cliff = mesh.name === 'falaise' && offsets === OFFSETS && !updateTerrain && !circuit
+      if (cliff) {
+        const shoulder = dales ? 260 : -260
+        ridgeCover ??= new RidgeCover(ground, offsets.length, offsets.indexOf(0), offsets.indexOf(shoulder))
+      }
+      clipBatch(mesh, shadowFrustum, casters, landform, cliff ? ridgeCover : undefined)
     }
   }
   meadow?.set(root, vergeSites)
   return {
+    ridgeCover,
     stageAudience: circuit && climbs
       ? (s: number) => climbs.audienceAt(s + (s + RUNOUT >= hillEntry && s + RUNOUT < hillExit ? circuit.hillLap : 0))
       : climbs?.audienceAt,

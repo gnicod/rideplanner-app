@@ -141,7 +141,10 @@ function bake(tile) {
         }
         const p = 4 * ((H - 1 - j + H * (tile >> 1)) * 2 * W + i + W * (tile & 1))
         pixels[p + c] = opacity ? Math.round(255 * Math.sqrt(sun / opacity)) : 255
-        pixels[p + 3] = Math.round(255 * opacity)
+        // Vary the thickness of the condensation shelf once per texel.
+        // Generate the lower mips from the softened optical depth too.
+        const u = Math.max(0, Math.min(1, ((j + 0.5) / H - 0.095) / 0.15))
+        pixels[p + 3] = Math.round(255 * opacity * u * u * (3 - 2 * u))
       }
   }
 }
