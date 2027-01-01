@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Vector3, type Material } from 'three'
+import { paintCrown, weatherSpruce } from './canopy-light'
+import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import source from './tree-models.json'
 
@@ -12,6 +13,20 @@ type Species = Exclude<Tree, `${string}-far` | Plant>
 export function treeModel(name: Tree) {
   const { p, f, c } = source[name]
   const position = new Float32BufferAttribute(p, 3)
+  // The buried ring on the Blender trunks is a metre below the origin.
+  // Splay the roots along the trunk's own axes before computing normals.
+  // Broadleaf trunks taper again at ankle height. Firs and distant trees
+  // have one long first segment, so keep their flare shallower.
+  if (isTreeModel(name) || name.endsWith('-far')) {
+    const short = !name.endsWith('-far') && !/fir|spruce|larch/.test(name)
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) !== -1) continue
+      const x = position.getX(i), z = position.getZ(i)
+      const ridge = Math.cos(2 * Math.atan2(z, x) + .7)
+      const flare = short ? 1.65 + .35 * ridge : 1.19 + .11 * ridge
+      position.setXYZ(i, x * flare, -1, z * flare)
+    }
+  }
   const inks = c.map((hex) => new Color('#' + hex))
   const colour = new Float32Array(p.length)
   const crown = new Float32Array(p.length / 3)
@@ -54,6 +69,15 @@ export function treeModel(name: Tree) {
       a.addScaledVector(b.normalize(), 0.3)
       a.y += 0.12
       a.normalize()
+    } else {
+      // The lower stem sits in the shade of its own crown. Let a
+      // cooler, mossy wash collect on the sheltered side. Use the same
+      // height and direction in both tree models across a fade.
+      const shade = Math.min(1, Math.max(0, 1 - position.getY(k) / 2.4))
+      const shelter = shade * (.5 + .4 * a.x - .3 * a.z)
+      colour[k * 3] *= 1 - .27 * shade - .34 * shelter
+      colour[k * 3 + 1] *= 1 - .23 * shade + .26 * shelter
+      colour[k * 3 + 2] *= 1 - .14 * shade - .18 * shelter
     }
     a.toArray(normal, k * 3)
   }
@@ -67,19 +91,39 @@ export function treeModel(name: Tree) {
 }
 
 export const isTreeModel = (name: string): name is Species => Object.hasOwn(source, name) && !name.endsWith('-far') && !PLANTS.some((plant) => plant === name)
-/** Leaves and petals keep their crisp folds, unlike the crowns. */
-export const plantModel = (name: Plant) => expandRideModel(name, source[name])
+/** Bake the light gradient into each Blender study once. Local flowers
+ * and seed heads use pure white as a mask for the instance pigment. */
+export function plantModel(name: Plant) {
+  const geo = expandRideModel(name, source[name])
+  const position = geo.getAttribute('position')
+  const colour = geo.getAttribute('color')
+  const height = name === 'flower-bush' ? 1.94 : name === 'dry-bank' ? .52 : .32
+  for (let i = 0; i < colour.count; i++) {
+    const r = colour.getX(i)
+    if (r === 1) continue // Also preserve the golden hearts of the flowers.
+    // Cool the sheltered stems where the leaves overlap. The folded
+    // faces retain their distinct pigments up to the sunlit tips.
+    const t = Math.min(1, Math.max(0, position.getY(i) / height))
+    const light = t * t * (3 - 2 * t)
+    colour.setXYZ(i,
+      r * (.29 + .79 * light),
+      colour.getY(i) * (.44 + .55 * light),
+      colour.getZ(i) * (.64 + .23 * light),
+    )
+  }
+  return geo
+}
 export const farTree = (name: Species) => treeModel(`${name}-far`)
 
-// The roadside scenes bake their trees into one two-tone mesh: leaves that
-// face the sky take the light ink, the others the shaded one.
+// Keep each site’s inks for sky-facing and sheltered leaves. The same
+// tree geometry supplies local colour variation and brush coordinates.
 const STAGE_TREES: Record<string, { tree: Species; k: number; top: string; under: string }> = {
   fig: { tree: 'orchard-elm', k: 0.88, top: '72a644', under: '4c8238' },
   judas: { tree: 'orchard-elm', k: 0.88, top: 'f28eae', under: 'd0648f' },
-  cedar: { tree: 'jura-spruce', k: 0.89, top: '4d8a5a', under: '2f6150' },
+  cedar: { tree: 'jura-spruce', k: 0.89, top: '386747', under: '274c48' },
   'spruce-snow': { tree: 'jura-spruce', k: 0.89, top: 'e5eef5', under: '3b6064' },
 }
-type Baked = { p: number[]; f: number[]; c: string[] }
+type Baked = { p: number[]; f: number[]; c: string[]; tint: Float32Array; stroke: Float32Array; leaf: number }
 const baked = new Map<string, Baked>()
 
 export function stageTree(name: string): Baked | undefined {
@@ -88,6 +132,21 @@ export function stageTree(name: string): Baked | undefined {
   let tree = baked.get(name)
   if (!tree) {
     const { p, f, c } = source[plan.tree]
+    // A roadside performance has a single animated mesh. Give its trees
+    // the same branching and shelter as the adjacent stands before baking
+    // the site palette. The tree model owns a copy of the Blender points.
+    const g = treeModel(plan.tree)
+    if (plan.tree === 'jura-spruce') weatherSpruce(g)
+    paintCrown(g, false)
+    const points = Array.from(g.attributes.position.array, v => v * plan.k)
+    const stroke = new Float32Array(g.attributes.aLeaf.array)
+    const tint = new Float32Array(g.attributes.color.array)
+    for (let i = 0; i < g.attributes.aCrown.count; i++) {
+      if (!g.attributes.aCrown.getX(i)) tint.fill(1, i * 3, i * 3 + 3)
+    }
+    g.dispose()
+    // Classify the original faces, before bending the boughs, so both
+    // sides keep the Blender seams and the same vertex indices.
     const leaf = c.indexOf('ffffff')
     const inks = c.map((ink, i) => (i === leaf ? plan.top : ink))
     const faces = f.slice()
@@ -99,33 +158,8 @@ export function stageTree(name: string): Baked | undefined {
       const up = uz * vx - ux * vz
       if (up < 0.12 * Math.hypot(uy * vz - uz * vy, up, ux * vy - uy * vx)) faces[i + 3] = inks.length
     }
-    tree = { p: p.map((v) => v * plan.k), f: faces, c: [...inks, plan.under] }
+    tree = { p: points, f: faces, c: [...inks, plan.under], tint, stroke, leaf: plan.tree === 'jura-spruce' ? -1 : -2 }
     baked.set(name, tree)
   }
   return tree
-}
-
-// Leaf dabs in the painted style: soft-edged clumps that follow the crown, and
-// that fade out before they get small enough to shimmer.
-export function leafDabs<M extends Material>(m: M): M {
-  const prev = m.onBeforeCompile
-  const key = m.customProgramCacheKey()
-  m.onBeforeCompile = (sh, r) => {
-    prev.call(m, sh, r)
-    sh.vertexShader = 'attribute float aCrown;\nvarying vec4 vLeaf;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nvLeaf = vec4(position, abs(aCrown));')
-    sh.fragmentShader = 'varying vec4 vLeaf;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        float near = vLeaf.w * (1. - smoothstep(24., 85., vViewPosition.z));
-        vec3 q = vLeaf.xyz * vec3(3.1, 4.3, 3.1);
-        q += 1.1 * sin(q.yzx * .73 + 1.7);
-        float clump = sin(q.x) + sin(q.y) + sin(q.z);
-        q = q.zxy * 2.3 + clump;
-        float leaf = sin(q.x) + sin(q.y) * sin(q.z);
-        float dab = smoothstep(-.35, .25, clump) * .6 + smoothstep(-.2, .3, leaf) * .4;
-        diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.66, .74, .82), vec3(1.2, 1.15, .98), dab), near);
-      }`)
-  }
-  m.customProgramCacheKey = () => key + '|leaf-dabs'
-  return m
 }

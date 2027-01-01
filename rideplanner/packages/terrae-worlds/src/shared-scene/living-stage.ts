@@ -11,6 +11,43 @@ import { districtWaterAt } from '../shared/open-world/worlds/districts'
 
 const models = { ...livingModels, ...buildings }
 
+// The same pavilion, ferry or tree can occur at many sites. Resolve
+// Blender colour seams and lamp membership once per model. Keep the
+// order of first use so every local triangle still has the same indices.
+type ModelName = keyof typeof models
+const shapes = new Map<ModelName, ReturnType<typeof compileShape>>()
+
+function compileShape(name: ModelName) {
+  const source = models[name]
+  const tree = stageTree(name)
+  const { p, f, c } = tree ?? source
+  const inks = c.map(hex => new THREE.Color('#' + hex))
+  const mapped = new Map<number, number>()
+  const corners: number[] = []
+  const indices = new Uint32Array(f.length / 4 * 3)
+  for (let i = 0, out = 0; i < f.length; i += 4) {
+    const col = f[i + 3], ink = inks[col]
+    for (let j = 0; j < 3; j++) {
+      const point = f[i + j], key = point * c.length + col
+      let index = mapped.get(key)
+      if (index === undefined) {
+        index = mapped.size
+        mapped.set(key, index)
+        const lamp = 'parts' in source && source.parts.some(part => point >= Number(part[1]) && point < Number(part[2]))
+        const at = point * 3
+        corners.push(p[at], p[at + 1], p[at + 2],
+          ink.r * (tree?.tint[at] ?? 1), ink.g * (tree?.tint[at + 1] ?? 1), ink.b * (tree?.tint[at + 2] ?? 1),
+          lamp ? 1 : 0,
+          tree?.stroke[at] ? tree.leaf : 0, tree?.stroke[at + 1] ?? 0, tree?.stroke[at + 2] ?? 0)
+      }
+      indices[out++] = index
+    }
+  }
+  return { corners, indices }
+}
+
+type StageLeaves = { needles: THREE.Texture; broadleaf: THREE.Texture }
+
 export type Vec = [number, number, number]
 export const ink = '#292638',
   gold = '#ffbd36',
@@ -22,7 +59,7 @@ export const turn = Math.PI * 2
 
 // One indexed mesh per visible scene and one shared material for lights and moving
 // parts. All motion is in the local road frame. No skeletons or per-frame CPU uploads.
-export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['uniforms']) {
+export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['uniforms'], leaves?: StageLeaves) {
   const clock = { value: 0 }
   const dark = { value: 0 }
   const plays = { value: new THREE.Vector4() }
@@ -34,6 +71,10 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
     shader.uniforms.roadside = proximity
     shader.uniforms.boatShift = boat
     if (reflection) Object.assign(shader.uniforms, reflection)
+    if (leaves) {
+      shader.uniforms.needles = { value: leaves.needles }
+      shader.uniforms.broadleaf = { value: leaves.broadleaf }
+    }
     shader.uniforms.livingClock = clock
     shader.uniforms.livingDark = dark
     shader.vertexShader =
@@ -56,7 +97,11 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
       float wave = sin(cycle);
       radiance = action.y;
       waterFrame = vec3(position.xz,action.z==18.?action.w:0.);
-      vec3 transformed = position + excursion.xyz * wave;
+      // Negative modes carry paint on a stationary branch. The other
+      // modes keep their excursion, including the moving water surface.
+      vec3 transformed = position;
+      if (action.z < 0.) waterFrame = vec3(excursion.xy, action.z);
+      else transformed += excursion.xyz * wave;
       if(action.z == 1.) {
         // Looping spray, steam and petals
         float t = fract(cycle);
@@ -130,6 +175,7 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
       )
     shader.fragmentShader =
       (reflection ? WATER_SKY : '') +
+      (leaves ? 'uniform sampler2D needles, broadleaf;\n' : '') +
       'uniform float livingDark, livingClock; varying float radiance; varying vec3 waterFrame;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -143,6 +189,14 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
         float skyward = .5+.5*dot(normal,normalize((viewMatrix*vec4(.35,.9,.25,0.)).xyz));
         outgoingLight = mix(outgoingLight,diffuseColor.rgb*(max(lit,.2+.42*skyward)*vec3(.98,1.,1.07)),lee*.8);
         outgoingLight += diffuseColor.rgb * (radiance*(.3 + livingDark*1.65) + livingDark*.085);
+        ${leaves ? `
+        if (waterFrame.z < -.5) {
+          vec4 dab = waterFrame.z < -1.5 ? texture2D(broadleaf, waterFrame.xy) : texture2D(needles, waterFrame.xy);
+          float pad = smoothstep(.26, .77, dab.a);
+          outgoingLight *= mix(vec3(.32,.54,.79), vec3(2.07,1.68,1.14), pad);
+          outgoingLight *= .88 + .12 * dab.r + .12 * dab.g;
+        }
+        ` : ''}
         if(waterFrame.z>.5) {
           vec2 uv=waterFrame.xy;
           float ice=step(1.5,waterFrame.z);
@@ -176,7 +230,7 @@ export function livingMaterial(reflection?: ReturnType<typeof waterReflection>['
         #include <opaque_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => reflection ? 'living-worlds-water-3' : 'living-worlds-3'
+  material.customProgramCacheKey = () => (reflection ? 'living-worlds-water-4' : 'living-worlds-4') + (leaves ? '|canopy' : '')
   return { material, clock, dark, plays, proximity, boat }
 }
 
@@ -318,37 +372,28 @@ export class Stage {
   bare?: (x: number, z: number) => number
   // Bake each Blender part into the same local indexed draw. Keep the
   // material boundaries and emissive panes, reusing vertices of one colour.
-  model(name: keyof typeof models, x: number, y: number, z: number, scale = 1, yaw = 0) {
+  model(name: ModelName, x: number, y: number, z: number, scale = 1, yaw = 0) {
     if (this.bare && ROOTED.has(name)) {
       const p = this.point(x, z)
       if (this.bare(p.x, p.z) > 0.3) return
     }
-    const source = models[name]
-    const { p, f, c } = stageTree(name) ?? source
-    const cs = Math.cos(yaw) * scale,
-      sn = Math.sin(yaw) * scale
-    const mapped = new Map<number, number>()
-    const light = this.glow
-    for (let i = 0; i < f.length; i += 4) {
-      const col = f[i + 3]
-      for (let j = 0; j < 3; j++) {
-        const point = f[i + j],
-          key = point * c.length + col
-        let index = mapped.get(key)
-        if (index === undefined) {
-          index = this.pos.length / 3
-          mapped.set(key, index)
-          this.glow =
-            'parts' in source && source.parts.some((part) => point >= Number(part[1]) && point < Number(part[2]))
-              ? 1.15
-              : light
-          const at = point * 3
-          this.vertex(x + cs * p[at] + sn * p[at + 2], y + scale * p[at + 1], z - sn * p[at] + cs * p[at + 2], '#' + c[col])
-        }
-        this.indices.push(index)
-      }
+    let shape = shapes.get(name)
+    if (!shape) shapes.set(name, (shape = compileShape(name)))
+    const { corners, indices } = shape
+    const cs = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale
+    const base = this.pos.length / 3
+    const m = this.move
+    const still = m[6] === 0 && !m[0] && !m[1] && !m[2]
+    for (let i = 0; i < corners.length; i += 10) {
+      const px = corners[i], pz = corners[i + 2]
+      this.pos.push(x + cs * px + sn * pz, y + scale * corners[i + 1], z - sn * px + cs * pz)
+      this.colors.push(corners[i + 3], corners[i + 4], corners[i + 5])
+      const leaf = still && corners[i + 7]
+      if (leaf) this.excursion.push(corners[i + 8], corners[i + 9], 0, 0)
+      else this.excursion.push(m[0], m[1], m[2], m[3])
+      this.action.push(m[4], corners[i + 6] ? 1.15 : this.glow, leaf || m[6], m[7])
     }
-    this.glow = light
+    for (let i = 0; i < indices.length; i++) this.indices.push(base + indices[i])
   }
 
   tri(a: Vec, b: Vec, c: Vec, col: string) {

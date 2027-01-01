@@ -1,3 +1,5 @@
+import { timberFinish } from './timber'
+import { RidgeCover } from './ridge-cover'
 import { branchTile } from './branch-tile'
 import { galleryShift } from '../../portet-profile'
 import { balconyColours, cafeFront, cafeTable } from './village-frontages'
@@ -11,7 +13,7 @@ import { markWindows } from './village-glass'
 import { markFinishes } from './village-finishes'
 import { detailedBuilding, hasJoinery } from './architecture'
 import { groveModel } from './grove-model'
-import { canopyMaterial, paintCrown, tintStand, weatherSpruce } from './canopy-light'
+import { canopyPair, paintCrown, tintStand, weatherSpruce } from './canopy-light'
 import { StageBox } from '../../stage-box'
 import { clipBatch, clipRibbon, indexStageModel } from './tour-visibility'
 import { champsElysees } from './champs-elysees'
@@ -38,6 +40,7 @@ import { farTree, treeModel } from './tree-models'
 import { landmarkModel, type Landmark } from './landmark-models'
 import { canopyScale } from '@terrae/engine/simulation'
 import * as THREE from 'three'
+import { PlacementGroup } from './placement-group'
 import { countrySites } from '@terrae/engine/scene-kit'
 import { rangeAir } from '@terrae/engine/scene-kit'
 import { mountainLight } from '@terrae/engine/scene-kit'
@@ -59,7 +62,7 @@ import { rideModel } from './world-model'
 import { treeCoverage } from '@terrae/engine/scene-kit'
 import { makeToon, seeded, tintWhiteOnly, vnoise } from '@terrae/engine/scene-kit'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
-import { heroMaterial } from './hero-material'
+import { chippedStone, heroMaterial, roadsideStone } from './hero-material'
 import type { SharedMats } from '@terrae/engine/scene-kit'
 
 const PALETTE = {
@@ -297,14 +300,13 @@ export function scenicLandscape(
   rangeAir(alpine || jura || ridgePass ? mountainLight(land, track.baseAlt) : land)
   const terrainPaint = biome && paintHillsides(land, biome)
   const site = typeof setting === 'object' ? tourSites[setting.landmark] : undefined
-  const branchPaint = site ? branchTile() : undefined
+  const branchPaint = site ? branchTile(city ? 'broadleaf' : 'needles') : undefined
   const paintLeaves = branchPaint ?? (terrainPaint || undefined)
-  const leaves = canopyMaterial(toon, true, paintLeaves, city)
-  const solidLeaves = canopyMaterial(toon, false, paintLeaves, city)
-  leaves.userData.fullCoverage = solidLeaves
+  const { leaves, solidLeaves } = canopyPair(toon, paintLeaves, city)
   // The hero landforms keep half the distance fog: crisp painted ranges as in the concept frames, still a touch of air
   const hero = heroMaterial(toon, false, terrainPaint || undefined)
-  const vergeStone = site && boulders ? heroMaterial(toon, false, terrainPaint || undefined, true) : undefined
+  const wood = terrainPaint && timberFinish(withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true))), terrainPaint)
+  const vergeStone = heroMaterial(toon, false, terrainPaint || undefined, true)
   const HEROES = new Set<string>(['crag', 'boulder', 'aiguilles', 'snowrange', 'escarpment', 'monolith', 'mesa', 'red-dome', 'sandstone-rim', 'towers', 'falaise', 'cingles'])
   const monument = typeof setting === 'object' ? setting.landmark : undefined
   const stand = monument && stageFlora[monument]
@@ -341,7 +343,7 @@ export function scenicLandscape(
     alloy: new THREE.CylinderGeometry(.5,.5,1,10).rotateZ(Math.PI/2),
     drum: new THREE.CylinderGeometry(.5,.5,1,16),
     box: site ? new StageBox() : new THREE.BoxGeometry(),
-    rock: new THREE.DodecahedronGeometry(1),
+    rock: chippedStone(),
     palm: groveModel('palm'),
     margallo: rideModel('margallo'),
     xiringuito: rideModel('xiringuito'),
@@ -460,14 +462,16 @@ export function scenicLandscape(
       indexStageModel(shapes[shape])
     }
   }
+  weatherSpruce(shapes.fir)
   if (shadowFrustum || site) {
     if (site) {
       indexStageModel(shapes.fan)
       indexStageModel(shapes['cafe-front'])
       indexStageModel(shapes['cafe-tables'])
       indexStageModel(shapes['balcony-colours'])
+      for (const shape of ['rail', 'pot', 'lamp'] as const) indexStageModel(shapes[shape])
     }
-    for (const shape of ['walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock'] as const) {
+    for (const shape of ['walker', 'fir', 'spruce', 'shrub', 'hedge', 'holm-oak', 'broadleaf', 'poplar', 'parasol', 'chalet', 'rock', 'boulder', 'crag', 'cow'] as const) {
       indexStageModel(shapes[shape])
     }
   }
@@ -1127,7 +1131,7 @@ export function scenicLandscape(
   function flush(parent: THREE.Group, mid?: number) {
     for (const [shape, props] of batch) {
       const tree = ['oak-far', 'jura-spruce-far', 'arolla', 'jura-spruce', 'wind-larch', 'parasol-far', 'parasol', 'cypress', 'spruce', 'beech', 'broadleaf', 'gum', 'ghost-gum-far', 'palm', 'olive', 'holm-oak', 'fir', 'poplar'].includes(shape)
-      const material = vergeStone && shape === 'boulder' ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
+      const material = wood && shapes[shape].hasAttribute('aTimber') ? wood : roadsideStone(shape) ? vergeStone : HEROES.has(shape) ? hero : shape === 'spinifex' ? tussocks : tree ? leaves : shapes[shape].hasAttribute('color') ? painted : lit
       const geometry = distantFir && shape === 'fir' && far.has(parent) ? distantFir : shapes[shape]
       const surfaceMaterial = shape === 'alloy' ? metal
         : shape === 'village-paving' ? (paving ??= pavingStones(withCloudShadow(toon({}, true)), contacts.footprint))
@@ -2507,7 +2511,7 @@ export function scenicLandscape(
   }
   for (const [start, end] of blocks) {
     const group = new THREE.Group()
-    const farGroup = new THREE.Group()
+    const farGroup = new PlacementGroup()
     far.add(farGroup)
     sectors.push({ group, mid: start + span / 2, far: farGroup })
     root.add(group, farGroup)
@@ -2711,6 +2715,7 @@ export function scenicLandscape(
     flush(avenueGroup)
   }
   climbs?.finish()
+  let ridgeCover: RidgeCover | undefined
   if (shadowFrustum) {
     const batches: THREE.InstancedMesh[] = []
     root.traverse(o => {
@@ -2722,11 +2727,20 @@ export function scenicLandscape(
       // All of these props are expressed in the instance buffer. The
       // batch itself stays at identity while the sector can still move.
       mesh.matrixAutoUpdate = false
-      clipBatch(mesh, shadowFrustum, casters)
+      const landform = HEROES.has(mesh.name)
+      // Only a continuous, static terrain grid can hide a distant cliff.
+      // Other landforms still get individual camera bounds.
+      const cliff = mesh.name === 'falaise' && offsets === OFFSETS && !updateTerrain && !circuit
+      if (cliff) {
+        const shoulder = dales ? 260 : -260
+        ridgeCover ??= new RidgeCover(ground, offsets.length, offsets.indexOf(0), offsets.indexOf(shoulder))
+      }
+      clipBatch(mesh, shadowFrustum, casters, landform, cliff ? ridgeCover : undefined)
     }
   }
   meadow?.set(root, vergeSites)
   return {
+    ridgeCover,
     stageAudience: circuit && climbs
       ? (s: number) => climbs.audienceAt(s + (s + RUNOUT >= hillEntry && s + RUNOUT < hillExit ? circuit.hillLap : 0))
       : climbs?.audienceAt,
@@ -2835,7 +2849,8 @@ export function scenicLandscape(
       paving?.dispose()
       contacts.dispose()
       hero.dispose()
-      vergeStone?.dispose()
+      if (wood) wood.dispose()
+      vergeStone.dispose()
       terrainPaint?.dispose()
       branchPaint?.dispose()
       world.remove(root)

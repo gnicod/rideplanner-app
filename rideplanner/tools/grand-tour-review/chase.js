@@ -1,3 +1,4 @@
+import { drawGaps } from '../ride-performance/metrics.mjs'
 import { parisCircuit } from '../../packages/terrae-worlds/src/shared-scene/paris-circuit'
 import { RIDE_THEME } from '../../src/components/world3d/ride-theme'
 import { jerseyPalette } from '../../packages/terrae-cycling/src/engine/jerseys'
@@ -124,7 +125,7 @@ window.snap = async (index, options = {}) => {
   // The display observer below can see only the latest draw in a refresh.
   // Keep the game clock too, so missed refreshes remain visible in both series.
   const rate = options.benchmark?.frameRate
-  const starts = [], submits = []
+  const starts = [], submits = [], skippedAt = []
   let measuring = false
   let audioProbe
   const setupStart = performance.now()
@@ -142,6 +143,9 @@ window.snap = async (index, options = {}) => {
     detail,
     quality: post,
     frameRate: rate ? () => rate : undefined,
+    onRideSkip: rate ? now => {
+      if (measuring) skippedAt.push(now)
+    } : undefined,
     onRideDraw: rate ? started => {
       if (measuring) {
         starts.push(started)
@@ -299,7 +303,10 @@ window.snap = async (index, options = {}) => {
         crowdBuffers.bytes += m.instanceMatrix.array.byteLength + m.instanceColor.array.byteLength
       })
       const gaps = times => times.slice(1).map((t, i) => t - times[i])
-      const pacing = rate ? { rate, starts: gaps(starts), submits: gaps(submits) } : undefined
+      const pacing = rate ? {
+        rate, starts: gaps(starts), submits: gaps(submits),
+        ...drawGaps(starts, submits, skippedAt),
+      } : undefined
       return { photo, pacing, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,
         field: { size: fieldSize, opponentsAtStart, opponentsAtEnd: opponents() },
         startup: { setupMs, firstDrawMs, warmup },

@@ -14,6 +14,14 @@ export function rideDisplay(gpu: string, renderer: THREE.WebGLRenderer) {
   return {
     resolution,
     get sceneHeight() { return sceneHeight },
+    // Send commands before a deliberately skipped refresh. The HD 620
+    // showed fewer long gaps at 1.12 MP, but more at 1.44 MP. Leave
+    // larger canvases on the normal submission path. No GPU wait.
+    submit(limited: boolean) {
+      if (!limited || !resolution.integrated) return
+      const canvas = renderer.domElement
+      if (canvas.width * canvas.height <= 1_120_000) renderer.getContext().flush()
+    },
     resize(w: number, h: number, cap: number, auto: boolean, themed: boolean, post: PostPipeline) {
       const ratio = resolution.ratio(w, h, cap, auto)
       const output = auto && themed && post.sceneTarget() ? presentation.ratio(w, h, cap, true) : ratio
@@ -27,6 +35,32 @@ export function rideDisplay(gpu: string, renderer: THREE.WebGLRenderer) {
       post.setSize(w, h, ratio)
     },
   }
+}
+
+// The two axis choices straddle FXAA's edge searches. Select the step
+// and distances directly, retaining the exact sample positions and tie
+// rule. Leave both blocks alone if the upstream shader changes either.
+function edgeAxis(source: string) {
+  const turn = source.indexOf('if (e.isHorizontal) {')
+  const limit = source.indexOf('float edgeLuminance =', turn)
+  const span = source.indexOf('if ( e.isHorizontal ) {', limit)
+  const end = source.indexOf('float shortestDistance;', span)
+  if (turn < 0 || limit <= turn || span <= limit || end <= span) return source
+  const step = source.slice(turn, limit).replace(/\s+/g, '')
+  const distance = source.slice(span, end).replace(/\s+/g, '')
+  if (
+    step !== 'if(e.isHorizontal){uvEdge.y+=e.pixelStep*0.5;edgeStep=vec2(texSize.x,0.0);}' +
+      'else{uvEdge.x+=e.pixelStep*0.5;edgeStep=vec2(0.0,texSize.y);}' ||
+    distance !== 'if(e.isHorizontal){pDistance=puv.x-uv.x;nDistance=uv.x-nuv.x;}' +
+      'else{pDistance=puv.y-uv.y;nDistance=uv.y-nuv.y;}'
+  ) return source
+  return source.slice(0, turn) + `
+    uvEdge += e.isHorizontal ? vec2(0., e.pixelStep * .5) : vec2(e.pixelStep * .5, 0.);
+    edgeStep = e.isHorizontal ? vec2(texSize.x, 0.) : vec2(0., texSize.y);
+  ` + source.slice(limit, span) + `
+    pDistance = e.isHorizontal ? puv.x - uv.x : puv.y - uv.y;
+    nDistance = e.isHorizontal ? uv.x - nuv.x : uv.y - nuv.y;
+  ` + source.slice(end)
 }
 
 // Three's FXAA can reject a flat pixel using only the centre and the
@@ -48,7 +82,7 @@ export function deferDiagonals(source: string) {
   if (lines.length !== 4 || !['ne', 'nw', 'se', 'sw'].every((key, i) =>
     lines[i].trim().startsWith(`l.${key} = SampleLuminance( tex2D, texSize, uv,`))) return source
   if (/\bl\.(ne|nw|se|sw)\b/.test(source.slice(end, helper))) return source
-  return (source.slice(0, start) + source.slice(end))
+  return edgeAxis(source.slice(0, start) + source.slice(end))
     .replace(blend, taps.replace(/\bl\./g, 'luminance.') + blend)
     .replace(sample, 'return textureLod( tex2D, uv, 0.0 );')
 }
@@ -125,10 +159,9 @@ export class StageWater {
 
   track(material: THREE.ShaderMaterial) {
     const before = material.onBeforeRender
-    const water = this
-    material.onBeforeRender = function (...args) {
-      water.drawn = true
-      before.apply(this, args)
+    material.onBeforeRender = (...args) => {
+      this.drawn = true
+      before.apply(material, args)
     }
   }
 }
@@ -204,6 +237,22 @@ export function groupGradeSamples(source: string) {
         float clCenL = dot(centre, LUMA);`)
 }
 
+// These smoothsteps never overlap. In the midtones both weights
+// are zero, so neither tint needs normalising. Match the entire block
+// to leave blends with different cutoffs or ordering alone.
+const splitTone = `vec3 st = shadowTint / max(dot(shadowTint, LUMA), 0.01);
+  vec3 ht = highlightTint / max(dot(highlightTint, LUMA), 0.01);
+  col = mix(col, l * st, (1.0 - smoothstep(0.02, 0.32, l)) * 0.12);
+  col = mix(col, l * ht, smoothstep(0.5, 1.0, l) * 0.12);`
+
+const activeTint = `if (l < 0.32) {
+    vec3 st = shadowTint / max(dot(shadowTint, LUMA), 0.01);
+    col = mix(col, l * st, (1.0 - smoothstep(0.02, 0.32, l)) * 0.12);
+  } else if (l > 0.5) {
+    vec3 ht = highlightTint / max(dot(highlightTint, LUMA), 0.01);
+    col = mix(col, l * ht, smoothstep(0.5, 1.0, l) * 0.12);
+  }`
+
 // The common combine shader contains eight art styles. The selected style
 // is stable for a ride. A literal lets the driver discard unreachable
 // branches (including their texture reads) on both desktop and mobile.
@@ -241,7 +290,7 @@ export function specializeGrade(material: THREE.ShaderMaterial, water?: StageWat
     if (mode === 6) {
       const ride = separateDistantAir(next)
       if (ride !== next) {
-        next = ride.replace(scalarChecks, parallelChecks)
+        next = ride.replace(scalarChecks, parallelChecks).replace(splitTone, activeTint)
         if (all) next = groupGradeSamples(next)
       }
     }
@@ -305,6 +354,18 @@ export function prepareRidePost(
         if (material.uniforms.aoTaps && buffer.texture.type === THREE.HalfFloatType)
           buffer.texture.format = THREE.RedFormat
         if (material.uniforms.uThemeMode) buffer.depthBuffer = false
+      }
+      // God rays store a scalar mask. The pass may be dormant at noon,
+      // but its target is already bound to the combine shader. Prepare
+      // it here so a turn towards the sun needs no depth or spare channels.
+      const rays = material.uniforms.tRays?.value
+      if (rays instanceof THREE.Texture && rays.type === THREE.UnsignedByteType &&
+          rays.format === THREE.RGBAFormat && rays.renderTarget instanceof THREE.WebGLRenderTarget &&
+          rays.renderTarget !== target && !rays.renderTarget.depthTexture && !rays.renderTarget.stencilBuffer &&
+          material.fragmentShader.includes('texture2D(tRays, vUv).r') &&
+          material.fragmentShader.match(/\btRays\b/g)?.length === 2) {
+        rays.format = THREE.RedFormat
+        rays.renderTarget.depthBuffer = false
       }
       if (material.uniforms.aoTaps) material.fragmentShader = creaseLoop(material.fragmentShader)
       if (material.uniforms.tDiffuse && material.uniforms.resolution)

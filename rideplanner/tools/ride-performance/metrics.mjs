@@ -87,3 +87,36 @@ export function displayedIntervals(events) {
     throw Error('Missing or ambiguous display events in the ride sample')
   return times.slice(1).map((t, i) => (t - times[i]) / 1000)
 }
+
+// Each gap between submissions is the wait after the last submission plus
+// the work in this draw. Use the original timestamps. Subtracting separate
+// percentiles would combine unrelated frames. GPU execution can continue
+// after submission, so measure actual presentation independently.
+export function drawGaps(starts, submits, skippedAt = []) {
+  if (starts.length !== submits.length) throw Error('Unpaired draw samples')
+  const work = [], wait = [], slow = [], skipped = [], firstRefresh = []
+  // The trace can begin or end with a partial interval. Count only
+  // callbacks between paired draws, in their original wall-clock order.
+  for (let i = 0; i < skippedAt.length; i++) {
+    if (!Number.isFinite(skippedAt[i]) || (i > 0 && skippedAt[i] < skippedAt[i - 1])) throw Error('Invalid refresh order')
+  }
+  let cursor = 0
+  while (cursor < skippedAt.length && skippedAt[cursor] < starts[0]) cursor++
+  for (let i = 0; i < starts.length; i++) {
+    const ms = submits[i] - starts[i]
+    if (!Number.isFinite(ms) || ms < 0) throw Error('Invalid draw duration')
+    work.push(ms)
+    if (!i) continue
+    const idle = starts[i] - submits[i - 1]
+    if (!Number.isFinite(idle) || idle < 0) throw Error('Overlapping draws')
+    const first = cursor
+    while (cursor < skippedAt.length && skippedAt[cursor] < starts[i]) cursor++
+    if (first < cursor && skippedAt[first] < submits[i - 1]) throw Error('Refresh inside a draw')
+    skipped.push(cursor - first)
+    firstRefresh.push(first === cursor ? idle : skippedAt[first] - submits[i - 1])
+    wait.push(idle)
+    const gap = submits[i] - submits[i - 1]
+    if (gap > 50) slow.push({ index: i, at: starts[i] - starts[0], gap, wait: idle, work: ms })
+  }
+  return { work, wait, slow, skipped, firstRefresh }
+}

@@ -7,6 +7,7 @@ import { seeded } from '@terrae/engine/scene-kit'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { banks, crowdBanks, type Stage } from './tour-banks'
 import { camper } from './tour-camper'
+import { indexStageModel } from './tour-visibility'
 import { climbPaint, fanArt, silk } from './tour-paint'
 import { flagHeight, flagStaff, plantFlag } from './tour-wind'
 import { runners } from './tour-runners'
@@ -67,6 +68,7 @@ export function tourClimbs(road: Roadside) {
   const savoy = key === 'gt-saisies' || key === 'gt-sallanches' || key === 'gt-colombier'
   const flags = [0, 5, 1, 5, 0, 1, pink ? 6 : 4, basque ? 2 : savoy ? 3 : 6, basque ? 2 : pink ? 0 : 7]
   const vans = pass ? camper() : undefined
+  if (vans) indexStageModel(vans)
   const markings = climbPaint(key, total)
   const art = fanArt(key, track, road.floor, markings)
   const { map, home, visitors } = art.fabric
@@ -95,6 +97,7 @@ export function tourClimbs(road: Roadside) {
     const mesh = new THREE.InstancedMesh(g, m, items.length)
     mesh.name = name
     mesh.userData.caster = true
+    if (g === vans) mesh.userData.sharedCaster = true
     items.forEach((v, i) => {
       mesh.setMatrixAt(i, v.matrix)
       mesh.setColorAt(i, tint.set(v.colour))

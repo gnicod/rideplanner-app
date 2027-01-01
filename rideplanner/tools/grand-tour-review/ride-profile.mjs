@@ -1,6 +1,6 @@
 // Diagnostic run only. The driver can change its scheduling under timer
 // queries. Always measure FPS separately, with GPU_PROFILE unset.
-// Open worlds already own the elapsed-query target for resolution control.
+// Automatic resolution can own the elapsed-query target. Use fixed effects for mixed runs.
 export function profileRide(renderer, scene) {
   const gl = renderer.getContext()
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')

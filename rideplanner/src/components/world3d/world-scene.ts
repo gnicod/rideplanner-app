@@ -7,7 +7,7 @@ import { prepareRidePost, pacingSample, rideDisplay, StageWater } from './ride-p
 import { stageAsphalt } from './stage-asphalt'
 import { directView } from './direct-view'
 import { RIDE_THEME } from './ride-theme'
-import { RideShadows, prepareRiderShadows, sunTarget, useDepthClear } from './ride-shadows'
+import { RideShadows, prepareRiderShadows, SunCoverage, sunTarget, installDepthClear } from './ride-shadows'
 import { ShadowBounds } from './shadow-bounds'
 import { SceneryRoot } from './scenery-root'
 import { SceneryDraws } from './scenery-draws'
@@ -52,7 +52,7 @@ import { buildTraffic } from '../../../packages/terrae-cycling/riders'
 // terrain mesh per chunk, one far layer, road/houses/trees in culled cells, a cap on houses and
 // trees per chunk and tier, no shadows but the rider's, pixel ratio capped.
 
-import { scenicLandscape, openWorldLandscape, SCENIC_FOG, scenicDaylight } from '../../../packages/terrae-worlds/scenery'
+import { roadGround, scenicLandscape, openWorldLandscape, SCENIC_FOG, scenicDaylight } from '../../../packages/terrae-worlds/scenery'
 import { livingWeek } from '../../lib/free-ride/living-week'
 import { nightOfSpec, nightWeather, v2NightLightForSpec, ShaderWarm, snapShadowCentre, type CameraMode } from '@terrae/engine/graphics'
 import { BodyMeter, BUDGET_FLOOR_MS, FRAME_TARGET_MS, type RoutePoint, hiresTemplate, setEngineDebug } from '@terrae/engine/core'
@@ -140,6 +140,8 @@ export interface WorldOptions extends BaseOptions {
   frameRate?: () => RideFrameRate
   /** Optional benchmark clock, before the next browser refresh. */
   onRideDraw?: (started: number) => void
+  /** Benchmark only. Wall time of a refresh declined by the frame limiter. */
+  onRideSkip?: (now: number) => void
   tvAlways?: () => boolean
   riderKit?: RiderKit
   scenic?: ScenicStyle
@@ -476,7 +478,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 })
     sun.shadow.camera.updateProjectionMatrix()
   }
-  const restoreClear = useDepthClear(renderer, sun.shadow, covered)
+  const coverage = new SunCoverage()
+  const restoreClear = installDepthClear(renderer, sun.shadow, covered, coverage)
   shadowBox(det)
   sun.shadow.bias = stageSky ? -0.00014 : opts.openWorld || broadcast ? -0.00017 : -0.0006
   sun.shadow.normalBias = stageSky ? 0.043 : opts.openWorld || broadcast ? 0.055 : 0.10
@@ -551,7 +554,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     },
   }
 
-  if (typeof opts.scenic === 'object' && opts.scenic.landmark?.startsWith('gt-')) own(stageAsphalt(mats.ourBase))
+  // The asphalt and sky belong to the ride renderer. Keep local weather,
+  // biomes and route-specific landmarks independent of the surface style.
+  const detailedRide = !!stageSky || theme === RIDE_THEME
+  if (detailedRide) {
+    const biome = opts.openWorld?.world.def.id ?? (typeof opts.scenic === 'object' ? opts.scenic.biome : opts.scenic)
+    own(stageAsphalt(mats.ourBase, mats.ourOver, roadGround(biome)))
+  }
   // One material tag for procedural foliage leaf textures without touching bareCrowns source
   mats.tree.userData.isFoliage = true
   const tiles = new TileStore(route.proj, opts.endpoints)
@@ -659,8 +668,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
   const stretches = env.stretches
   const world = new SceneryRoot()
-  const stageLighting = stageSky ? new StageLighting(theme === RIDE_THEME) : undefined
-  const cloudCoverage = resolution.integrated ? null : new CloudCoverage()
+  const lighting = new StageLighting(theme === RIDE_THEME)
+  const cloudCoverage = new CloudCoverage()
   const shadows = new RideShadows()
   const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
   // Only for cameras that refresh the sun map on every render.
@@ -680,12 +689,18 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let entries: Array<{ s: number; name: string }> = []
   let farLayer: FarLayer | null = null
   scene.onBeforeRender = (_renderer, _scene, activeCamera) => {
+    // Adaptive free rides can retain this map for the following camera.
+    coverage.camera = opts.openWorld && governor.auto ? null : activeCamera
     if (stageWater) stageWater.drawn = false
     farLayer?.prepareDraw?.(activeCamera)
     casters?.update(activeCamera, sunDir)
+    if (landscape && 'ridgeCover' in landscape) landscape.ridgeCover?.begin(activeCamera)
     draws.begin(activeCamera, display.sceneHeight)
   }
-  scene.onAfterRender = () => draws.end()
+  scene.onAfterRender = () => {
+    coverage.camera = null
+    draws.end()
+  }
   let climbSigns: ReturnType<typeof buildClimbSigns> | null = null
   // The OSM extras (extras-source.ts) come piece by piece (30 km, from the start): a chunk built
   // before its piece got in gets its extras when it does
@@ -867,7 +882,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let cloudX = 0
   let cloudZ = 0
   const cover = stageSky ? stageSky.cover : skyInfo ? cloudCover(skyInfo, monthForPick(season, skyAt[1]), season) : 1
-  const clouds = makeClouds(track, toon, cover, det.tier === 'epic', opts.openWorld || stageSky ? 'cumulus' : false, true)
+  const clouds = makeClouds(track, toon, cover, det.tier === 'epic', opts.openWorld || detailedRide ? 'cumulus' : false, true)
   // The shade of the clouds overhead follows the same cover (a near-empty desert sky casts little);
   // real weather sets it from its cloud cover, none under a sky with no sun to cast it
   const applyWeatherShade = () => {
@@ -878,7 +893,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     CLOUD_SHADOW.csCover.value = !weather ? 0.6 * cover : weather.sky === 'clear' || weather.sky === 'partly' ? Math.min(0.9, weather.cloud) : 0
   }
   applyWeatherShade()
-  if (stageSky) lightCumulus(clouds)
+  const layerBanks = detailedRide ? lightCumulus(clouds) : undefined
   own(clouds.geometry)
   own(clouds.material as THREE.Material)
   // Opaque foreground and terrain already have depth by this point.
@@ -906,7 +921,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const rider: Rider = makeRider(toon, gd.hiPolyRiders ? 2.5 : 1, opts.riderKit, broadcast ? 'player' : undefined)
   scene.add(rider.group)
   const dossard = stageSky ? playerDossard(rider.group) : undefined
-  prepareRiderShadows(rider.group)
+  const riderInk = prepareRiderShadows(rider.group, detailedRide)
   // The ghost riders: one draw each, no shadow (ghost-scene.ts)
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
@@ -1024,8 +1039,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       // Touch phones on low detail: only the rider casts
       o.castShadow = on && !!o.userData.caster && (allCasters || isRiderPart(o))
       shadows.prepare(o)
-      cloudCoverage?.prepare(o.material)
-      stageLighting?.prepare(o.material)
+      cloudCoverage.prepare(o.material)
+      lighting.prepare(o.material)
     })
   }
   // Anisotropic filtering on every material texture by detail level (capped by the GPU)
@@ -1846,7 +1861,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // performance.now(), not the rAF timestamp: some engines hand rAF a different clock,
     // and a negative step froze the HUD. Clamped to [0, 50 ms]
     const now = performance.now()
-    if (!pacer.due(now, visible && readyOnce && !state.paused && !waiting && !state.finished)) return
+    const riding = visible && readyOnce && !state.paused && !waiting && !state.finished
+    if (!pacer.due(now, riding)) {
+      opts.onRideSkip?.(now)
+      return
+    }
     const rawMs = now - last
     const dt = Math.max(0, Math.min(0.05, rawMs / 1000))
     last = now
@@ -1919,7 +1938,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     cloudX += WIND_UNIFORMS.windDir.value.x * dt * waterTimeScale(reducedMotion) * CLOUD_DRIFT_MS * WIND_UNIFORMS.windK.value
     cloudZ += WIND_UNIFORMS.windDir.value.y * dt * waterTimeScale(reducedMotion) * CLOUD_DRIFT_MS * WIND_UNIFORMS.windK.value
     clouds.position.set(cloudX, 0, cloudZ)
-    clouds.setBanks?.({
+    const banks = clouds.setBanks?.({
       // Two TV lenses can look in opposite directions. Keep the union
       // for that pass, and trim only the draw list for single cameras.
       camera: tv.duelActive() ? undefined : camera,
@@ -1933,8 +1952,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       offX: cloudX,
       offZ: cloudZ,
     })
+    layerBanks?.(banks ?? 0)
     updateCloudShadows(clouds.active, clouds.activeCount, sunDir, rider.group.position.y, rider.group.position.x, rider.group.position.z, CLOUD_SHADOW_K, clouds.position.x, clouds.position.z)
-    cloudCoverage?.update(rider.group.position.x, rider.group.position.z)
     skyline.update(camera)
     const range = visibilityScale(weather?.sky)
     if (visibility !== range) {
@@ -1974,6 +1993,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // Thinner air up high: the far ranges stay clearer from a col than from the valley
     post.setAir(airStretch(camera.position.y + track.baseAlt) * introAir)
     CLOUD_SHADOW.csDrift.value.set(-clouds.position.x, -clouds.position.z)
+    cloudCoverage.update(rider.group.position.x, rider.group.position.z, rider.group.position.y, sunDir)
     if (Math.abs(state.s - trafficAt) > 200) trafficRoads()
     cull()
     // Shadow camera on the rider in chase, or on the drone look target across towns/marinas
@@ -1993,7 +2013,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // refreshes both the rider and the trees, even at a standstill.
     if (opts.openWorld) {
       const adaptive = governor.auto && (resolution.underPressure || detailBudget?.underPressure || (resolution.integrated && governor.frameMs > 27))
-      reuseShadow = adaptive && !reuseShadow && !!sun.shadow.map && state.cam === 'chase' &&
+      reuseShadow = adaptive && !coverage.cropped && !reuseShadow && !!sun.shadow.map && state.cam === 'chase' &&
         lastShadow.distanceToSquared(shTarget) < .34 ** 2 && lastSun.distanceToSquared(sunDir) < .000001
       sun.shadow.autoUpdate = !reuseShadow
       if (!reuseShadow) {
@@ -2077,6 +2097,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const budget = Math.max(BUDGET_FLOOR_MS, Math.min(STREAM_BUDGET_MS, FRAME_TARGET_MS - bodyMeter.ms))
     const ms = landscape || waiting ? 0 : stream.tick(boost ? LOAD_BUDGET_MS : budget)
     frameStats.maxStreamMs = Math.max(frameStats.maxStreamMs, ms)
+    display.submit(pacer.limited)
     opts.onRideDraw?.(now)
     const sample = frames.draw(now)
     if (sample) {
@@ -2289,7 +2310,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     setTheme: (th) => {
       FX.facet.value = facetShareOf(th)
       setFxStyle(styleModeOf(th))
-      stageLighting?.setActive(th === RIDE_THEME)
+      lighting.setActive(th === RIDE_THEME)
       post.setTheme(th)
       refreshGrade?.()
       canvas.dataset.theme = th
@@ -2381,6 +2402,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       farLayer?.dispose()
       tiles.dispose()
       dossard?.dispose()
+      riderInk?.dispose()
       rider.dispose()
       ghosts.dispose()
       racers.dispose()

@@ -1,16 +1,17 @@
+import { CameraInstances, crownTips, stageDepth } from '../../../packages/terrae-worlds/scenery'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
-import { useFacingInstances } from './facing-instances'
+import { useFacingInstances as attachFacingInstances } from './facing-instances'
 
 // World tiles and course sectors own their own animation, LOD and culling.
 // Once Three has accepted a stand, submit it together with the other visible
-// stands of the same model. Keep the unmodified sources for the light's view.
+// stands of the same model. The light collects a separate set of pages
+// from the original casters after their own visibility and animation tests.
 const pageSize = 1024
-const identity = new THREE.Matrix4()
 type Mesh = THREE.InstancedMesh
 type Geometry = THREE.BufferGeometry
-type Slot = { id: number; offset: number; count: number; matrices: number; colors: number; fade: number }
+type Slot = { id: number; revision: number; offset: number; count: number; matrices: number; colors: number; fade: number }
 
 // Per-stand aFade is the only attribute with a different value across views
 // of one tree model. Every other attribute must be the same buffer.
@@ -41,6 +42,81 @@ function depthMaterial(surface: THREE.MeshLambertMaterial) {
   return depth
 }
 
+// The instance offsets live in the draw's local frame. On long rides
+// the world origin moves by kilometres while the camera stays near zero.
+// Subtract that translation once per page. Only rotated or scaled parents
+// need the full horizontal projection of each trunk or wall.
+function distanceXZ2(a: THREE.InstancedBufferAttribute['array'], i: number, x: number, z: number, m: THREE.Matrix4['elements'] | null) {
+  let dx = a[i] - x, dz = a[i + 2] - z
+  if (m) {
+    dx = m[0] * a[i] + m[4] * a[i + 1] + m[8] * a[i + 2] - x
+    dz = m[2] * a[i] + m[6] * a[i + 1] + m[10] * a[i + 2] - z
+  }
+  return dx * dx + dz * dz
+}
+
+// The shader folds shoots into their trunk at 49 m. Leave a metre
+// for floating-point rounding in the GPU's world coordinates. A bend
+// can put nearby firs at both ends of a page with distant ones between.
+function drawTips(draw: Mesh, detail: Geometry, eye: THREE.Vector3) {
+  const tips = new THREE.InstancedMesh(detail, draw.material, 0)
+  tips.name = 'Fir shoots'
+  tips.matrixAutoUpdate = tips.matrixWorldAutoUpdate = false
+  tips.matrixWorld = draw.matrixWorld
+  tips.renderOrder = draw.renderOrder
+  const indices = new Uint32Array(draw.instanceMatrix.count)
+  let packed = false, matrices = -1, colors = -1
+  tips.intersectsFrustum = () => {
+    if (!Number.isFinite(eye.x)) return false
+    const m = draw.matrixWorld.elements
+    const x = eye.x - m[12], z = eye.z - m[14]
+    const basis = m[0] === 1 && m[10] === 1 && !m[2] && !m[4] && !m[6] && !m[8] ? null : m
+    const a = draw.instanceMatrix.array
+    let count = 0, from = tips.count
+    for (let i = 0; i < draw.count; i++) {
+      if (distanceXZ2(a, i * 16 + 12, x, z, basis) > 50 * 50) continue
+      if (indices[count] !== i) {
+        indices[count] = i
+        from = Math.min(from, count)
+      }
+      count++
+    }
+    if (!count) return false
+    // Borrow the page until the first gap. Then keep our own attributes
+    // until disposal so the renderer can reuse their GPU buffers.
+    if (!packed && indices[count - 1] + 1 === count) {
+      tips.instanceMatrix = draw.instanceMatrix
+      tips.instanceColor = draw.instanceColor
+    } else {
+      if (!packed) {
+        tips.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(a.length), 16).setUsage(THREE.DynamicDrawUsage)
+        if (draw.instanceColor)
+          tips.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(draw.instanceColor.array.length), 3).setUsage(THREE.DynamicDrawUsage)
+        packed = true
+      }
+      if (matrices !== draw.instanceMatrix.version || colors !== (draw.instanceColor?.version ?? -1)) from = 0
+      if (from < count) {
+        const color = draw.instanceColor?.array
+        for (let i = from; i < count; i++) {
+          const j = indices[i]
+          tips.instanceMatrix.array.set(a.subarray(j * 16, j * 16 + 16), i * 16)
+          if (color) tips.instanceColor!.array.set(color.subarray(j * 3, j * 3 + 3), i * 3)
+        }
+        dirtyInstances(tips.instanceMatrix, from, count - from)
+        if (tips.instanceColor) dirtyInstances(tips.instanceColor, from, count - from)
+        matrices = draw.instanceMatrix.version
+        colors = draw.instanceColor?.version ?? -1
+      }
+    }
+    tips.receiveShadow = draw.receiveShadow
+    tips.count = count
+    tips.boundingSphere = draw.boundingSphere
+    return true
+  }
+  draw.add(tips)
+  draw.addEventListener('dispose', () => tips.dispose())
+}
+
 function sceneryDepth(
   draw: Mesh,
   surface: THREE.MeshLambertMaterial,
@@ -62,66 +138,44 @@ function sceneryDepth(
   cover.renderOrder = draw.renderOrder - 0.001
   cover.intersectsFrustum = () => {
     if (!Number.isFinite(eye.x) || draw.material !== surface || surface.wireframe) return false
+    if (
+      surface.alphaMap || surface.transparent || surface.alphaTest || surface.alphaHash ||
+      !surface.visible || !surface.depthWrite || !surface.depthTest || surface.depthFunc !== THREE.LessEqualDepth ||
+      surface.polygonOffset || surface.side !== THREE.FrontSide || surface.clippingPlanes
+    ) return false
+    // A single supporter next to the rider can fill the frame. Only
+    // replay opaque geometry and borrow the current buffers after the
+    // directional buckets have grown and the camera has culled them.
     let count = draw.count
-    if (!canopy) {
-      // A single supporter next to the rider can fill the frame. Only
-      // replay opaque geometry and borrow the current buffers after the
-      // directional buckets have grown and the camera has culled them.
-      if (
-        draw.count < (house || crowd ? 1 : 768) ||
-        surface.alphaMap ||
-        surface.transparent ||
-        surface.alphaTest ||
-        surface.alphaHash ||
-        !surface.visible ||
-        !surface.depthWrite ||
-        !surface.depthTest ||
-        surface.depthFunc !== THREE.LessEqualDepth ||
-        surface.polygonOffset ||
-        surface.side !== THREE.FrontSide ||
-        surface.clippingPlanes
-      )
-        return false
-      // At street level a single house can cover a quarter of the
-      // image. Test for a nearby wall before repeating the vertex pass.
-      if (house) {
-        const a = draw.instanceMatrix.array
-        let close = false
-        for (let i = 12; i < draw.count * 16; i += 16) {
-          const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-          if (dx * dx + dz * dz < 45 * 45) {
-            close = true
-            break
-          }
-        }
-        if (!close) return false
-      }
-    } else {
-      // The front few firs can cover most of a valley even if the rest
-      // of the stand is distant. Use a short depth pass for that case.
-      if (draw.count < 3) return false
-      let nearby = 0, close = 0
+    if (count < (house || crowd || canopy ? 1 : 768)) return false
+    if (house || canopy) {
+      const m = draw.matrixWorld.elements
+      const basis = m[0] === 1 && m[10] === 1 && !m[2] && !m[4] && !m[6] && !m[8] ? null : m
+      const x = eye.x - m[12], z = eye.z - m[14]
       const a = draw.instanceMatrix.array
-      for (let i = 12; i < draw.count * 16; i += 16) {
-        const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-        const d2 = dx * dx + dz * dz
-        if (d2 < 24 * 24) close++
-        if (d2 < 65 * 65 && ++nearby >= 16 && draw.count >= 24) break
-      }
-      const dense = nearby >= 16 && draw.count >= 24
-      if (!dense && close < 3) return false
-      const reach2 = dense ? 96 * 96 : 46 * 46
-      // Only the foreground needs an occluder. Sectors usually arrive in
-      // road order, so trim the tail without sorting or changing buffers.
-      // Keep any distant trees interleaved by a bend. Every tree still
-      // writes depth and colour in the main pass and casts the same shadow.
-      if (draw.matrixWorld.equals(identity)) {
-        while (count > (dense ? 16 : 3)) {
-          const i = count * 16 - 4
-          const dx = a[i] - eye.x, dz = a[i + 2] - eye.z
-          if (dx * dx + dz * dz <= reach2) break
-          count--
+      if (house) {
+        let i = 12
+        while (i < count * 16 && distanceXZ2(a, i, x, z, basis) >= 45 * 45) i += 16
+        if (i >= count * 16) return false
+      } else {
+        // Even a lone tree close to the lens can cover most of a hillside.
+        // Track the last tree inside each reach as we count them. A bend
+        // can bring a later tree back into view after several distant ones.
+        let close = 0, nearby = 0, short = 0, long = 0
+        let nearest = Infinity
+        for (let j = 0; j < count; j++) {
+          const d2 = distanceXZ2(a, j * 16 + 12, x, z, basis)
+          if (d2 > 96 * 96) continue
+          long = j + 1
+          if (d2 < 65 * 65) nearby++
+          if (d2 > 46 * 46) continue
+          short = j + 1
+          if (d2 < 24 * 24) close++
+          nearest = Math.min(nearest, d2)
         }
+        if (nearby >= 16 && count >= 24) count = long
+        else if (close >= 3 || nearest < 18 * 18) count = short
+        else return false
       }
     }
     cover.instanceMatrix = draw.instanceMatrix
@@ -143,22 +197,29 @@ class DrawPage {
   private readonly fade?: THREE.InstancedBufferAttribute
   private readonly slots: Slot[] = []
   private used = 0
+  private reusable = 0
 
-  constructor(mesh: Mesh, material: THREE.MeshLambertMaterial, capacity: number) {
+  constructor(mesh: Mesh, model: Geometry, material: THREE.MeshLambertMaterial, capacity: number, shadow: boolean) {
     this.material = material
     const geo = new THREE.BufferGeometry()
-    for (const [key, attribute] of Object.entries(mesh.geometry.attributes)) {
+    for (const [key, attribute] of Object.entries(model.attributes)) {
       if (key === 'aFade') {
+        // Keep the layout for compatible(). Neither the sun nor the
+        // solid camera shader reads the per-stand transition mask.
+        if (shadow || material !== mesh.material) {
+          geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array([1]), 1, false, capacity))
+          continue
+        }
         this.fade = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage)
         geo.setAttribute(key, this.fade)
       } else geo.setAttribute(key, attribute)
     }
-    geo.setIndex(mesh.geometry.index)
+    geo.setIndex(model.index)
     const draw = (this.draw = new THREE.InstancedMesh(geo, material, capacity))
     draw.name = 'Scenery · ' + mesh.name
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
     draw.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    draw.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(
+    if (!shadow && mesh.instanceColor) draw.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(
       THREE.DynamicDrawUsage,
     )
     draw.frustumCulled = false
@@ -167,14 +228,19 @@ class DrawPage {
   }
 
   reset() {
+    // A longer first group can overwrite an absent second group's range.
+    // Only reuse slots from the last nonempty layout. Keep the spare slot
+    // objects allocated for when the camera or the sun brings a group back.
+    if (this.used) this.reusable = this.used
     this.used = this.draw.count = 0
     this.draw.visible = false
   }
 
-  append(source: Mesh, material: THREE.MeshLambertMaterial) {
+  append(source: Mesh, material: THREE.MeshLambertMaterial, selection?: CameraInstances) {
     const draw = this.draw
     const offset = draw.count
-    const count = source.count
+    const count = selection?.count ?? source.count
+    const revision = selection?.revision ?? 0
     if (count + offset > draw.instanceMatrix.count || this.material !== material || draw.renderOrder !== source.renderOrder) return false
     if (offset > 0) {
       if (draw.receiveShadow !== source.receiveShadow || !draw.matrixWorld.equals(source.matrixWorld)) return false
@@ -185,22 +251,25 @@ class DrawPage {
       draw.visible = true
     }
     const mat = source.instanceMatrix
-    const color = source.instanceColor!
+    const color = source.instanceColor
     const fade = this.fade ? source.geometry.attributes.aFade.getX(0) : 1
     // Slots retain numbers only. Retiring a tile releases all of its meshes.
-    const slot = (this.slots[this.used] ??= { id: -1, offset, count, matrices: -1, colors: -1, fade: 0 })
-    const moved = source.id !== slot.id || offset !== slot.offset || count !== slot.count
+    const slot = (this.slots[this.used] ??= { id: -1, revision, offset, count, matrices: -1, colors: -1, fade: 0 })
+    const moved = this.used >= this.reusable || revision !== slot.revision ||
+      source.id !== slot.id || offset !== slot.offset || count !== slot.count
     if (moved || mat.version !== slot.matrices) {
-      draw.instanceMatrix.array.set(mat.count === count ? mat.array : mat.array.subarray(0, count * 16), offset * 16)
+      if (selection) selection.copy(mat, draw.instanceMatrix, offset)
+      else draw.instanceMatrix.array.set(mat.count === count ? mat.array : mat.array.subarray(0, count * 16), offset * 16)
       dirtyInstances(draw.instanceMatrix, offset, count)
       slot.matrices = mat.version
     }
-    if (moved || color.version !== slot.colors) {
-      draw.instanceColor!.array.set(
+    if (color && draw.instanceColor && (moved || color.version !== slot.colors)) {
+      if (selection) selection.copy(color, draw.instanceColor, offset)
+      else draw.instanceColor.array.set(
         color.count === count ? color.array : color.array.subarray(0, count * 3),
         offset * 3,
       )
-      dirtyInstances(draw.instanceColor!, offset, count)
+      dirtyInstances(draw.instanceColor, offset, count)
       slot.colors = color.version
     }
     if (this.fade && (moved || fade !== slot.fade)) {
@@ -209,6 +278,7 @@ class DrawPage {
       slot.fade = fade
     }
     slot.id = source.id
+    slot.revision = revision
     slot.offset = offset
     slot.count = count
     this.used++
@@ -221,6 +291,9 @@ class DrawPage {
 // to one render, including in multi-camera TV mode.
 export class SceneryDraws extends THREE.Group {
   private readonly pages = new Map<Geometry['attributes'][string], DrawPage[]>()
+  private readonly sunDepth = new THREE.MeshDepthMaterial({ colorWrite: false })
+  private readonly sunPages = new Map<Geometry['attributes'][string], DrawPage[]>()
+  private readonly sunViews = new WeakMap<Geometry, DrawPage[]>()
   private readonly tracked = new WeakSet<Mesh>()
   private readonly views = new WeakMap<Geometry, DrawPage[]>()
   private active = false
@@ -255,6 +328,7 @@ export class SceneryDraws extends THREE.Group {
       this.eye.setFromMatrixPosition(camera.matrixWorld)
     else this.eye.x = NaN
     for (const group of this.pages.values()) for (const page of group) page.reset()
+    for (const group of this.sunPages.values()) for (const page of group) page.reset()
     this.visible = this.active = true
   }
 
@@ -281,7 +355,8 @@ export class SceneryDraws extends THREE.Group {
 
   track(mesh: Mesh) {
     if (this.tracked.has(mesh) || !mesh.frustumCulled || mesh.morphTexture) return
-    if (!mesh.geometry.hasAttribute('aFade') && !mesh.userData.sharedScenery) return
+    const cameraPage = mesh.geometry.hasAttribute('aFade') || mesh.userData.sharedScenery
+    if (!cameraPage && !mesh.userData.sharedCaster) return
     if (
       mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ||
       mesh.onAfterRender !== THREE.Object3D.prototype.onAfterRender
@@ -318,14 +393,34 @@ export class SceneryDraws extends THREE.Group {
       mesh.material instanceof THREE.MeshLambertMaterial
     )
       sceneryDepth(mesh, mesh.material, this.eye)
+    const twin = mesh.parent instanceof THREE.InstancedMesh && mesh.parent.userData.cameraInstances &&
+      mesh.instanceMatrix === mesh.parent.instanceMatrix && mesh.geometry.hasAttribute('aFade')
+    const selection = mesh.userData.cameraInstances || twin ? new CameraInstances() : undefined
+    let casters: CameraInstances | undefined
     const accepts = mesh.intersectsFrustum
     mesh.intersectsFrustum = (view) => {
       if (!accepts.call(mesh, view)) return false
-      return !this.active || view === this.light || !this.submit(mesh)
+      if (!this.active) return true
+      if (view === this.light) {
+        // A short row or an open-world stand can cross the edge of the
+        // sun map. Keep an independent order for the light, since a tree
+        // outside the camera can still shade the rider. Only fixed poses
+        // with the plain, unanimated depth shader can take this shortcut.
+        const clip = selection && mesh.count > 1 && mesh.count <= pageSize &&
+          view instanceof THREE.Frustum && mesh.customDepthMaterial?.userData.sharedDepth
+        return !this.submit(mesh, clip ? (casters ??= new CameraInstances()) : undefined, true)
+      }
+      if (!cameraPage) return true
+      if (selection && mesh.count > 1 && mesh.count <= pageSize && view instanceof THREE.Frustum) {
+        selection.update(mesh, view)
+        if (!selection.count) return false
+        if (selection.count < mesh.count) return !this.submit(mesh, selection)
+      }
+      return !this.submit(mesh)
     }
   }
 
-  private submit(mesh: Mesh) {
+  private submit(mesh: Mesh, selection?: CameraInstances, shadow = false) {
     const m = mesh.material
     if (
       !(m instanceof THREE.MeshLambertMaterial) ||
@@ -334,23 +429,40 @@ export class SceneryDraws extends THREE.Group {
       !m.depthTest ||
       !m.depthWrite ||
       !m.visible ||
-      !mesh.instanceColor ||
-      mesh.instanceColor.normalized ||
-      mesh.instanceColor.meshPerAttribute !== 1 ||
+      (!shadow && !mesh.instanceColor) ||
+      (mesh.instanceColor && (mesh.instanceColor.normalized || mesh.instanceColor.meshPerAttribute !== 1 ||
+        mesh.instanceColor.itemSize !== 3 || !(mesh.instanceColor.array instanceof Float32Array))) ||
       mesh.instanceMatrix.meshPerAttribute !== 1 ||
       mesh.layers.mask !== 1 ||
       !mesh.count ||
       (mesh.count > pageSize && !mesh.geometry.userData.crowd)
     )
       return false
-    const g = mesh.geometry
-    if (g.drawRange.start || g.drawRange.count !== Infinity) return false
-    const fade = g.attributes.aFade
+    const source = mesh.geometry
+    if (source.drawRange.start || source.drawRange.count !== Infinity) return false
+    const fade = source.attributes.aFade
     if (fade && (!(fade instanceof THREE.InstancedBufferAttribute) || fade.meshPerAttribute < mesh.count)) return false
-    let pages = this.views.get(g)
+    const depth = mesh.customDepthMaterial
+    if (shadow && (
+      !mesh.castShadow || !(depth instanceof THREE.MeshDepthMaterial) || (!depth.userData.sharedDepth && depth !== m.userData.crowdDepth) ||
+      mesh.onBeforeShadow !== THREE.Object3D.prototype.onBeforeShadow ||
+      mesh.onAfterShadow !== THREE.Object3D.prototype.onAfterShadow ||
+      m.wireframe || m.clipShadows || m.alphaMap || m.alphaTest || m.alphaToCoverage || m.map
+    )) return false
+    // Only the plain and crowd sun shaders above qualify. Both use
+    // poses, neither reads dye. Keep the animated crowd shader, and
+    // give all plain pages one uncoloured layout of their own so the
+    // direct, coloured casters never have to switch programs.
+    const caster = shadow && depth?.userData.sharedDepth ? this.sunDepth : depth
+    // Only the plain sun material can discard the source colour seams.
+    // Keep the original geometry for every camera and animated draw.
+    const g = shadow && caster === this.sunDepth ? stageDepth(source) : source
+    const views = shadow ? this.sunViews : this.views
+    const groups = shadow ? this.sunPages : this.pages
+    let pages = views.get(g)
     if (!pages) {
       const attrs = g.attributes
-      if (g.groups.length || !attrs.position || Object.keys(g.morphAttributes).length) return false
+      if (source.groups.length || !attrs.position || Object.keys(source.morphAttributes).length) return false
       for (const key in attrs) {
         const a = attrs[key]
         if (
@@ -359,30 +471,61 @@ export class SceneryDraws extends THREE.Group {
         )
           return false
       }
-      pages = this.pages.get(attrs.position)
-      if (!pages) this.pages.set(attrs.position, (pages = []))
+      pages = groups.get(attrs.position)
+      if (!pages) groups.set(attrs.position, (pages = []))
       if (pages.length && !compatible(g, pages[0].draw.geometry)) return false
-      this.views.set(g, pages)
+      views.set(g, pages)
+    }
+    if (shadow && selection) {
+      selection.update(mesh, this.light)
+      if (!selection.count) return true
+      if (selection.count === mesh.count) selection = undefined
     }
     // A single stand crossing the fade boundary used to force every
     // foreground tree of the species through a shader with discard. Keep
     // dithered stands separate, so opaque crowns can use early depth tests.
-    const solid = fade && fade.getX(0) === 1 && m.userData.fullCoverage
+    // lodFade uses 1 for a fully visible near stand and -2 for a fully
+    // visible distant twin. Intermediate values need complementary masks.
+    const coverage = shadow ? undefined : fade?.getX(0)
+    const solid = !shadow && (coverage === 1 || coverage === -2) && m.userData.fullCoverage
     const material = solid instanceof THREE.MeshLambertMaterial ? solid : m
-    for (const page of pages) if (page.append(mesh, material)) return true
+    for (const page of pages) {
+      if (shadow && page.draw.customDepthMaterial !== caster) continue
+      if (page.append(mesh, material, selection)) return true
+    }
     // A long straight can bring more than one normal page of supporters
     // into the same view. Keep the camera-facing meshes active through
     // that threshold. Allocate for this stand only, including after a
     // camera cut. Other scenery still uses the fixed-size pages.
-    const capacity = mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
-    const page = new DrawPage(mesh, material, capacity)
+    // The sun often sees several crowd sectors together. Most other
+    // models only need a handful of slots for all nearby casters.
+    const capacity = shadow ? Math.max(m.userData.crowdDepth ? pageSize : 256, THREE.MathUtils.ceilPowerOfTwo(mesh.count))
+      : mesh.count > pageSize ? mesh.instanceMatrix.count : pageSize
+    const page = new DrawPage(mesh, g, material, capacity, shadow)
+    if (shadow) {
+      // The world precedes this group in the scene. The camera has
+      // already built its render list when Three visits the sun casters.
+      const draw = page.draw
+      draw.name = 'Sun · ' + mesh.name
+      draw.castShadow = draw.userData.caster = true
+      draw.customDepthMaterial = caster
+      draw.frustumCulled = true
+      draw.intersectsFrustum = view => view === this.light && draw.count > 0
+      pages.push(page)
+      this.add(draw)
+      return page.append(mesh, material, selection)
+    }
     if (this.prefill && (g.hasAttribute('aPane') || (solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)))
       sceneryDepth(page.draw, material, this.eye, this.sharedDepth(material, g))
+    if (solid === material && m.userData.isFoliage) {
+      const detail = crownTips(g)
+      if (detail) drawTips(page.draw, detail, this.eye)
+    }
     if (m.userData.rigidParts && g.hasAttribute('aPart') && !fade) {
       // Use the exact animated camera mesh and pose. The sun's crowdDepth
       // material is for a different silhouette and stays on the caster.
       const depth = m.userData.crowdDepth && this.depthSamples.get(material)
-      useFacingInstances(
+      attachFacingInstances(
         page.draw,
         this.eye,
         g.userData.frontRow,
@@ -393,22 +536,26 @@ export class SceneryDraws extends THREE.Group {
     }
     pages.push(page)
     this.add(page.draw)
-    return page.append(mesh, material)
+    return page.append(mesh, material, selection)
   }
 
   dispose() {
     this.end()
-    for (const group of this.pages.values())
-      for (const { draw } of group) {
-        draw.geometry.dispose()
-        draw.dispose()
+    for (const pages of [this.pages, this.sunPages]) {
+      for (const group of pages.values()) {
+        for (const { draw } of group) {
+          draw.geometry.dispose()
+          draw.dispose()
+        }
       }
+      pages.clear()
+    }
     for (const sample of this.depthSamples.values()) {
       sample.material.dispose()
       sample.dispose()
     }
+    this.sunDepth.dispose()
     this.depthSamples.clear()
-    this.pages.clear()
     this.clear()
   }
 }

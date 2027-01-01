@@ -1,3 +1,4 @@
+import type { RidgeCover } from './ridge-cover'
 import { StageBox } from '../../stage-box'
 import { dirtyInstances } from '../../instance-updates'
 import * as THREE from 'three'
@@ -17,12 +18,43 @@ function inside(view: View, bounds: THREE.Box3, world: THREE.Matrix4 | null) {
   return view.intersectsBox(world ? transformed.copy(bounds).applyMatrix4(world) : bounds)
 }
 
-// Neighbouring road strips and spectator runs often lie entirely on one
-// side of a frustum plane. Classify their union once. Only boundary groups
-// need individual tests. A caster still has to pass the receiver test.
+// Stands on a tile can stretch across a valley. Keep the sphere test
+// for the entire row, then check the last visible box first. The hint is
+// only an index. Every eye and shadow camera still tests its own planes.
+export function clipPlacements(mesh: THREE.InstancedMesh, boxes: readonly THREE.Box3[]) {
+  const shape = mesh.geometry
+  const offset = new THREE.Vector3()
+  const bounds = new THREE.Box3()
+  let last = 0
+  mesh.intersectsFrustum = view => {
+    if (!view.intersectsObject(mesh)) return false
+    if (mesh.geometry !== shape) return true
+    const world = mesh.matrixWorld
+    const m = world.elements
+    // Translation is the usual ride origin. Transforming the eight
+    // corners is only necessary for a more general world transform.
+    const shift = m[0] === 1 && m[5] === 1 && m[10] === 1 && m[15] === 1 &&
+      m[1] === 0 && m[2] === 0 && m[3] === 0 && m[4] === 0 && m[6] === 0 &&
+      m[7] === 0 && m[8] === 0 && m[9] === 0 && m[11] === 0
+    if (shift) offset.setFromMatrixPosition(world)
+    for (let i = 0, j = last; i < boxes.length; i++) {
+      bounds.copy(boxes[j])
+      if (view.intersectsBox(shift ? bounds.translate(offset) : bounds.applyMatrix4(world))) {
+        last = j
+        return true
+      }
+      if (++j === boxes.length) j = 0
+    }
+    return false
+  }
+}
+
 const bandSize = 16
-function groupBounds(runs: Run[]) {
-  if (runs.length < 2 * bandSize) return
+// Even a short stand can stay wholly in view through a bend. One box
+// represents up to sixteen runs. Keep direct tests for the tiniest stands.
+const minStand = 5
+function groupBounds(runs: Run[], minimum = 2 * bandSize) {
+  if (runs.length < minimum) return
   const bands: THREE.Box3[] = []
   for (let i = 0; i < runs.length; i += bandSize) {
     const bounds = new THREE.Box3()
@@ -32,24 +64,7 @@ function groupBounds(runs: Run[]) {
   return bands
 }
 
-function classify(view: View, bounds: THREE.Box3) {
-  if (!(view instanceof THREE.Frustum)) return 0
-  const { min, max } = bounds
-  let result = 1
-  for (let i = 0; i < 6; i++) {
-    const { normal: n, constant } = view.planes[i]
-    if (n.x * (n.x > 0 ? max : min).x + n.y * (n.y > 0 ? max : min).y + n.z * (n.z > 0 ? max : min).z + constant < 0)
-      return -1
-    if (
-      result &&
-      n.x * (n.x > 0 ? min : max).x + n.y * (n.y > 0 ? min : max).y + n.z * (n.z > 0 ? min : max).z + constant < 0
-    )
-      result = 0
-  }
-  return result
-}
-
-function boundsFor(mesh: THREE.InstancedMesh) {
+function boundsFor(mesh: THREE.InstancedMesh, separate: boolean) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
   const runs: Run[] = []
@@ -59,7 +74,7 @@ function boundsFor(mesh: THREE.InstancedMesh) {
   // One detailed crown can cost more than an entire roadside fence.
   // Keep the wind margin and test its own bounds in each pass instead of
   // sending four trees to the GPU when only one branch is on screen.
-  const limit = mesh.name === 'box' ? 32 : geo.hasAttribute('aLeaf') ? 1 : 4
+  const limit = separate ? 1 : mesh.name === 'box' ? 32 : 4
   let run: Run | undefined
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix)
@@ -93,12 +108,19 @@ export function clipBatch(
   source: THREE.InstancedMesh,
   shadow: THREE.Frustum,
   casters?: Pick<THREE.Frustum, 'intersectsBox'>,
+  landform = false,
+  cover?: RidgeCover,
 ) {
   if (!source.instanceColor || source.morphTexture) return
   // Small props don't need a second instance buffer, but repeat across
   // many sectors. Let their visible instances join the same camera page.
-  if (source.count < (source.geometry.hasAttribute('aLeaf') ? 4 : 12)) {
+  // A single cliff section can contain over 11,000 triangles. Even a
+  // short run can span both sides of a bend or most of the horizon.
+  const canopy = source.geometry.hasAttribute('aLeaf')
+  if (source.count < (landform ? 2 : canopy ? 4 : 12)) {
     source.userData.sharedScenery = true
+    if (source.count > 1 && (canopy || source.name === 'chalet' || source.name === 'cottage'))
+      source.userData.cameraInstances = true
     return
   }
   const caster = !!source.userData.caster
@@ -113,31 +135,32 @@ export function clipBatch(
     // A standard, opaque depth pass only reads XYZ, so seams at the
     // borders of different pigments need not invoke the shader twice.
     const model = source.geometry
-    const geometry = !depth ? model : model instanceof StageBox ? model.depth : depthModels.get(model.attributes.position) ?? model
+    const geometry = !depth ? model : model instanceof StageBox ? model.depth : stageDepth(model)
     const draw = new THREE.InstancedMesh(geometry, source.material, 0)
     draw.name = source.name + (depth ? '/depth' : '/view')
     draw.userData.caster = depth
     draw.userData.sharedScenery = !depth
+    draw.userData.sharedCaster = depth
     // Both passes are identity children of the same stand. Keep their
     // transform in sync even when a hidden sector returns after a seek.
     draw.matrixAutoUpdate = draw.matrixWorldAutoUpdate = false
     draw.matrixWorld = source.matrixWorld
     draw.renderOrder = source.renderOrder
     source.add(draw)
-    let visible: Uint8Array | undefined
+    let masks: Uint16Array | undefined
     let colorVersion = -1
     draw.intersectsFrustum = (frustum) => {
       if (depth !== (frustum === shadow)) return false
       if (!runs) {
-        runs = boundsFor(source)
-        bands = groupBounds(runs)
+        runs = boundsFor(source, canopy || landform)
+        bands = groupBounds(runs, minStand)
         if (!source.boundingSphere) source.computeBoundingSphere()
         source.boundingSphere!.radius += 1.6
       }
       draw.boundingSphere = source.boundingSphere
       if (!frustum.intersectsObject(draw)) return false
-      if (!visible) {
-        visible = new Uint8Array(runs.length)
+      if (!masks) {
+        masks = new Uint16Array(Math.ceil(runs.length / bandSize))
         draw.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(source.count * 16), 16).setUsage(
           THREE.DynamicDrawUsage,
         )
@@ -146,36 +169,67 @@ export function clipBatch(
             THREE.DynamicDrawUsage,
           )
       }
-      let changed = !depth && colors.version !== colorVersion
+      const repaint = !depth && colors.version !== colorVersion
       const world = draw.matrixWorld.equals(identity) ? null : draw.matrixWorld
-      let length = 0
-      let from = 0,
-        band = 0
-      for (let i = 0; i < runs.length; i++) {
-        const run = runs[i]
-        const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
-        if (bands && !world && i % bandSize === 0) band = classify(frustum, bands[i / bandSize])
-        const show =
-          (band > 0 || (band === 0 && frustum.intersectsBox(bounds))) &&
-          (!depth || !casters || casters.intersectsBox(bounds))
-            ? 1
-            : 0
-        if (visible[i] !== show) {
-          visible[i] = show
-          if (!changed) from = length
-          changed = true
+      // Record the exact surviving runs, including gaps. A turn can swap
+      // two equally large sets. Camera and sun each keep their own masks.
+      const groups = bands
+      const packed = !!groups && !world && frustum instanceof THREE.Frustum
+      let firstChanged = source.count
+      for (let b = 0; b < masks.length; b++) {
+        const first = b * bandSize, end = Math.min(first + bandSize, runs.length)
+        const all = (1 << (end - first)) - 1
+        let mask = packed ? ribbonMask(frustum, groups[b], runs, first, end, all) : all
+        // The receiving area and the nearest ridge can move even while
+        // the same band stays in the camera. Recheck both before reuse.
+        if (!packed || (depth ? casters : cover)) {
+          for (let left = mask; left; left &= left - 1) {
+            const bit = left & -left
+            const run = runs[first + 31 - Math.clz32(bit)]
+            const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
+            if ((!packed && !frustum.intersectsBox(bounds)) ||
+                (depth && casters && !casters.intersectsBox(bounds)) ||
+                (!depth && !world && cover?.hides(bounds))) mask &= ~bit
+          }
         }
-        if (!show) continue
-        if (changed) {
-          draw.instanceMatrix.array.set(source.instanceMatrix.array.subarray(run.first * 16, run.end * 16), length * 16)
-          draw.instanceColor?.array.set(colors.array.subarray(run.first * 3, run.end * 3), length * 3)
+        const delta = masks[b] ^ mask
+        if (delta) {
+          if (firstChanged === source.count) firstChanged = runs[first + 31 - Math.clz32(delta & -delta)].first
+          masks[b] = mask
         }
-        length += run.end - run.first
+      }
+      if (firstChanged === source.count && !repaint) return draw.count > 0
+      let length = 0, from = 0
+      for (let b = 0; b < masks.length; b++) {
+        for (let bits = masks[b]; bits;) {
+          // Consecutive runs also occupy adjacent source buffers. One
+          // copy covers them all, without changing coplanar draw order.
+          let bit = bits & -bits
+          let i = b * bandSize + 31 - Math.clz32(bit)
+          const first = runs[i].first
+          bits ^= bit
+          while (bits & (bit << 1)) {
+            bit <<= 1
+            bits ^= bit
+            i++
+          }
+          const end = runs[i].end
+          // Preserve the unchanged prefix even if a run grew into it.
+          const update = Math.min(end, Math.max(first, firstChanged))
+          from += update - first
+          if (update < end)
+            draw.instanceMatrix.array.set(source.instanceMatrix.array.subarray(update * 16, end * 16), (length + update - first) * 16)
+          const tint = repaint ? first : update
+          if (tint < end)
+            draw.instanceColor?.array.set(colors.array.subarray(tint * 3, end * 3), (length + tint - first) * 3)
+          length += end - first
+        }
       }
       draw.count = length
-      if (changed && length > from) {
-        dirtyInstances(draw.instanceMatrix, from, length - from)
-        if (draw.instanceColor) dirtyInstances(draw.instanceColor, from, length - from)
+      if (length > from) dirtyInstances(draw.instanceMatrix, from, length - from)
+      if (draw.instanceColor) {
+        const start = repaint ? 0 : from
+        if (length > start) dirtyInstances(draw.instanceColor, start, length - start)
         colorVersion = colors.version
       }
       return length > 0
@@ -203,6 +257,74 @@ function ribbonMask(view: THREE.Frustum, band: THREE.Box3, runs: Run[], first: n
     if (!mask) return 0
   }
   return mask
+}
+
+// Some tiles share a camera draw even when only a few of their trees
+// are on screen. Reuse the stage bounds and the ribbon's plane masks,
+// but gather directly into the camera page. Shadow passes, contacts,
+// seasonal repainting and the two tree silhouettes keep the full source.
+export class CameraInstances {
+  private runs: Run[] = []
+  private bands?: THREE.Box3[]
+  private lastMask = -1
+  private readonly world = new THREE.Matrix4()
+  private geometry?: THREE.BufferGeometry
+  private matrices?: THREE.InstancedBufferAttribute
+  private version = -1
+  private order = new Uint16Array(0)
+  count = 0
+  revision = 0
+
+  update(mesh: THREE.InstancedMesh, view: THREE.Frustum) {
+    if (
+      mesh.geometry !== this.geometry || this.matrices !== mesh.instanceMatrix ||
+      mesh.instanceMatrix.version !== this.version || mesh.count !== this.runs.length ||
+      !mesh.matrixWorld.equals(this.world)
+    ) {
+      this.geometry = mesh.geometry
+      this.matrices = mesh.instanceMatrix
+      this.version = mesh.instanceMatrix.version
+      this.world.copy(mesh.matrixWorld)
+      this.runs = boundsFor(mesh, true)
+      if (!this.world.equals(identity)) for (const run of this.runs) run.bounds.applyMatrix4(this.world)
+      this.bands = groupBounds(this.runs, minStand)
+      this.lastMask = -1
+      if (this.order.length < mesh.count) this.order = new Uint16Array(mesh.count)
+      this.revision++
+    }
+    const runs = this.runs, bands = this.bands
+    let size = 0, changed = false
+    for (let first = 0; first < runs.length; first += bandSize) {
+      const end = Math.min(first + bandSize, runs.length)
+      let mask = (1 << (end - first)) - 1
+      if (bands) {
+        mask = ribbonMask(view, bands[first / bandSize], runs, first, end, mask)
+        // For a single band the mask describes the entire ordered selection.
+        if (bands.length === 1) {
+          if (mask === this.lastMask) return
+          this.lastMask = mask
+        }
+      }
+      while (mask) {
+        const i = first + 31 - Math.clz32(mask & -mask)
+        mask &= mask - 1
+        if (!bands && !view.intersectsBox(runs[i].bounds)) continue
+        if (this.order[size] !== i) changed = true
+        this.order[size++] = i
+      }
+    }
+    if (changed || this.count !== size) this.revision++
+    this.count = size
+  }
+
+  copy(source: THREE.InstancedBufferAttribute, target: THREE.InstancedBufferAttribute, offset: number) {
+    const stride = source.itemSize
+    let dest = offset * stride
+    for (let i = 0; i < this.count; i++) {
+      const start = this.order[i] * stride
+      for (let j = 0; j < stride; j++) target.array[dest++] = source.array[start + j]
+    }
+  }
 }
 
 // No decimation. Partition the original triangles into small tiles, keeping
@@ -334,10 +456,24 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
   }
 }
 
+const depthModels = new WeakMap<THREE.BufferGeometry['attributes'][string], {
+  index: THREE.BufferGeometry['index']
+  depth: THREE.BufferGeometry
+}>()
+
+// A short stand may go straight to the shared sun draw without clipBatch.
+// Its colour and depth indices must still describe the same triangles.
+// A view with its own index can select a different subset of the model.
+export function stageDepth(model: THREE.BufferGeometry) {
+  const view = depthModels.get(model.attributes.position)
+  if (!view || view.index !== model.index || model.groups.length || model.morphAttributes.position) return model
+  if (model.drawRange.start || model.drawRange.count !== Infinity) return model
+  return view.depth
+}
+
 // Blender exports face corners. Reuse an existing corner only if *every*
 // attribute matches (including normals, joint IDs and material colours).
 // Keep the full vertex attributes for the engine's seasonal colour passes.
-const depthModels = new WeakMap<THREE.BufferGeometry['attributes'][string], THREE.BufferGeometry>()
 export function indexStageModel(g: THREE.BufferGeometry) {
   if (g.index || g.attributes.position.count < 48) return
   const pos = g.attributes.position
@@ -394,7 +530,7 @@ export function indexStageModel(g: THREE.BufferGeometry) {
     depth.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
     if (g.userData.crowd) depth.setAttribute('aPart', new THREE.Float32BufferAttribute(depthPose, 1))
     depth.setIndex(depthIndex)
-    depthModels.set(pos, depth)
+    depthModels.set(pos, { index: g.index, depth })
     g.addEventListener('dispose', () => {
       depthModels.delete(pos)
       depth.dispose()

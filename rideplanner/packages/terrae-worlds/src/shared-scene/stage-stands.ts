@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { PlacementGroup } from './placement-group'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { finishArt } from './finish-art'
 import type { Stage } from './tour-banks'
@@ -52,7 +53,7 @@ export function stageStands(
     art: stage && finishArt(stage, !!circuit, stageProfile(track, offset)),
     circuit,
     create(guests) {
-      const group = new THREE.Group()
+      const group = new PlacementGroup()
       const pose = new THREE.Matrix4()
       const scale = new THREE.Vector3()
       for (const [clapping, figure] of [

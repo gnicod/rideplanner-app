@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
+import { drawGaps, displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
 
 const ride = { ...summarize(Array(40).fill(25)), sizes: ['1280x720'] }
 
@@ -60,4 +60,38 @@ it('measures complete displayed frames inside the ride window across unordered t
   expect(() => displayedIntervals([...window, ...events])).toThrow(/ride-sample-start/)
   expect(() => displayedIntervals([...window, frame(62000)])).toThrow(/display events/)
   expect(() => displayedIntervals([...events, frame(81000, 'X', 23)])).toThrow(/display events/)
+})
+
+it('separates a missed callback from a long draw without counting deliberate waits twice', () => {
+  const starts = [400, 460, 472, 533]
+  const submits = [405, 466, 518, 575]
+  expect(drawGaps(starts, submits)).toEqual({
+    work: [5, 6, 46, 42],
+    wait: [55, 6, 15],
+    skipped: [0, 0, 0],
+    firstRefresh: [55, 6, 15],
+    slow: [
+      { index: 1, at: 60, gap: 61, wait: 55, work: 6 },
+      { index: 2, at: 72, gap: 52, wait: 6, work: 46 },
+      { index: 3, at: 133, gap: 57, wait: 15, work: 42 },
+    ],
+  })
+  expect(drawGaps([4, 54], [7, 57]).slow).toEqual([])
+  expect(drawGaps([0], [8])).toEqual({ work: [8], wait: [], slow: [], skipped: [], firstRefresh: [] })
+  expect(() => drawGaps([4], [])).toThrow(/Unpaired/)
+  expect(() => drawGaps([4, 8], [12, 14])).toThrow(/Overlapping/)
+  expect(() => drawGaps([4], [NaN])).toThrow(/duration/)
+})
+
+it('times the first available callback separately from deliberate skips between draws', () => {
+  const starts = [10, 43, 102, 160]
+  const submits = [17, 51, 112, 165]
+  const trace = drawGaps(starts, submits, [1, 25, 52, 79, 181])
+  expect(trace.wait).toEqual([26, 51, 48])
+  expect(trace.skipped).toEqual([1, 2, 0])
+  expect(trace.firstRefresh).toEqual([8, 1, 48])
+  expect(trace.slow.map(({ index }) => trace.skipped[index - 1])).toEqual([2, 0])
+  expect(() => drawGaps(starts, submits, [42, 18])).toThrow(/order/)
+  expect(() => drawGaps(starts, submits, [NaN])).toThrow(/order/)
+  expect(() => drawGaps(starts, submits, [14])).toThrow(/inside a draw/)
 })

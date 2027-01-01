@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { clipBatch, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
+import { CameraInstances, clipBatch, clipPlacements, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { supporter } from '../../packages/terrae-worlds/src/shared-scene/tour-roadside'
 import { detailedBuilding } from '../../packages/terrae-worlds/src/shared-scene/architecture'
 import { markWindows } from '../../packages/terrae-worlds/src/shared-scene/village-glass'
@@ -132,6 +132,75 @@ describe('Grand Tour rendering', () => {
     expect(row.count).toBe(5)
   })
 
+  it('reuses complete stands, but rechecks boundaries, caster receivers and seasonal paint', () => {
+    const row = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 12)
+    row.userData.caster = true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i - 6, 0, 0))
+      row.setColorAt(i, new THREE.Color(i / 12, 0, 0))
+    }
+    const view = look(0), sun = look(0)
+    const boxes = vi.spyOn(view, 'intersectsBox')
+    let cutoff = -10
+    clipBatch(row, sun, { intersectsBox: b => b.min.x > cutoff }, true)
+    const [main, depth] = row.children as THREE.InstancedMesh[]
+    row.updateMatrixWorld()
+    expect(main.intersectsFrustum(view)).toBe(true)
+    const version = main.instanceMatrix.version
+    expect(main.intersectsFrustum(view)).toBe(true)
+    expect(main.count).toBe(12)
+    expect(boxes).not.toHaveBeenCalled()
+    row.setColorAt(11, new THREE.Color('cyan'))
+    row.instanceColor!.needsUpdate = true
+    main.intersectsFrustum(view)
+    expect(main.instanceColor!.getY(11)).toBe(1)
+    expect(main.instanceMatrix.version).toBe(version)
+    depth.intersectsFrustum(sun)
+    expect(depth.count).toBe(12)
+    cutoff = 0
+    depth.intersectsFrustum(sun)
+    expect(depth.count).toBe(3)
+    main.intersectsFrustum(look(16))
+    expect(main.count).toBe(4)
+    expect(main.instanceColor!.getY(3)).toBe(1)
+    const partial = main.instanceMatrix.version
+    row.setColorAt(8, new THREE.Color('blue'))
+    row.instanceColor!.needsUpdate = true
+    main.intersectsFrustum(look(16))
+    expect(main.instanceMatrix.version).toBe(partial)
+    expect(main.instanceColor!.getZ(0)).toBe(1)
+    main.intersectsFrustum(view)
+    expect(main.instanceMatrix.array).toEqual(row.instanceMatrix.array)
+    expect(main.instanceColor!.array).toEqual(row.instanceColor!.array)
+  })
+
+  it('keeps free ride instance order on equal-size selections, transforms and tile changes', () => {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 16)
+    for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(3 * i, 0, 0))
+    const page = new CameraInstances()
+    const out = new THREE.InstancedBufferAttribute(new Float32Array(16 * 16), 16)
+    function visible(x: number) {
+      page.update(mesh, look(x))
+      page.copy(mesh.instanceMatrix, out, 0)
+      return Array.from({ length: page.count }, (_, i) => out.array[16 * i + 12])
+    }
+    expect(visible(0)).toEqual([0, 3, 6, 9, 12])
+    const revision = page.revision
+    visible(0)
+    expect(page.revision).toBe(revision)
+    expect(visible(45)).toEqual([33, 36, 39, 42, 45])
+    expect(page.revision).toBeGreaterThan(revision)
+    mesh.position.x = 45
+    mesh.updateMatrixWorld()
+    expect(visible(45)).toEqual([0, 3, 6, 9, 12])
+    mesh.count = 5
+    expect(visible(0)).toEqual([])
+    expect(visible(51)).toEqual([0, 3, 6, 9, 12])
+    mesh.setMatrixAt(3, new THREE.Matrix4().makeTranslation(200, 0, 0))
+    mesh.instanceMatrix.needsUpdate = true
+    expect(visible(51)).toEqual([0, 3, 6, 12])
+  })
+
   it('keeps offscreen shadow casters, full inventories, paint and transform changes after seeks', () => {
     const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 48)
     source.userData.caster = true
@@ -163,6 +232,79 @@ describe('Grand Tour rendering', () => {
     source.updateMatrixWorld()
     expect(seen(main, look(0))).toEqual([])
     expect(seen(main, look(400))).toContain(0)
+  })
+
+  it('replays partial bands in order across camera cuts, paint changes and moving receivers', () => {
+    const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 49)
+    source.userData.caster = true
+    for (let i = 0; i < source.count; i++) {
+      source.setMatrixAt(i, new THREE.Matrix4().makeTranslation((i % 7) - 3, 0, 0))
+      source.setColorAt(i, new THREE.Color(i / 64, 0, 0))
+    }
+    const view = look(0), sun = look(0)
+    let cut = 0
+    clipBatch(source, sun, { intersectsBox: b => b.min.x + b.max.x >= cut * 2 }, true)
+    const [main, depth] = source.children as THREE.InstancedMesh[]
+    source.updateMatrixWorld()
+    const ids = Array.from({ length: source.count }, (_, i) => i)
+    const x = (i: number) => i % 7 - 3
+    function verify(batch: THREE.InstancedMesh, lens: THREE.Frustum, visible: number[]) {
+      expect(batch.intersectsFrustum(lens)).toBe(visible.length > 0)
+      expect(batch.count).toBe(visible.length)
+      expect(Array.from({ length: batch.count }, (_, i) => batch.instanceMatrix.array[16 * i + 12])).toEqual(visible.map(x))
+      if (batch.instanceColor)
+        expect(Array.from({ length: batch.count }, (_, i) => batch.instanceColor!.getX(i)))
+          .toEqual(visible.map(i => source.instanceColor!.getX(i)))
+    }
+    for (const edge of [-6, 0, 3, 0, 1, 0, -6]) {
+      view.planes[0].setComponents(1, 0, 0, -edge - 2)
+      const visible = ids.filter(i => x(i) >= edge)
+      verify(main, view, visible)
+      const revision = main.instanceMatrix.version
+      source.setColorAt(48, new THREE.Color(1, .2, .3))
+      source.instanceColor!.needsUpdate = true
+      verify(main, view, visible)
+      expect(main.instanceMatrix.version).toBe(revision)
+      for (cut of [3, 4, -3, 0]) verify(depth, sun, ids.filter(i => x(i) >= cut))
+    }
+    // Same size, different people, including both sides of the 16th bit.
+    view.planes[0].setComponents(-1, 0, 0, -2)
+    verify(main, view, ids.filter(i => x(i) <= 0))
+    view.planes[0].setComponents(1, 0, 0, -2)
+    verify(main, view, ids.filter(i => x(i) >= 0))
+  })
+
+  it('checks the previous tree against each new eye and preserves the full transform for rotated rows', () => {
+    const geo = new THREE.BoxGeometry()
+    const trees = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 3)
+    const boxes = [-40, 0, 40].map((x, i) => {
+      trees.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))
+      return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, 0, 0), new THREE.Vector3(2, 4, 2))
+    })
+    clipPlacements(trees, boxes)
+    const view = look(40)
+    const check = vi.spyOn(view, 'intersectsBox')
+    expect(trees.intersectsFrustum(view)).toBe(true)
+    expect(check).toHaveBeenCalledTimes(3)
+    check.mockClear()
+    expect(trees.intersectsFrustum(view)).toBe(true)
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(trees.intersectsFrustum(look(20))).toBe(false)
+    expect(trees.intersectsFrustum(look(-40))).toBe(true)
+    for (const transform of [
+      new THREE.Matrix4().makeTranslation(-53, 2, 1),
+      new THREE.Matrix4().makeRotationY(.5).scale(new THREE.Vector3(2, 1, .5)),
+    ]) {
+      trees.matrixWorld.copy(transform)
+      for (let x = -100; x < 100; x += 2) {
+        const eye = look(x)
+        const visible = eye.intersectsObject(trees) && boxes.some(b => eye.intersectsBox(b.clone().applyMatrix4(transform)))
+        expect(trees.intersectsFrustum(eye)).toBe(visible)
+      }
+    }
+    trees.matrixWorld.identity()
+    trees.geometry = new THREE.BoxGeometry(2, 3, 2)
+    expect(trees.intersectsFrustum(look(20))).toBe(true)
   })
 
   it('keeps the original terrain triangles and road contact index when changing cameras', () => {

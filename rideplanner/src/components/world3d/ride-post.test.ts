@@ -5,7 +5,7 @@ import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene
 import { RIDE_THEME } from './ride-theme'
 import { groupGradeSamples, creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
-import { useDepthClear } from './ride-shadows'
+import { installDepthClear } from './ride-shadows'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
 
@@ -29,6 +29,23 @@ describe('Ride display', () => {
     const changed = original.replace('l.contrast < threshold', 'l.ne < threshold')
     expect(deferDiagonals(changed)).toBe(changed)
     expect(deferDiagonals(source)).toBe(source)
+  })
+
+  it('selects the FXAA axis without changing the search steps or the distance tie', () => {
+    const original = FXAAShader.fragmentShader
+    const source = deferDiagonals(original)
+    expect(source).toContain('edgeStep = e.isHorizontal ? vec2(texSize.x, 0.) : vec2(0., texSize.y);')
+    expect(source).toContain('pDistance = e.isHorizontal ? puv.x - uv.x : puv.y - uv.y;')
+    expect(source).toContain('nDistance = e.isHorizontal ? uv.x - nuv.x : uv.y - nuv.y;')
+    expect(source).toContain('if ( pDistance <= nDistance )')
+    const search = (s: string) => s.slice(s.indexOf('float edgeLuminance ='), s.indexOf('float pDistance, nDistance;'))
+    expect(search(source)).toBe(search(original))
+    for (const change of ['uvEdge.y += e.pixelStep * 0.5', 'pDistance = puv.x - uv.x']) {
+      const altered = deferDiagonals(original.replace(change, change + ' + 0.01'))
+      expect(altered).toContain(change + ' + 0.01')
+      expect(altered).not.toContain('edgeStep = e.isHorizontal ?')
+      expect(altered).not.toContain('pDistance = e.isHorizontal ?')
+    }
   })
 
   function mockRenderer(parallel = true) {
@@ -152,6 +169,9 @@ describe('Ride display', () => {
     expect(programs[1]).toContain('const float uThemeMode = 0.0;')
     expect(programs[1]).toContain('return badf(c.r)')
     expect(programs[0]).toContain('if ((dist > 90. && sky < .5) || cap.x > 0. || deck.x > 0.)')
+    expect(programs[0]).toContain('if (l < 0.32) {')
+    expect(programs[0]).toContain('} else if (l > 0.5) {')
+    expect(programs[1]).not.toContain('if (l < 0.32) {')
     expect(programs[0]).toContain('col = clamp(ground, 0., 1.);')
     expect(programs[0]).toContain('col = clamp(air, 0., 1.);')
     expect(programs[0]).not.toContain('mix(ground, air, sky)')
@@ -221,6 +241,12 @@ describe('Ride display', () => {
       if (m.uniforms.uThemeMode) original = m.fragmentShader
     })
     post.render(scene, new THREE.PerspectiveCamera(), new THREE.Vector3(0, 1, 0), 0, 0)
+    const overlap = original.replace('smoothstep(0.5, 1.0, l)', 'smoothstep(0.3, 1.0, l)')
+    const grade = new THREE.ShaderMaterial({ fragmentShader: overlap, uniforms: { uThemeMode: { value: 6 } } })
+    specializeGrade(grade)
+    expect(grade.fragmentShader).toContain('smoothstep(0.3, 1.0, l)')
+    expect(grade.fragmentShader).not.toContain('if (l < 0.32) {')
+    grade.dispose()
     expect(original).toContain('uniform float uThemeMode;')
     for (const source of [
       '#define ALPINE_LIGHT\n' + original,
@@ -237,6 +263,29 @@ describe('Ride display', () => {
     }
     post.dispose()
     start.dispose()
+  })
+
+  it('flushes only paced integrated draws on small canvases', () => {
+    const { renderer, flush } = mockRenderer()
+    const display = rideDisplay('Intel HD Graphics 620', renderer)
+    display.submit(false)
+    rideDisplay('Intel Arc A750', renderer).submit(true)
+    rideDisplay('Adreno', renderer).submit(true)
+    expect(flush).not.toHaveBeenCalled()
+    display.submit(true)
+    expect(flush).toHaveBeenCalledOnce()
+    renderer.domElement.width = 1920
+    renderer.domElement.height = 1080
+    display.submit(true)
+    expect(flush).toHaveBeenCalledOnce()
+    renderer.domElement.width = 900
+    renderer.domElement.height = 1600
+    display.submit(true)
+    expect(flush).toHaveBeenCalledOnce()
+    renderer.domElement.width = 800
+    renderer.domElement.height = 1400
+    display.submit(true)
+    expect(flush).toHaveBeenCalledTimes(2)
   })
 
   it('holds the presentation canvas through automatic scene changes, including recovery', () => {
@@ -278,6 +327,34 @@ describe('Ride display', () => {
     expect(post.setSize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
   })
 
+  it('keeps the filtered sun mask in one channel after a turn towards a low sun', () => {
+    const { renderer, render, start } = mockRenderer(false)
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    prepareRidePost(renderer, post, scene, camera, new THREE.Vector3(0, 1, 0))
+    post.setSize(1920, 1080, 1)
+    post.setLight(lightForSpec('golden'))
+    const rays: THREE.WebGLRenderTarget[] = []
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.tMask) {
+        rays.push(renderer.getRenderTarget()!)
+        expect(m.uniforms.tMask.value.format).toBe(THREE.RGBAFormat)
+      }
+      if (m.uniforms.tRays) expect(m.uniforms.tRays.value).toBe(rays[0].texture)
+    })
+    post.render(scene, camera, new THREE.Vector3(0, .1, -1).normalize(), 0, 0)
+    expect(rays).toHaveLength(1)
+    const [mask] = rays
+    expect([mask.width, mask.height, mask.depthBuffer]).toEqual([480, 270, false])
+    expect(mask.texture.type).toBe(THREE.UnsignedByteType)
+    expect(mask.texture.format).toBe(THREE.RedFormat)
+    expect(mask.texture.magFilter).toBe(THREE.LinearFilter)
+    post.dispose()
+    start.dispose()
+  })
+
   it('skips clears only on fully overwritten offscreen buffers, including both blur targets', () => {
     const { renderer, render, start } = mockRenderer()
     const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
@@ -287,7 +364,7 @@ describe('Ride display', () => {
     const buffers = new Set<THREE.WebGLRenderTarget>()
     const clear = vi.fn()
     renderer.clear = clear
-    const restore = useDepthClear(renderer, new THREE.DirectionalLight().shadow, covered)
+    const restore = installDepthClear(renderer, new THREE.DirectionalLight().shadow, covered)
     render.mockImplementation((pass: THREE.Scene) => {
       const current = renderer.getRenderTarget()
       clear.mockClear()

@@ -1,3 +1,4 @@
+import { boardGrain } from './timber'
 import * as THREE from 'three'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import type { LandscapeStyle } from './landscape-style'
@@ -61,6 +62,7 @@ export function regionalModel(k: Shape, s: LandscapeStyle, source?: THREE.Buffer
   const key = study(k, s)
   if (!key) return
   const full = regionalGeometry(key, s)
+  if (k === 'rail' || k === 'field-gate') boardGrain(full, models[key])
   // Preserve the original footprint and endpoint heights across grades.
   // New headwalls are already in metres.
   if (source) {

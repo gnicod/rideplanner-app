@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { expect, it } from 'vitest'
 import { FX, makeToon, patchFogChunks } from '@terrae/engine/scene'
 import { branchTile } from '../../../packages/terrae-worlds/src/shared-scene/branch-tile'
-import { canopyMaterial } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
+import { canopyMaterial, canopyPair } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
 import { standMaterial } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
 import { StageLighting } from './stage-lighting'
 
@@ -99,6 +99,31 @@ it('preserves shadow receivers with a custom diffuse response', () => {
   base.dispose()
 })
 
+it('shares wind, pigment and sky between solid and dissolving crowns', () => {
+  const tile = branchTile()
+  for (const rounded of [true, false]) {
+    const { leaves, solidLeaves } = canopyPair(makeToon(), tile, rounded)
+    expect(leaves.userData.fullCoverage).toBe(solidLeaves)
+    expect(leaves.customProgramCacheKey()).not.toBe(solidLeaves.customProgramCacheKey())
+    const solid = compile(solidLeaves)
+    const fading = compile(leaves)
+    expect(solid.vertexShader).not.toContain('aFade')
+    expect(fading.vertexShader).toContain('aFade')
+    expect(fading.fragmentShader).toContain('vLodFade')
+    expect(solid.fragmentShader).not.toContain('vLodFade')
+    for (const key of ['leafMarks', 'windK', 'lifeTime', 'windDir']) {
+      expect(solid.uniforms[key].value).toBe(fading.uniforms[key].value)
+    }
+    for (const sh of [solid, fading]) {
+      expect(sh.vertexShader).toContain('instanceColor.rgb,aLeaf')
+      expect(sh.fragmentShader.match(/texture2D\(leafMarks,/g)).toHaveLength(rounded ? 3 : 1)
+    }
+    leaves.dispose()
+    solidLeaves.dispose()
+  }
+  tile.dispose()
+})
+
 it('wraps the street foliage around rounded crowns and keeps the single lookup on mountain trees', () => {
   const tile = branchTile()
   const toon = makeToon()
@@ -119,6 +144,36 @@ it('wraps the street foliage around rounded crowns and keeps the single lookup o
   tile.dispose()
 })
 
+it('uses the moving branch for painterly relief and leaves other texture sources alone', () => {
+  const tile = branchTile()
+  const toon = makeToon()
+  const generic = new THREE.Texture()
+  const world = 'vec4 txF0 = texture2D(uTexFoliage,'
+  for (const rounded of [true, false]) {
+    const { leaves, solidLeaves } = canopyPair(toon, tile, rounded)
+    for (const material of [leaves, solidLeaves]) {
+      const shader = compile(material).fragmentShader
+      const begin = shader.indexOf('if (uStyleMode > 0.5 && uStyleMode < 1.5)')
+      const next = shader.indexOf('else if (uStyleMode > 1.5', begin)
+      expect(begin).toBeGreaterThan(shader.indexOf('vec4 leafStroke = texture2D(leafMarks,'))
+      expect(next).toBeGreaterThan(begin)
+      expect(shader.slice(begin, next)).toContain('vec4 txF0 = leafStroke;')
+      expect(shader.slice(begin, next)).not.toContain(world)
+      expect(shader.slice(next)).toContain(world)
+      expect(shader).toContain('float pad = leafStroke.a;')
+      expect(shader).toContain('dFdx(txF0.a)')
+      material.dispose()
+    }
+  }
+  const ordinary = canopyMaterial(toon, false, generic)
+  const plain = compile(ordinary).fragmentShader
+  expect(plain).toContain(world)
+  expect(plain).not.toContain('vec4 txF0 = leafStroke;')
+  ordinary.dispose()
+  generic.dispose()
+  tile.dispose()
+})
+
 it('skips only zero-weight haze, preserving facet fill and the live fog boundary', () => {
   patchFogChunks()
   const original = THREE.ShaderChunk.fog_fragment
@@ -135,4 +190,47 @@ it('skips only zero-weight haze, preserving facet fill and the live fog boundary
   light.setActive(false)
   expect(compile(base).fragmentShader).toContain('#include <fog_fragment>')
   base.dispose()
+})
+
+it('keeps the painted midtone and sky bounce when skipping the unused sun band', () => {
+  const previous = FX.styleMode.value
+  const surface = makeToon()({})
+  try {
+    FX.styleMode.value = 1
+    const light = new StageLighting(true)
+    const original = compile(surface).fragmentShader
+    light.prepare(surface)
+    const active = compile(surface).fragmentShader
+    const split = active.indexOf('if (bandMid < 1.0)')
+    expect(split).toBeGreaterThan(0)
+    expect(active.indexOf('float bounce =')).toBeLessThan(split)
+    expect(active.indexOf('vec3 celSh =')).toBeGreaterThan(split)
+    expect(active).toContain('col = mix(celMid, celHi, bandHi);')
+    expect(active).toContain('col = mix(celSh, celMid, bandMid);')
+    light.setActive(false)
+    expect(compile(surface).fragmentShader).toBe(original)
+  } finally {
+    FX.styleMode.value = previous
+    surface.dispose()
+  }
+})
+
+it('preserves both blends when a material has overlapping sun bands', () => {
+  const previous = FX.styleMode.value
+  const surface = makeToon()({})
+  try {
+    FX.styleMode.value = 1
+    const compilePaint = surface.onBeforeCompile
+    surface.onBeforeCompile = function (shader, renderer) {
+      compilePaint.call(this, shader, renderer)
+      shader.fragmentShader = shader.fragmentShader.replace('0.38, 0.52, fxNdL', '0.04, 0.52, fxNdL')
+    }
+    new StageLighting(true).prepare(surface)
+    const active = compile(surface).fragmentShader
+    expect(active).not.toContain('if (bandMid < 1.0)')
+    expect(active).toContain('col = mix(col, celHi, bandHi);')
+  } finally {
+    FX.styleMode.value = previous
+    surface.dispose()
+  }
 })

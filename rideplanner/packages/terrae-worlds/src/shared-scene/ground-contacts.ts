@@ -67,12 +67,14 @@ const homes = new Set([
 ])
 const stock = new Set(['sheep', 'montbeliarde', 'cow', 'highland-cow', 'reindeer', 'camel', 'llama', 'roe'])
 const rock = new Set([
+  'rock',
   'split-rock',
   'rock-shelf',
   'snow-drift',
   'flower-bush',
-  'wild-bank',
-  'dry-bank',
+  'stonewall',
+  'fell-wall',
+  'stone-bank',
   'canopy',
   'boulder',
   'gneiss',
@@ -110,7 +112,16 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
   const centre = new THREE.Vector2()
   const blocks = new Map<number, Set<GroundFoot>>()
   const owners = new Map<THREE.Mesh, GroundFoot[]>()
-  const cell = (f: GroundFoot) => key(Math.floor(f.x / BLOCK), Math.floor(f.z / BLOCK))
+  // A tile loading at the horizon changes the spatial index, but
+  // cannot affect either texture until the rider enters a new cell.
+  const extent = SPAN / 2 + PAD
+  const block = (x: number) => Math.floor(x / BLOCK)
+  function changedCell(f: GroundFoot) {
+    const x = block(f.x), z = block(f.z)
+    if (!dirty && x >= block(centre.x - extent) && x <= block(centre.x + extent) &&
+        z >= block(centre.y - extent) && z <= block(centre.y + extent)) dirty = true
+    return key(x, z)
+  }
   let dirty = true
   let paintLights = false
 
@@ -154,11 +165,14 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
     const lantern = mesh.name === 'lantern-post' || mesh.name === 'festival-lights'
     const square = homes.has(mesh.name) || lantern
     const grazing = stock.has(mesh.name)
+    const verge = mesh.name === 'hedge' || mesh.name === 'shrub' || mesh.name === 'heath' ||
+      mesh.name === 'wild-bank' || mesh.name === 'dry-bank'
+    const fence = mesh.name === 'rail' || mesh.name === 'field-gate'
     const vine = mesh.name === 'savagnin'
     const person = mesh.geometry.userData.crowd === true
     const furniture = mesh.name === 'cafe-tables' || mesh.name === 'lamp' ||
       mesh.name === 'stall' || mesh.name === 'pot'
-    if (!furniture && !person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
+    if (!fence && !verge && !furniture && !person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
     const geo = mesh.geometry
     if (!geo.boundingBox) geo.computeBoundingBox()
     const { min, max } = geo.boundingBox!
@@ -171,7 +185,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
       const sz = Math.hypot(m[i + 8], m[i + 10])
       if (sx < 0.001 || sz < 0.001) continue
       const scale = furniture ? .89 : tree ? 1.19 : square ? 0.88 : 1.08
-      const tail = furniture ? .43 : square ? 2.4 : grazing ? 0.49 : 0.76
+      const tail = fence ? .91 : verge ? .98 : furniture ? .43 : square ? 2.4 : grazing ? 0.49 : 0.76
       const foot = {
         x: m[i + 12],
         z: m[i + 14],
@@ -180,7 +194,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
         cos: m[i] / sx,
         sin: m[i + 2] / sx,
         lantern,
-        strength: lantern ? 0 : furniture ? 174 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
+        strength: lantern ? 0 : fence ? 108 : verge ? 152 : furniture ? 174 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
         square,
       }
       owned.push(foot)
@@ -193,26 +207,24 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
   function registerFeet(mesh: THREE.Mesh, owned: GroundFoot[]) {
     if (!owned.length) return
     for (const foot of owned) {
-      const k = cell(foot)
+      const k = changedCell(foot)
       let bucket = blocks.get(k)
       if (!bucket) blocks.set(k, (bucket = new Set()))
       bucket.add(foot)
     }
     owners.set(mesh, owned)
-    dirty = true
   }
 
   function retire(mesh: THREE.Mesh) {
     const list = owners.get(mesh)
     if (!list) return
     for (const f of list) {
-      const k = cell(f)
+      const k = changedCell(f)
       const bucket = blocks.get(k)!
       bucket.delete(f)
       if (!bucket.size) blocks.delete(k)
     }
     owners.delete(mesh)
-    dirty = true
   }
 
   function paint(f: GroundFoot) {
@@ -260,9 +272,8 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
     centre.set(cx, cz)
     pixels.fill(0)
     if (paintLights) pools.fill(0)
-    const r = SPAN / 2 + PAD
-    for (let i = Math.floor((cx - r) / BLOCK); i <= (cx + r) / BLOCK; i++) {
-      for (let j = Math.floor((cz - r) / BLOCK); j <= (cz + r) / BLOCK; j++) {
+    for (let i = block(cx - extent); i <= block(cx + extent); i++) {
+      for (let j = block(cz - extent); j <= block(cz + extent); j++) {
         const bucket = blocks.get(key(i, j))
         if (bucket) for (const f of bucket) paint(f)
       }

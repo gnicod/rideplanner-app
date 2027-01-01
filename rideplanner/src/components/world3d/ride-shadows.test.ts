@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { prepareRiderShadows, RideShadows, sunTarget, useDepthClear } from './ride-shadows'
+import { prepareRiderShadows, RideShadows, SunCoverage, sunTarget, installDepthClear } from './ride-shadows'
 import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 
 it('keeps stable shadow variants and leaves cutouts, custom depth and ordinary draws untouched', () => {
@@ -113,7 +113,7 @@ it('only skips clearing unused colour on this sun’s PCF target and restores th
   const clear = vi.fn()
   let target: THREE.WebGLRenderTarget | null = map
   const renderer = { clear, getRenderTarget: () => target } as unknown as THREE.WebGLRenderer
-  const restore = useDepthClear(renderer, sun)
+  const restore = installDepthClear(renderer, sun)
   renderer.clear()
   expect(clear).toHaveBeenLastCalledWith(false, undefined, false)
   map.depthTexture!.compareFunction = null
@@ -167,4 +167,97 @@ it('prepares one shader per animated prop shadow without mounting any sample', (
   cache.warmOpening(scene, prepare)
   expect(prepare).not.toHaveBeenCalled()
   for (const part of [mesh, lit, geometry, atlas, card, bell, other]) part.dispose()
+})
+
+it('protects the full receiver cone and off-camera casters in every trimmed sun map', () => {
+  const sun = new THREE.DirectionalLight()
+  const shadow = sun.shadow
+  const map = sunTarget(4096, false)
+  shadow.map = map
+  shadow.camera = new THREE.OrthographicCamera(-19, 19, 19, -19, 1, 900)
+  sun.position.set(0, 360, 190)
+  sun.updateMatrixWorld()
+  const coverage = new SunCoverage()
+  const camera = new THREE.PerspectiveCamera(54, 16 / 9, .1, 700)
+  camera.position.set(2, 1.6, -2)
+  coverage.camera = camera
+  const box = new THREE.Vector4()
+  const state = { scissor: (v: THREE.Vector4) => box.copy(v), setScissorTest: vi.fn() }
+  const renderer = { shadowMap: { type: THREE.PCFShadowMap }, state } as unknown as THREE.WebGLRenderer
+  const towardSun = sun.position.clone().normalize()
+  const receiver = new THREE.Vector3()
+  let trims = 0, checks = 0
+  for (const shift of [0, 390]) {
+    camera.setViewOffset(1920, 1080, shift, 0, 1920 - shift, 1080)
+    for (let i = 0; i < 16; i++) {
+      camera.rotation.y = Math.PI * i / 8
+      camera.updateMatrixWorld()
+      shadow.updateMatrices(sun)
+      const full = shadow.getFrustum().clone()
+      const matrix = shadow.matrix.clone()
+      coverage.afterClear(renderer, shadow, map)
+      expect(shadow.matrix.equals(matrix)).toBe(true)
+      if (!coverage.cropped) continue
+      trims++
+      expect(box.z * box.w).toBeLessThan(map.width * map.height)
+      for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const depth of [.1, 4, 12, 27, 60]) {
+        receiver.set(x, y, .5).unproject(camera).sub(camera.position).normalize()
+          .multiplyScalar(depth).add(camera.position)
+        if (!full.containsPoint(receiver)) continue
+        const uv = receiver.clone().applyMatrix4(shadow.matrix)
+        expect(uv.x * map.width).toBeGreaterThanOrEqual(box.x)
+        expect(uv.x * map.width).toBeLessThanOrEqual(box.x + box.z)
+        expect(uv.y * map.height).toBeGreaterThanOrEqual(box.y)
+        expect(uv.y * map.height).toBeLessThanOrEqual(box.y + box.w)
+        // The caster may stand well outside the view and still shade the lane.
+        expect(shadow.getFrustum().containsPoint(receiver.addScaledVector(towardSun, 80))).toBe(true)
+        checks++
+      }
+    }
+  }
+  expect(trims).toBeGreaterThan(10)
+  expect(checks).toBeGreaterThan(250)
+  expect(state.setScissorTest).toHaveBeenCalledTimes(trims)
+  expect(map.scissorTest).toBe(false)
+  sun.dispose()
+})
+
+it('clears the whole depth target before cropping and leaves reusable or custom views alone', () => {
+  const light = new THREE.DirectionalLight()
+  const sun = light.shadow
+  const map = sunTarget(2048, false)
+  sun.map = map
+  light.position.set(0, 4, 2)
+  light.updateMatrixWorld()
+  const coverage = new SunCoverage()
+  const camera = new THREE.PerspectiveCamera(50, 1.5)
+  const calls: string[] = []
+  const renderer = {
+    shadowMap: { type: THREE.PCFShadowMap },
+    clear: () => calls.push('clear'),
+    state: { scissor: () => calls.push('box'), setScissorTest: () => calls.push('enable') },
+    getRenderTarget: () => map,
+  } as unknown as THREE.WebGLRenderer
+  const restore = installDepthClear(renderer, sun, undefined, coverage)
+  coverage.camera = camera
+  sun.updateMatrices(light)
+  renderer.clear()
+  expect(calls).toEqual(['clear', 'box', 'enable'])
+  expect(coverage.cropped).toBe(true)
+  calls.length = 0
+  for (const eye of [null, new THREE.OrthographicCamera(), new THREE.ArrayCamera(), camera]) {
+    coverage.camera = eye
+    sun.autoUpdate = eye !== camera
+    sun.updateMatrices(light)
+    renderer.clear()
+    expect(coverage.cropped).toBe(false)
+  }
+  sun.autoUpdate = true
+  map.scissorTest = true
+  renderer.clear()
+  map.scissorTest = false
+  renderer.clear(true, false)
+  expect(calls).toEqual(Array(6).fill('clear'))
+  restore()
+  light.dispose()
 })

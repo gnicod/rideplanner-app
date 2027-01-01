@@ -1,10 +1,13 @@
+import { crownTips, paintCrown, weatherSpruce } from '../../../packages/terrae-worlds/src/shared-scene/canopy-light'
+import { treeModel } from '../../../packages/terrae-worlds/src/shared-scene/tree-models'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
-import { clipBatch } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
+import { clipBatch, indexStageModel, stageDepth } from '../../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { ShadowBounds } from './shadow-bounds'
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { SceneryRoot } from './scenery-root'
 import { SceneryDraws } from './scenery-draws'
+import { RideShadows } from './ride-shadows'
 
 describe('Ride scenery', () => {
   it('skips hidden sections and refreshes their frozen descendants the moment they return', () => {
@@ -69,6 +72,108 @@ function stands(prefill = false) {
 }
 
 describe('Scenery draw sharing', () => {
+  it('shares small stage stands with the camera but retains every instance for the sun', () => {
+    const { queue, light } = stands()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    model.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(model.attributes.position.count), 1))
+    const material = new THREE.MeshLambertMaterial()
+    const pair = (x: number) => {
+      const row = new THREE.InstancedMesh(model, material, 3)
+      row.userData.caster = true
+      for (let i = 0; i < row.count; i++) {
+        row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x + (i === 1 ? 80 : i), 0, 0))
+        row.setColorAt(i, new THREE.Color((x + i) / 16, 0, 0))
+      }
+      clipBatch(row, light)
+      queue.track(row)
+      return row
+    }
+    const a = pair(1), b = pair(6)
+    const camera = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(-2, 10, 4, -4, -5, 5))
+    light.setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(65, 92, 4, -4, -5, 5))
+    queue.begin()
+    for (const mesh of [a, b]) {
+      expect(mesh.intersectsFrustum(camera)).toBe(false)
+      expect(mesh.intersectsFrustum(light)).toBe(true)
+      expect(mesh.count).toBe(3)
+      expect(mesh.userData.caster).toBe(true)
+    }
+    expect(queue.children).toHaveLength(1)
+    const page = queue.children[0] as THREE.InstancedMesh
+    expect(page.count).toBe(4)
+    for (const [i, x] of [1, 3, 6, 8].entries()) {
+      expect(page.instanceMatrix.array[i * 16 + 12]).toBe(x)
+      expect(page.instanceColor!.getX(i)).toBe(x / 16)
+    }
+    queue.dispose()
+    a.dispose()
+    b.dispose()
+    model.dispose()
+    material.dispose()
+  })
+
+  it('gathers scattered instances in order, even when a camera cut keeps the same count', () => {
+    const { queue, light } = stands()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const fade = new THREE.InstancedBufferAttribute(new Float32Array([0.75]), 1, false, 40)
+    model.setAttribute('aFade', fade)
+    const source = new THREE.InstancedMesh(model, new THREE.MeshLambertMaterial(), 40)
+    source.userData.cameraInstances = true
+    source.intersectsFrustum = () => true
+    const pose = new THREE.Matrix4()
+    for (let i = 0; i < source.count; i++) {
+      source.setMatrixAt(i, pose.makeTranslation(i % 3 * 12, i, 0))
+      source.setColorAt(i, new THREE.Color(i / 64, 0, 0))
+    }
+    queue.track(source)
+    const view = (x: number, radius = 4) => {
+      queue.begin()
+      const camera = new THREE.Frustum().setFromProjectionMatrix(
+        new THREE.Matrix4().makeOrthographic(x - radius, x + radius, 60, -5, -5, 5),
+      )
+      expect(source.intersectsFrustum(camera)).toBe(false)
+      expect(source.intersectsFrustum(light)).toBe(true)
+      expect(source.count).toBe(40)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh | undefined
+      queue.end()
+      return page
+    }
+    const group = (start: number) => Array.from({ length: 13 }, (_, i) => start + i * 3)
+    const keys = (d: THREE.InstancedMesh) =>
+      Array.from({ length: d.count }, (_, i) => d.instanceMatrix.array[i * 16 + 13])
+    const draw = view(12)!
+    expect(keys(draw)).toEqual(group(1))
+    const version = draw.instanceMatrix.version
+    expect(view(12)!.instanceMatrix.version).toBe(version)
+    expect(keys(view(24)!)).toEqual(group(2))
+    expect(draw.instanceMatrix.version).toBeGreaterThan(version)
+    expect(draw.instanceColor!.getX(0)).toBe(2 / 64)
+    const stable = draw.instanceMatrix.version
+    source.setColorAt(2, new THREE.Color(1, 0, 0))
+    source.instanceColor!.needsUpdate = true
+    fade.setX(0, 0.25)
+    expect(view(24)!.instanceColor!.getX(0)).toBe(1)
+    expect(draw.geometry.attributes.aFade.getX(draw.count - 1)).toBe(0.25)
+    expect(draw.instanceMatrix.version).toBe(stable)
+    expect(view(-20)).toBeUndefined()
+    expect(view(12, 50)!.count).toBe(40)
+    source.matrixWorld.makeTranslation(12, 0, 0)
+    expect(keys(view(24)!)).toEqual(group(1))
+    source.setMatrixAt(1, pose.makeTranslation(0, 1, 0))
+    source.instanceMatrix.needsUpdate = true
+    expect(keys(view(24)!)).toEqual(group(1).slice(1))
+    source.geometry = model.clone().scale(40, 1, 1)
+    expect(view(24)!.count).toBe(40)
+    expect(source.intersectsFrustum(new THREE.Frustum())).toBe(true)
+    queue.dispose()
+    source.geometry.dispose()
+    source.material.dispose()
+    source.dispose()
+    model.dispose()
+  })
+
   it('keeps opaque canopies on the fast shader while neighbouring stands fade', () => {
     const { queue, make, camera, light } = stands()
     const a = make(2, 1)
@@ -103,6 +208,44 @@ describe('Scenery draw sharing', () => {
     expect(render(a, b)).toHaveLength(1)
     a.geometry.attributes.aFade.setX(0, 0.9)
     expect(render(a, b).find((d) => d.material === solid)!.instanceMatrix.array[12]).toBe(7)
+    queue.dispose()
+    solid.dispose()
+  })
+
+  it('keeps fully visible distant crowns opaque and both halves of a crossfade dithered', () => {
+    const { queue, make, camera, light } = stands()
+    const near = make(2, 1)
+    const far = make(7, -2)
+    const solid = new THREE.MeshLambertMaterial()
+    near.material.userData.fullCoverage = solid
+    const render = (share: number) => {
+      near.geometry.attributes.aFade.setX(0, share)
+      far.geometry.attributes.aFade.setX(0, share - 2)
+      queue.begin()
+      for (const mesh of share === 0 ? [far] : share === 1 ? [near] : [near, far]) {
+        expect(mesh.intersectsFrustum(camera)).toBe(false)
+        expect(mesh.intersectsFrustum(light)).toBe(true)
+      }
+      const active = queue.children.filter(c => c.visible) as THREE.InstancedMesh[]
+      expect(active).toHaveLength(1)
+      queue.end()
+      return active[0]
+    }
+    for (const amount of [1, 0.75, 0.25, 0, 0.5, 1]) {
+      const draw = render(amount)
+      const fade = draw.geometry.attributes.aFade
+      if (amount === 1 || amount === 0) {
+        expect(draw.material).toBe(solid)
+        expect(draw.count).toBe(3)
+        expect(draw.instanceMatrix.array[12]).toBe(amount ? 2 : 7)
+        expect(fade.count).toBe(1)
+      } else {
+        expect(draw.material).toBe(near.material)
+        expect(draw.count).toBe(6)
+        expect(fade.getX(0)).toEqual(amount)
+        expect(fade.getX(3)).toEqual(amount - 2)
+      }
+    }
     queue.dispose()
     solid.dispose()
   })
@@ -182,6 +325,114 @@ describe('Scenery draw sharing', () => {
     expect(prepare(-15)).toBe(0)
     expect(prepare(0)).toBe(10)
     queue.dispose()
+    solid.dispose()
+  })
+
+  it('keeps the same nearby crowns when the world origin or the camera changes', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(11, 1, 5)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    trees.geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Uint8Array(trees.geometry.attributes.position.count), 1))
+    for (const [j, x] of [11, 89, 39, 73, 110].entries()) trees.setMatrixAt(j, new THREE.Matrix4().makeTranslation(x, 0, 0))
+    const lens = new THREE.PerspectiveCamera()
+    function prepare(origin: THREE.Matrix4, x = 0) {
+      trees.matrixWorld.copy(origin)
+      lens.position.set(x, 0, 0).applyMatrix4(origin)
+      lens.updateMatrixWorld()
+      queue.begin(lens)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children[0] as THREE.InstancedMesh
+      const cover = page.children[0] as THREE.InstancedMesh
+      expect(page.count).toBe(5)
+      const count = cover.intersectsFrustum(camera) ? cover.count : 0
+      queue.end()
+      return count
+    }
+    const offset = new THREE.Matrix4().makeTranslation(5500, -4, -1840)
+    expect(prepare(new THREE.Matrix4())).toBe(3)
+    expect(prepare(offset)).toBe(3)
+    expect(prepare(offset, -20)).toBe(0)
+    expect(prepare(offset, 84)).toBe(5)
+    const turn = offset.clone().multiply(new THREE.Matrix4().makeRotationY(1.3))
+    expect(prepare(turn)).toBe(3)
+    expect(prepare(turn.scale(new THREE.Vector3(2, 1, 1)))).toBe(0)
+    solid.transparent = true
+    expect(prepare(offset)).toBe(0)
+    queue.dispose()
+    solid.dispose()
+  })
+
+  it('shares the full fir silhouette with the sun and draws fine tips only beside the rider', () => {
+    const { queue, make, camera } = stands(true)
+    const solid = new THREE.MeshLambertMaterial()
+    const trees = make(0, 1, 4)
+    trees.material.userData.fullCoverage = solid
+    trees.material.userData.isFoliage = true
+    const fir = treeModel('silver-fir')
+    weatherSpruce(fir)
+    paintCrown(fir)
+    const detail = crownTips(fir)!
+    const release = vi.spyOn(detail, 'dispose')
+    const fade = trees.geometry.attributes.aFade
+    const view = new THREE.BufferGeometry()
+    for (const [k, attr] of Object.entries(fir.attributes)) view.setAttribute(k, attr)
+    view.setAttribute('aFade', fade)
+    view.setIndex(fir.index)
+    trees.geometry = view
+    trees.matrixWorld.makeTranslation(5500, 0, -1840)
+    for (const [i, x] of [5, 96, 42, 170].entries()) trees.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))
+    const lens = new THREE.PerspectiveCamera()
+    function prepare(x: number) {
+      lens.position.set(x + 5500, 0, -1840)
+      lens.updateMatrixWorld()
+      queue.begin(lens)
+      expect(trees.intersectsFrustum(camera)).toBe(false)
+      const page = queue.children.find((c) => c.visible) as THREE.InstancedMesh
+      expect(page.count).toBe(4)
+      expect(page.geometry.index).toBe(fir.index)
+      queue.end()
+      return page
+    }
+    const page = prepare(0)
+    const tips = page.children.find(c => c.name === 'Fir shoots') as THREE.InstancedMesh
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.count).toBe(2)
+    expect(tips.instanceMatrix.array[12]).toBe(5)
+    expect(tips.instanceMatrix.array[28]).toBe(42)
+    expect(tips.material).toBe(solid)
+    expect(tips.geometry).toBe(detail)
+    expect(tips.instanceMatrix).not.toBe(page.instanceMatrix)
+    expect(tips.instanceColor!.array.slice(3, 6)).toEqual(page.instanceColor!.array.slice(6, 9))
+    const version = tips.instanceMatrix.version
+    prepare(0)
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.instanceMatrix.version).toBe(version)
+    expect(tips.castShadow).toBe(false)
+    prepare(-62)
+    expect(tips.intersectsFrustum(camera)).toBe(false)
+    prepare(169)
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.count).toBe(1)
+    expect(tips.instanceMatrix.array[12]).toBe(170)
+    // The guard band includes the fir exactly 50 m away.
+    prepare(46)
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.count).toBe(3)
+    expect(tips.instanceMatrix.array[28]).toBe(96)
+    trees.setColorAt(1, new THREE.Color(.51, .64, .22))
+    trees.instanceColor!.needsUpdate = true
+    prepare(46)
+    expect(tips.intersectsFrustum(camera)).toBe(true)
+    expect(tips.instanceColor!.array[3]).toBeCloseTo(.51)
+    expect(page.count).toBe(4)
+    fade.setX(0, .35)
+    expect(prepare(0).children).toHaveLength(0)
+    queue.dispose()
+    expect(release).not.toHaveBeenCalled()
+    fir.dispose()
+    expect(release).toHaveBeenCalledOnce()
     solid.dispose()
   })
 
@@ -512,7 +763,271 @@ it('reuses camera instances for nearby solid houses and skips distant or translu
   material.transparent = false
   drawAt(0)
   expect(depth.intersectsFrustum(camera)).toBe(false)
+  house.matrixWorld.makeTranslation(5500, 0, 0)
+  drawAt(5530)
+  expect(depth.intersectsFrustum(camera)).toBe(true)
+  drawAt(30)
+  expect(depth.intersectsFrustum(camera)).toBe(false)
   queue.dispose()
   expect(release).toHaveBeenCalledOnce()
   expect(queue.shaderSamples()).toHaveLength(0)
+})
+
+describe('Shared sun draws', () => {
+  it('restores a returning group after its range was overwritten by a larger first group', () => {
+    const { queue, light, camera, make } = stands()
+    const shadows = new RideShadows()
+    const a = make(10, .25, 3), b = make(20, .5, 6), c = make(30, .75, 6)
+    b.setColorAt(0, new THREE.Color('blue'))
+    c.setColorAt(3, new THREE.Color('red'))
+    for (const mesh of [a, b, c]) {
+      mesh.castShadow = true
+      shadows.prepare(mesh)
+    }
+    const show = (...groups: THREE.InstancedMesh[]) => {
+      queue.begin()
+      for (const mesh of groups) {
+        expect(mesh.intersectsFrustum(camera)).toBe(false)
+        expect(mesh.intersectsFrustum(light)).toBe(false)
+      }
+      queue.end()
+    }
+    show(a, b)
+    const [eye, sun] = queue.children as THREE.InstancedMesh[]
+    show(c)
+    expect(sun.instanceMatrix.array[3 * 16 + 12]).toBe(33)
+    show(a, b)
+    for (const draw of [eye, sun]) {
+      expect(draw.count).toBe(9)
+      expect(draw.instanceMatrix.array[3 * 16 + 12]).toBe(20)
+    }
+    expect(eye.instanceColor!.getZ(3)).toBe(1)
+    expect(eye.geometry.attributes.aFade.getX(3)).toBe(.5)
+    const version = sun.instanceMatrix.version
+    show()
+    show(a, b)
+    expect(sun.instanceMatrix.version).toBe(version)
+    queue.dispose()
+    shadows.dispose()
+  })
+
+  it('uses the same compact stone shadow for short stands and preserves camera seams', () => {
+    const { queue, light, camera } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.IcosahedronGeometry(1, 0)
+    model.computeVertexNormals()
+    const original = model.attributes.position
+    indexStageModel(model)
+    const depth = stageDepth(model)
+    expect(depth.attributes.position.count).toBe(12)
+    expect(depth.index!.count).toBe(original.count)
+    const released = vi.fn()
+    depth.addEventListener('dispose', released)
+    const material = new THREE.MeshLambertMaterial()
+    const rows = [2, 4].map(count => {
+      const row = new THREE.InstancedMesh(model, material, count)
+      row.castShadow = row.userData.caster = true
+      row.setColorAt(0, new THREE.Color('red'))
+      row.intersectsFrustum = () => true
+      clipBatch(row, light)
+      shadows.prepare(row)
+      queue.track(row)
+      return row
+    })
+    queue.begin()
+    for (const row of rows) {
+      expect(row.intersectsFrustum(camera)).toBe(false)
+      expect(row.intersectsFrustum(light)).toBe(false)
+    }
+    const [eye, sun] = queue.children as THREE.InstancedMesh[]
+    expect(eye.geometry.attributes.position).toBe(original)
+    expect(eye.geometry.index).toBe(model.index)
+    expect(sun.count).toBe(6)
+    expect(sun.geometry.attributes.position).toBe(depth.attributes.position)
+    for (let i = 0; i < original.count; i++) {
+      const at = sun.geometry.index!.getX(i)
+      expect(new THREE.Vector3().fromBufferAttribute(sun.geometry.attributes.position, at))
+        .toEqual(new THREE.Vector3().fromBufferAttribute(original, i))
+    }
+    const subset = new THREE.BufferGeometry().setAttribute('position', original).setIndex([0, 1, 2])
+    expect(stageDepth(subset)).toBe(subset)
+    subset.setIndex(model.index)
+    subset.setDrawRange(3, 6)
+    expect(stageDepth(subset)).toBe(subset)
+    subset.setDrawRange(0, Infinity)
+    subset.addGroup(0, 3)
+    expect(stageDepth(subset)).toBe(subset)
+    subset.clearGroups()
+    subset.morphAttributes.position = [original.clone()]
+    expect(stageDepth(subset)).toBe(subset)
+    queue.dispose()
+    shadows.dispose()
+    model.dispose()
+    expect(released).toHaveBeenCalledOnce()
+    expect(stageDepth(model)).toBe(model)
+  })
+
+  it('keeps all caster poses and uploads colours and fade masks only for the camera', () => {
+    const { queue, light, camera, make } = stands()
+    const shadows = new RideShadows()
+    const one = make(8, 0.25)
+    const two = make(22, 0.5)
+    for (const mesh of [one, two]) {
+      mesh.castShadow = true
+      shadows.prepare(mesh)
+    }
+    queue.begin()
+    expect(one.intersectsFrustum(camera)).toBe(false)
+    expect(one.intersectsFrustum(light)).toBe(false)
+    expect(two.intersectsFrustum(light)).toBe(false)
+    const [eye, sun] = queue.children as THREE.InstancedMesh[]
+    expect(queue.children).toHaveLength(2)
+    expect(eye.count).toBe(3)
+    expect(sun.castShadow).toBe(true)
+    expect(sun.intersectsFrustum(camera)).toBe(false)
+    expect(sun.intersectsFrustum(light)).toBe(true)
+    expect(sun.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial)
+    expect(sun.customDepthMaterial).not.toBe(one.customDepthMaterial)
+    const released = vi.fn()
+    sun.customDepthMaterial!.addEventListener('dispose', released)
+    expect(sun.count).toBe(6)
+    expect(sun.instanceMatrix.array[3 * 16 + 12]).toBe(22)
+    expect(eye.instanceColor!.getX(1)).toBe(one.instanceColor!.getX(1))
+    expect(Array.from(eye.geometry.attributes.aFade.array.slice(0, 3))).toEqual([.25, .25, .25])
+    expect(sun.instanceColor).toBeNull()
+    expect(sun.geometry.attributes.aFade.count).toBe(1)
+    const version = sun.instanceMatrix.version
+    one.instanceColor!.needsUpdate = true
+    two.geometry.attributes.aFade.setX(0, .75)
+    queue.end()
+    queue.begin()
+    one.intersectsFrustum(light)
+    two.intersectsFrustum(light)
+    expect(sun.instanceMatrix.version).toBe(version)
+    queue.end()
+    expect(two.intersectsFrustum(light)).toBe(true)
+    queue.begin()
+    expect(sun.visible).toBe(false)
+    expect(two.intersectsFrustum(light)).toBe(false)
+    expect(sun.count).toBe(3)
+    expect(sun.instanceMatrix.array[12]).toBe(22)
+    expect(eye.visible).toBe(false)
+    queue.dispose()
+    expect(released).toHaveBeenCalledOnce()
+    shadows.dispose()
+  })
+
+  it('clips fixed stands to the sun map independently of the camera and keeps offscreen shadows', () => {
+    const { queue, light, camera } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const material = new THREE.MeshLambertMaterial()
+    const row = new THREE.InstancedMesh(model, material, 6)
+    row.castShadow = row.userData.sharedScenery = row.userData.cameraInstances = true
+    row.intersectsFrustum = () => true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 20, 0, 0))
+      row.setColorAt(i, new THREE.Color('green'))
+    }
+    shadows.prepare(row)
+    queue.track(row)
+    const slice = (view: THREE.Frustum, x: number, radius = 4) =>
+      view.setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(x - radius, x + radius, 5, -5, -5, 5))
+    const draw = (x: number, radius = 4) => {
+      queue.begin()
+      expect(row.intersectsFrustum(slice(camera, 0))).toBe(false)
+      expect(row.intersectsFrustum(slice(light, x, radius))).toBe(false)
+      expect(row.count).toBe(6)
+      queue.end()
+      const [eye, sun] = queue.children as THREE.InstancedMesh[]
+      expect(eye.count).toBe(1)
+      expect(eye.instanceMatrix.array[12]).toBe(0)
+      return sun
+    }
+    const page = draw(80)
+    expect(page.count).toBe(1)
+    expect(page.instanceMatrix.array[12]).toBe(80)
+    const version = page.instanceMatrix.version
+    expect(draw(80).instanceMatrix.version).toBe(version)
+    expect(draw(60).instanceMatrix.array[12]).toBe(60)
+    expect(draw(50, 70).count).toBe(6)
+    expect(draw(180).visible).toBe(false)
+    expect(draw(20).instanceMatrix.array[12]).toBe(20)
+    row.onBeforeShadow = vi.fn()
+    queue.begin()
+    expect(row.intersectsFrustum(slice(light, 180))).toBe(true)
+    queue.end()
+    queue.dispose()
+    row.dispose()
+    model.dispose()
+    material.dispose()
+    shadows.dispose()
+  })
+
+  it('updates a clipped shadow view when a camera cut leaves the number of casters unchanged', () => {
+    const { queue, light } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const row = new THREE.InstancedMesh(model, new THREE.MeshLambertMaterial(), 12)
+    row.userData.caster = true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 35, 0, 0))
+      row.setColorAt(i, new THREE.Color(1, 0, 0))
+    }
+    clipBatch(row, light)
+    const caster = row.children[1] as THREE.InstancedMesh
+    caster.castShadow = true
+    shadows.prepare(caster)
+    queue.track(caster)
+    for (const x of [70, 315, 0]) {
+      light.setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(x - 5, x + 5, 5, -5, -5, 5))
+      queue.begin()
+      expect(caster.intersectsFrustum(light)).toBe(false)
+      expect(queue.children).toHaveLength(1)
+      const page = queue.children[0] as THREE.InstancedMesh
+      expect(page.count).toBe(1)
+      expect(page.instanceMatrix.array[12]).toBe(x)
+      queue.end()
+    }
+    queue.dispose()
+    shadows.dispose()
+  })
+
+  it('respects per-sector culling and falls back for custom shadows', () => {
+    const { queue, light } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const material = new THREE.MeshLambertMaterial()
+    const create = (visible: boolean) => {
+      const row = new THREE.InstancedMesh(model, material, 4)
+      row.castShadow = row.userData.sharedCaster = true
+      row.intersectsFrustum = view => view === light && visible
+      shadows.prepare(row)
+      queue.track(row)
+      return row
+    }
+    const a = create(true), b = create(true), culled = create(false)
+    queue.begin()
+    expect(culled.intersectsFrustum(light)).toBe(false)
+    expect(queue.children).toHaveLength(0)
+    expect(a.intersectsFrustum(light)).toBe(false)
+    expect(b.intersectsFrustum(light)).toBe(false)
+    const [page] = queue.children as THREE.InstancedMesh[]
+    expect(page.instanceColor).toBeNull()
+    expect(page.count).toBe(8)
+    const custom = create(true)
+    custom.customDepthMaterial = new THREE.MeshDepthMaterial()
+    expect(custom.intersectsFrustum(light)).toBe(true)
+    const hooked = create(true)
+    hooked.onBeforeShadow = vi.fn()
+    expect(hooked.intersectsFrustum(light)).toBe(true)
+    expect(queue.children).toHaveLength(1)
+    expect(page.count).toBe(8)
+    custom.customDepthMaterial.dispose()
+    queue.dispose()
+    shadows.dispose()
+  })
 })

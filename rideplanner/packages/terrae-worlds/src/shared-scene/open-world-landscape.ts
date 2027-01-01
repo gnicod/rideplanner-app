@@ -1,3 +1,6 @@
+import { clipPlacements, indexStageModel } from './tour-visibility'
+import { timberFinish } from './timber'
+import { horizonTiles, type HorizonTile } from './horizon-tiles'
 import { clipGrid } from './grid-visibility'
 import { blossomDrift } from './blossom-drift'
 import { fjordFerry } from './fjord-ferry'
@@ -8,7 +11,9 @@ import { paintHillsides } from './hillside-paint'
 import { hillsideClusters } from './hillside-clusters'
 import slopeModels from './slope-models.json'
 import { makePigmentToon } from './pigment-shade'
-import { farTree, isTreeModel, leafDabs, treeModel } from './tree-models'
+import { branchTile } from './branch-tile'
+import { canopyPair, paintCrown, weatherSpruce } from './canopy-light'
+import { farTree, isTreeModel, treeModel } from './tree-models'
 import { ICE_MODELS, thaw, weather } from './ice-models'
 import { icefield, type Icefield } from './icefield'
 import { highRoadScene } from './high-road-scene'
@@ -29,6 +34,7 @@ import { bikeLamp, lanternFlight, lightWindows, litFrontage } from './open-world
 import { rangeAir } from '@terrae/engine/scene-kit'
 import { mountainLight } from '@terrae/engine/scene-kit'
 import * as THREE from 'three'
+import { PlacementGroup } from './placement-group'
 import { trackAt, type Track } from '@terrae/engine/simulation'
 import type { Season } from '@terrae/engine/simulation'
 import type { CompiledWorld, PlaceDef } from '../shared/open-world/world-map'
@@ -70,7 +76,7 @@ import { expandRideModel, rideModel } from './world-model'
 import { fitTreeSilhouette, treeTransition } from '@terrae/engine/scene-kit'
 import { lodFade, seeded, snowy, tintWhiteOnly, windy } from '@terrae/engine/scene-kit'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
-import { heroMaterial } from './hero-material'
+import { heroMaterial, roadsideStone } from './hero-material'
 import { paintedBackdrop, ringNoise, type BackdropLayer } from './painted-backdrop'
 import { OPEN_WORLD_KITS, type WorldKit } from './open-world-kits'
 import { WATER_COLOUR_IDS } from '@terrae/engine/simulation'
@@ -180,14 +186,13 @@ export function openWorldLandscape(
   const lit = withCloudShadow(toon({}, true))
   const painted = withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true)))
   const vineyard = w.def.id === 'jura' ? withCloudShadow(tintWhiteOnly(toon({ vertexColors: true, flatShading: false }))) : null
-  const foliage = (flatShading: boolean) => {
-    const m = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading }, true)), .00042, 'stand')))
-    m.userData.isFoliage = true
-    return m
-  }
-  const canopy = foliage(true)
-  // The Blender trees carry their own soft crown normals.
-  const grove = leafDabs(foliage(false))
+  const canopy = withCloudShadow(lodFade(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading: true }, true)), .00042, 'stand')))
+  canopy.userData.isFoliage = true
+  const branches = branchTile()
+  const sprays = canopyPair(toon, branches)
+  const leafClusters = branchTile('broadleaf')
+  const rounded = canopyPair(toon, leafClusters, true)
+  const whorls = (k: Shape) => /fir|spruce|larch/.test(k)
   const lavender = withCloudShadow(lavenderPaint(toon({ vertexColors: true, flatShading: false, side: THREE.DoubleSide })))
   const tussocks = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true, flatShading: false })), .12, 'plant'))
   const flowers = withCloudShadow(windy(tintWhiteOnly(toon({ vertexColors: true }, true)), 0.12, 'plant'))
@@ -196,23 +201,33 @@ export function openWorldLandscape(
   const contacts = groundContacts(land)
   const freshSnow = { value: 0 }
   const caps = { mode: 'crown' as const, k: freshSnow }
-  const hero = heroMaterial(toon)
-  const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
-  if (['ardennes', 'jura', 'alps', 'dales', 'dolomites', 'pyrenees', 'japan', 'rockies', 'norway', 'iceland', 'asturias', 'china', 'peru', 'patagonia', 'newzealand', 'scotland', 'sweden', 'lapland', 'nepal'].includes(w.def.id)) {
+  const snowyRegion = ['ardennes', 'jura', 'alps', 'dales', 'dolomites', 'pyrenees', 'japan', 'rockies', 'norway', 'iceland', 'asturias', 'china', 'peru', 'patagonia', 'newzealand', 'scotland', 'sweden', 'lapland', 'nepal'].includes(w.def.id)
+  if (snowyRegion) {
     // Share the road's world-space snow line, including when changing
     // seasons mid-ride. Keep rock faces and vertical masonry exposed.
     rangeAir(mountainLight(land))
     snowy(land, 0.55, undefined, true)
     snowy(painted, 0.32, caps, true)
     snowy(canopy, 0.32, caps, true)
-    snowy(grove, 0.32, caps, true)
-    snowy(hero, 0.56, caps, true)
-    if (frontage) snowy(frontage, 0.56, caps, true)
+    for (const { leaves, solidLeaves } of [sprays, rounded]) {
+      snowy(leaves, 0.32, caps, true)
+      snowy(solidLeaves, 0.32, caps, true)
+    }
   } else rangeAir(land)
   if (kit.backdrop?.some(layer => layer.relief === 'granite' || layer.relief === 'sandstone')) {
     frontierRock(land)
   }
   const brushwork = paintHillsides(land, w.def.id)
+  const hero = heroMaterial(toon, false, brushwork)
+  const wood = brushwork && timberFinish(withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true))), brushwork)
+  const vergeStone = heroMaterial(toon, false, brushwork, true)
+  const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
+  if (snowyRegion) {
+    snowy(hero, 0.56, caps, true)
+    if (wood) snowy(wood, 0.32, caps, true)
+    snowy(vergeStone, 0.32, caps, true)
+    if (frontage) snowy(frontage, 0.56, caps, true)
+  }
   const clusters = hillsideClusters(w, TILE)
   const style = landscapeStyle(w.def.id)
   const detail = new Map<Shape, NonNullable<ReturnType<typeof regionalModel>>>()
@@ -223,7 +238,11 @@ export function openWorldLandscape(
     if (!g) {
       if (isLandmark(k)) g = k.startsWith('ice-vault') ? thaw(landmarkModel(k)) : k === 'granite-spire' ? weather(landmarkModel(k)) : landmarkModel(k)
       else if (vineyardRide && k === 'savagnin') g = harvestVines()
-      else if (isTreeModel(k)) g = treeModel(k)
+      else if (isTreeModel(k)) {
+        g = treeModel(k)
+        if (whorls(k)) weatherSpruce(g)
+        if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
+      }
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -237,6 +256,9 @@ export function openWorldLandscape(
       }
       if (!g) throw Error('Missing open world model ' + k)
       lightWindows(k,g)
+      // Static roadside models have many hard edges. Build both views
+      // once per model, before splitting the placements into world tiles.
+      if (roadsideStone(k) || k === 'rail' || k === 'flower-bush') indexStageModel(g)
       shapes.set(k, g)
     }
     return g
@@ -250,7 +272,11 @@ export function openWorldLandscape(
       // actual species even beyond the detail radius.
       const own = isTreeModel(k) ? farTree(k) : null
       g = fitTreeSilhouette(shape(k), own ?? shape(far))
-      own?.dispose()
+      // Paint after fitting so both levels share the tree's scale.
+      if (own) {
+        paintCrown(g)
+        own.dispose()
+      }
       silhouettes.set(k, g)
     }
     return g
@@ -298,10 +324,10 @@ export function openWorldLandscape(
     }
   })
   const reflection = waterReflection(mats.water, rangesOnSky ?? [], (kit.backdropBase ?? 0) - (w.def.waterLevel ?? 0))
-  const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare)
+  const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare, { needles: branches, broadleaf: leafClusters })
   const highRoad = highRoadScene(root,w,H,living.plan)
 
-  function tileMesh(ix: number, iz: number, step: number): THREE.Mesh {
+  function tileGeometry(ix: number, iz: number, step: number) {
     const n = Math.round(TILE / step)
     const ox = ix * TILE
     const oz = iz * TILE
@@ -354,6 +380,11 @@ export function openWorldLandscape(
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
     geo.setIndex(idx)
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+    return geo
+  }
+
+  function nearTile(ix: number, iz: number) {
+    const geo = tileGeometry(ix, iz, NEAR_STEP)
     geo.computeBoundingSphere()
     const mesh = new THREE.Mesh(geo, land)
     // Flat tiles have very loose spheres. Draw opaque foreground first so
@@ -362,7 +393,8 @@ export function openWorldLandscape(
     geo.computeBoundingBox()
     const bounds = new THREE.Box3()
     mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds.copy(geo.boundingBox!).applyMatrix4(mesh.matrixWorld))
-    if (step === NEAR_STEP) clipGrid(mesh, m - 1, m - 1)
+    const side = TILE / NEAR_STEP + 2
+    clipGrid(mesh, side, side)
     mesh.matrixAutoUpdate = false
     mesh.receiveShadow = true
     return mesh
@@ -374,7 +406,7 @@ export function openWorldLandscape(
     cx: number
     cz: number
     step: number
-    far: THREE.Mesh | null
+    far: HorizonTile | null
     near: THREE.Mesh | null
     props: THREE.Group | null
     trees: number
@@ -557,6 +589,8 @@ export function openWorldLandscape(
       : k === 'spinifex' ? tussocks
       : k === 'savagnin' && vineyard ? vineyard
       : k === 'lavandin' ? lavender
+      : wood && geo.hasAttribute('aTimber') ? wood
+      : roadsideStone(k) ? vergeStone
       : HEROES.has(k) || k === 'hacienda' || k === 'watchtower' || isLandmark(k) || Object.hasOwn(SIGHT_MODELS, k) || Object.hasOwn(DISTRICT_MODELS, k) || Object.hasOwn(REVERMONT_MODELS, k) ? hero : geo.hasAttribute('color') ? painted : lit
     const street = frontage && litFrontage(k) ? frontage : undefined
     const finish = street ?? material
@@ -587,15 +621,7 @@ export function openWorldLandscape(
     if ((TREES.has(k) || k === 'stone-bank' || k === 'fell-wall') && list.length > 1) {
       if (!geo.boundingBox) geo.computeBoundingBox()
       const boxes = list.map(v => geo.boundingBox!.clone().applyMatrix4(v.m).expandByScalar(1))
-      const world = new THREE.Box3()
-      mesh.intersectsFrustum = frustum => {
-        if (!frustum.intersectsObject(mesh)) return false
-        if (mesh.geometry !== geo) return true
-        for (const box of boxes) {
-          if (frustum.intersectsBox(world.copy(box).applyMatrix4(mesh.matrixWorld))) return true
-        }
-        return false
-      }
+      clipPlacements(mesh, boxes)
     }
     const reach = REACH.get(k) ?? Infinity
     if (k === 'savagnin') {
@@ -606,7 +632,7 @@ export function openWorldLandscape(
         } else mesh.geometry = shape(d > 48 ? 'savagnin-far' : season === 'spring' ? 'savagnin-leaf' : k)
       } })
     } else if (far && TREES.has(k)) {
-      mesh.material = isTreeModel(k) ? grove : canopy
+      mesh.material = isTreeModel(k) ? (whorls(k) ? sprays : rounded).leaves : canopy
       batches.set(mesh, { k, reach, transition: treeTransition(mesh, silhouette(k, far), 100, 150) })
     } else if (levels) {
       batches.set(mesh, { k, reach, transition: d => { mesh.geometry = levels.at(d) } })
@@ -625,8 +651,13 @@ export function openWorldLandscape(
     }
     // The geometry and instance attributes are shared by static tile batches.
     // Boats need their own moving transforms and independent reflections.
-    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit)) {
+    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit || material === vergeStone || material === wood)) {
       mesh.userData.sharedScenery = true
+      // Only fixed placements here. Animated parts and moving vehicles
+      // need their own swept bounds. Tree twins carry the same transforms.
+      if (TREES.has(k) || roadsideStone(k) || k === 'wild-bank' || k === 'dry-bank' ||
+          k === 'heath' || k === 'hedge' || k === 'rail' || k === 'shrub')
+        mesh.userData.cameraInstances = true
     }
     village.register(k, mesh)
     parent.add(mesh)
@@ -709,7 +740,7 @@ export function openWorldLandscape(
       const k = site.young ? .72 : 1
       prop(site.young ? 'fawn' : 'roe', site.x, site.y, site.z, k, k, k, '#ffffff', site.yaw)
     }
-    const g = new THREE.Group()
+    const g = new PlacementGroup()
     // These centres already passed the kit's land and pavement tests.
     // Store anchors in ride coordinates, like the live routes.
     if (meadow && !['utah', 'cappadocia'].includes(w.def.id)) {
@@ -807,7 +838,7 @@ export function openWorldLandscape(
   rand = seeded(4242)
   for (const p of w.def.places) {
     kit.place(p as PlaceDef, api)
-    const g = new THREE.Group()
+    const g = new PlacementGroup()
     flush(g, false)
     root.add(g)
     sets.push({ g, x: p.x, z: p.z })
@@ -911,11 +942,14 @@ export function openWorldLandscape(
     }
     if (balloons) floats.position.set(Math.sin(time * 0.014) * 145, 12 * Math.sin(time * 0.058), Math.sin(time * 0.024) * 65)
   }
+  // Include the skirt ring and the extra tile kept for streaming at
+  // either edge of the horizon. Both far resolutions fit this grid.
+  const horizon = 5500
+  const across = Math.ceil(2 * horizon / TILE + 3)
+  const addHorizon = horizonTiles(ground, land, TILE / FAR_STEP + 3, across ** 2)
   function buildFar(t: Tile, visible: boolean) {
-    t.far = tileMesh(t.ix, t.iz, t.step)
-    t.far.position.y = -.6
+    t.far = addHorizon(tileGeometry(t.ix, t.iz, t.step))
     t.far.visible = visible
-    ground.add(t.far)
   }
   let built = false
   let streaming = false
@@ -936,7 +970,6 @@ export function openWorldLandscape(
       const limit = mesh.geometry === near ? 640 : 590
       mesh.geometry = dx * dx + dz * dz < limit * limit ? near : far
     }
-    const horizon = 5500
     for (const section of sections) {
       const box = section.geometry.boundingBox!
       // Above 3.8 km a six-metre ribbon projects to about one pixel at
@@ -959,7 +992,7 @@ export function openWorldLandscape(
         todo = t
       }
       if (!built && nearOn && !t.near) {
-        t.near = tileMesh(t.ix, t.iz, NEAR_STEP)
+        t.near = nearTile(t.ix, t.iz)
         ground.add(t.near)
       }
       if (!built && d < PROPS_R && !t.props) {
@@ -987,8 +1020,7 @@ export function openWorldLandscape(
       if (t.far) {
         t.far.visible = showFar
         if (d > horizon + TILE) {
-          ground.remove(t.far)
-          t.far.geometry.dispose()
+          t.far.release()
           t.far = null
         }
       }
@@ -996,7 +1028,7 @@ export function openWorldLandscape(
     }
     filling = !built || !!todo || !!ahead
     if (built && todo) {
-      todo.near = tileMesh(todo.ix, todo.iz, NEAR_STEP)
+      todo.near = nearTile(todo.ix, todo.iz)
       ground.add(todo.near)
       if (todo.far) todo.far.visible = false
     } else if (built) {
@@ -1098,6 +1130,8 @@ export function openWorldLandscape(
         mesh.receiveShadow = true
         samples.push(mesh)
       }
+      sample('boulder', vergeStone)
+      if (wood && style) sample('rail', wood)
       if (kit.sea || lake) sample('sailboat', canvas)
       if (hasDeer(w.def.id)) sample('roe', village.material('roe', painted))
       if (frontage) sample('tile-house', village.material('tile-house', frontage))
@@ -1165,12 +1199,19 @@ export function openWorldLandscape(
       lavender.dispose()
       painted.dispose()
       canopy.dispose()
-      grove.dispose()
+      for (const { leaves, solidLeaves } of [sprays, rounded]) {
+        leaves.dispose()
+        solidLeaves.dispose()
+      }
+      branches.dispose()
+      leafClusters.dispose()
       lit.dispose()
       canvas.dispose()
       brushwork?.dispose()
       land.dispose()
       hero.dispose()
+      if (wood) wood.dispose()
+      vergeStone.dispose()
       frontage?.dispose()
     },
   }
