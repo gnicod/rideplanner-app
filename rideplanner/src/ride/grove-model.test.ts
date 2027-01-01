@@ -181,6 +181,49 @@ describe('Regional vegetation', () => {
     oak.dispose()
   })
 
+  it.each(['fir', 'silver-fir', 'wind-larch', 'jura-spruce'] as const)(
+    'attaches each side spray to a %s bough without a break in the needle pattern',
+    name => {
+      const tree = treeModel(name)
+      weatherSpruce(tree)
+      const trunk = tree.attributes.aNeedles
+      const { position: p } = tree.attributes
+      const edges: [number, number][] = []
+      const indices = tree.index!.array
+      for (let j = 0; j < indices.length; j += 3) {
+        const hub = indices[j]
+        if (trunk.getZ(hub) > 0) edges.push([hub, indices[j + 1]])
+      }
+      paintCrown(tree)
+      expect(tree.hasAttribute('aNeedles')).toBe(false)
+      const { aLeaf: projection, color } = tree.attributes
+      const { position, normal, aLeaf } = crownTips(tree)!.attributes
+      expect(position.count).toBeGreaterThan(30)
+      const start = new Vector3(), end = new Vector3(), joint = new Vector3()
+      for (let j = 0; j < position.count; j++) {
+        expect(start.fromBufferAttribute(normal, j).length()).toBeCloseTo(1, 5)
+        expect(position.getY(j)).toBeGreaterThan(.119)
+        if (j % 3 === 2) continue
+        joint.fromBufferAttribute(position, j)
+        const anchored = edges.some(([hub, tip]) => {
+          if (p.getY(hub) !== -aLeaf.getW(j)) return false
+          start.fromBufferAttribute(p, hub)
+          end.fromBufferAttribute(p, tip)
+          const u = joint.distanceTo(start) / end.distanceTo(start)
+          if (u > 1 || start.lerp(end, u).distanceToSquared(joint) > 1e-10) return false
+          expect(aLeaf.getY(j)).toBeCloseTo((1 - u) * projection.getY(hub) + u * projection.getY(tip), 5)
+          expect(aLeaf.getZ(j)).toBeCloseTo((1 - u) * projection.getZ(hub) + u * projection.getZ(tip), 5)
+          return true
+        })
+        expect(anchored).toBe(true)
+      }
+      const deep = edges.filter(([i]) => trunk.getZ(i) === 1)
+      expect(deep.length).toBeGreaterThan(0)
+      for (const [hub] of deep) expect(color.getX(hub)).toBeLessThan(.45)
+      tree.dispose()
+    },
+  )
+
   it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {
     const tree = new Matrix4()
       .makeRotationY(0.2)

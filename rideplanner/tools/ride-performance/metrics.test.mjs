@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { drawGaps, displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
+import { verifyFullscreen, drawGaps, displayedIntervals, frameDistance, auditElevations, evaluateRide, summarize } from './metrics.mjs'
 
 const ride = { ...summarize(Array(40).fill(25)), sizes: ['1280x720'] }
 
@@ -94,4 +94,18 @@ it('times the first available callback separately from deliberate skips between 
   expect(() => drawGaps(starts, submits, [42, 18])).toThrow(/order/)
   expect(() => drawGaps(starts, submits, [NaN])).toThrow(/order/)
   expect(() => drawGaps(starts, submits, [14])).toThrow(/inside a draw/)
+})
+
+it('rejects a tiled, scaled or interrupted fullscreen run even with a full scene buffer', () => {
+  const viewport = { width: 1920, height: 1080 }
+  const state = { ...viewport, screenWidth: 1920, screenHeight: 1080, dpr: 1, scale: 1,
+    changed: false, visible: true, fullscreen: true }
+  const full = ['1920x1080'], switched = [...full, '1408x792']
+  expect(() => verifyFullscreen(state, viewport, full, full)).not.toThrow()
+  for (const patch of [
+    { width: 948, height: 1025 }, { screenWidth: 2560 }, { screenHeight: 1200 }, { dpr: 2 },
+    { scale: 0.75 }, { changed: true }, { visible: false }, { fullscreen: false },
+  ]) expect(() => verifyFullscreen({ ...state, ...patch }, viewport, full, full)).toThrow(/fullscreen/)
+  expect(() => verifyFullscreen(state, viewport, switched, full)).toThrow(/fullscreen/)
+  expect(() => verifyFullscreen(state, viewport, full, switched)).toThrow(/fullscreen/)
 })

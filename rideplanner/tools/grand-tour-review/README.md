@@ -300,6 +300,16 @@ DETAIL=ultra POST=full VIEWPORT=1920x1080 GPU_PROFILE=1 node tools/grand-tour-re
 
 For displayed frame times, replace `GPU_PROFILE=1` with `DISPLAY_TRACE=1 FRAME_RATE=30` and use a separate output directory.
 
+### Fullscreen desktop timing
+
+The default benchmark runs headless. Use a separate output directory for a real browser window. This opens a temporary fullscreen Chromium window and closes it after the run. Set `VIEWPORT` to the display dimensions at 100% scaling. The example runs the three crowded climbs with the audio mixer active.
+
+```sh
+RIDE_FULLSCREEN=1 VIEWPORT=1920x1080 DETAIL=ultra POST=full FRAME_RATE=30 DISPLAY_TRACE=1 RIDE_AUDIO=1 WARM_MS=2500 SAMPLE_MS=10500 node tools/grand-tour-review/benchmark.mjs /tmp/ride-fullscreen http://localhost:5173 --mixed 34 19 39
+```
+
+This mode disables viewport emulation and uses Wayland on Linux when available. It rejects hidden, resized or tiled windows, a change of display mode, non-unit pixel ratios, touch emulation and any mismatch between the display, viewport, scene and output sizes. Leave the window visible during measurement. Each result records its presentation mode. Record the monitor or virtual display and refresh rate alongside the results. Chrome display events measure browser presentation and cannot confirm physical scanout.
+
 ## Stage launch on mobile
 
 With the ride app running and the Playwright dependencies installed in `e2e/`, run

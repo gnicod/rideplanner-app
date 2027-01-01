@@ -120,3 +120,14 @@ export function drawGaps(starts, submits, skippedAt = []) {
   }
   return { work, wait, slow, skipped, firstRefresh }
 }
+
+// The scene and output can both be 1080p while the window manager has
+// assigned a smaller tile. A fullscreen run must present one to one.
+export function verifyFullscreen(view, viewport, scene, output) {
+  const { width, height } = viewport
+  const expected = width + 'x' + height
+  if (view.changed || !view.visible || !view.fullscreen || view.dpr !== 1 || view.scale !== 1 ||
+      view.width !== width || view.height !== height || view.screenWidth !== width || view.screenHeight !== height ||
+      [scene, output].some(sizes => sizes.length !== 1 || sizes[0] !== expected))
+    throw Error('Invalid fullscreen sample for ' + expected + ' ' + JSON.stringify({ view, scene, output }))
+}

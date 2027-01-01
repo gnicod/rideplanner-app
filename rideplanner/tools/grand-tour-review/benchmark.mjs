@@ -1,6 +1,6 @@
 // Use a Vite server on localhost and the same GPU, window and settings for both revisions.
 import { chromium } from '../../e2e/node_modules/playwright/index.mjs'
-import { displayedIntervals, summarize } from '../ride-performance/metrics.mjs'
+import { displayedIntervals, summarize, verifyFullscreen } from '../ride-performance/metrics.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -9,6 +9,7 @@ const [, , out, origin = 'http://localhost:5173', ...stages] = process.argv
 // Leave GPU_PROFILE off for normal frame pacing. Timer queries affect scheduling.
 const gpuProfile = process.env.GPU_PROFILE === '1'
 const displayTrace = process.env.DISPLAY_TRACE === '1'
+const fullscreen = process.env.RIDE_FULLSCREEN === '1'
 if (displayTrace && gpuProfile) throw Error('Run DISPLAY_TRACE and GPU_PROFILE separately')
 const frameRate = process.env.FRAME_RATE
 if (frameRate !== undefined && !['30', 'uncapped'].includes(frameRate)) throw Error('Use FRAME_RATE=30 or uncapped')
@@ -17,6 +18,7 @@ const detail = process.env.DETAIL ?? 'auto'
 const post = process.env.POST ?? 'auto'
 const deviceScaleFactor = Number(process.env.DPR ?? 1)
 const touch = process.env.TOUCH === '1'
+if (fullscreen && (touch || deviceScaleFactor !== 1)) throw Error('Fullscreen requires a desktop and DPR=1')
 const dimensions = /^(\d+)x(\d+)$/.exec(process.env.VIEWPORT ?? '1280x720')
 if (!['auto', 'low', 'medium', 'high', 'ultra', 'epic'].includes(detail) || !['auto', 'full', 'light', 'off'].includes(post))
   throw Error('Unknown DETAIL or POST setting')
@@ -57,7 +59,11 @@ if (!(warmMs >= 0 && restMs >= 0 && durationMs > 0 && Number.isFinite(warmMs + d
 await mkdir(out, { recursive: true })
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN || undefined,
-  args: [...(audio ? ['--autoplay-policy=no-user-gesture-required'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl'],
+  headless: !fullscreen,
+  args: [
+    ...(fullscreen && process.platform === 'linux' && process.env.WAYLAND_DISPLAY ? ['--ozone-platform=wayland'] : []),
+    ...(audio ? ['--autoplay-policy=no-user-gesture-required'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl',
+  ],
 })
 try {
   let page
@@ -65,15 +71,17 @@ try {
     if (j && restMs) await new Promise(resolve => setTimeout(resolve, restMs))
     if (j === 0 || (!mixed && j % 7 === 0)) {
       await page?.close()
-      page = await browser.newPage({ viewport, deviceScaleFactor, isMobile: touch, hasTouch: touch })
+      page = await browser.newPage(fullscreen ? { viewport: null } : { viewport, deviceScaleFactor, isMobile: touch, hasTouch: touch })
       page.on('pageerror', (e) => console.error(e.message))
       const url = new URL('/tools/grand-tour-review/chase.html', origin)
       if (mixed) url.searchParams.set('w3dintro', '0')
       await page.goto(url.href)
       await page.waitForFunction(() => window.snap !== undefined, null, { timeout: 90000 })
+      if (fullscreen) await openFullscreen(page)
     }
     const race = typeof index === 'number'
     const position = fraction ?? (!race ? 0.36 : index === 3 && (mixed || process.env.FLAT) ? 0.46 : approaches[index])
+    if (fullscreen) await page.evaluate(watchWindow)
     const finishTrace = displayTrace ? await traceDisplay(page) : null
     const { photo, intervals, ...info } = await page.evaluate(({ i, options }) => window.snap(i, options), {
       i: index,
@@ -95,6 +103,11 @@ try {
       console.log(index, 'Chrome displayed', summary)
       info.display = { ...summary, intervals: gaps }
     }
+    if (fullscreen) {
+      const current = await page.evaluate(() => window.finishWindowSample())
+      verifyFullscreen(current, viewport, info.sizes, info.outputSizes)
+      info.presentation = { mode: 'fullscreen', ...current }
+    } else info.presentation = { mode: 'headless' }
     if (info.endM <= info.startM) throw Error('Stationary ride on ' + info.name)
     if (info.field.size > 1 && (info.field.size !== fieldSize || !info.field.opponentsAtStart))
       throw Error('Unexpected race field on ' + info.name)
@@ -118,6 +131,43 @@ try {
   }
 } finally {
   await browser.close()
+}
+
+// A fixed Playwright viewport can be larger than the actual display
+// surface. Let the OS size the window and reject scaled or tiled runs.
+async function openFullscreen(page) {
+  const session = await page.context().newCDPSession(page)
+  try {
+    const { windowId } = await session.send('Browser.getWindowForTarget')
+    await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'fullscreen' } })
+  } finally {
+    await session.detach()
+  }
+  await page.waitForFunction(() => matchMedia('(display-mode: fullscreen)').matches &&
+    innerWidth === screen.width && innerHeight === screen.height, null, { timeout: 5000 })
+  const size = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
+  if (size[0] !== viewport.width || size[1] !== viewport.height || size[2] !== 1)
+    throw Error('Set VIEWPORT to the fullscreen size at DPR 1. Got ' + size.join(' × '))
+}
+
+function watchWindow() {
+  const mode = matchMedia('(display-mode: fullscreen)')
+  let changed = document.hidden || !mode.matches
+  const invalidate = () => { changed = true }
+  window.addEventListener('resize', invalidate)
+  document.addEventListener('visibilitychange', invalidate)
+  mode.addEventListener('change', invalidate)
+  window.finishWindowSample = () => {
+    window.removeEventListener('resize', invalidate)
+    document.removeEventListener('visibilitychange', invalidate)
+    mode.removeEventListener('change', invalidate)
+    delete window.finishWindowSample
+    return {
+      width: innerWidth, height: innerHeight, screenWidth: screen.width, screenHeight: screen.height,
+      dpr: devicePixelRatio, scale: visualViewport.scale,
+      changed, visible: !document.hidden, fullscreen: mode.matches,
+    }
+  }
 }
 
 // Chrome's compositor can combine two completed game draws in one display

@@ -2185,3 +2185,43 @@ An earlier run used the same lighting code and crowd sizes before the final wais
 Two discarded experiments are worth recording. Repartitioning middle-row fans into narrower viewing angles saved 14,853 of 7,635,922 triangles in six views while adding 14 draw calls. Keeping the original partitions avoids that trade-off. An opaque canvas changed the compositor path but had mixed results on the actual climbs. Keep the existing WebGL context.
 
 The recordings cover a moving section on each of three climbs with the real rendering, race and audio paths in the review harness. They exclude the full dashboard. They cannot establish a full-stage minimum or predict performance on the Galaxy S23.
+
+## Fullscreen timing and evergreen detail
+
+### Check the display as well as the render buffer
+
+The same rendered image can reach Chrome through very different presentation paths. On the Intel HD 620 with 40 racers, the median GPU time in separate timer-query runs at 1920 × 1080 was 26.80 ms at Mende and 29.61 ms on Monte Zoncolan. In another run with Chrome GPU and Viz tracing, the median duration of `SkiaOutputSurfaceImplOnGpu::SwapBuffers` was 27.83 and 29.94 ms respectively in headless mode. The wait can overlap GPU execution, so adding the two durations would double-count work.
+
+On Zoncolan, the desktop test initially reported 30 FPS with a 1920 × 1080 canvas, but the outer window was only 968 × 1045. Discard that result. A second window reported fullscreen with an actual viewport of 948 × 1025. [Fullscreen mode](README.md#fullscreen-desktop-timing) disables viewport emulation and [checks the dimensions](../ride-performance/metrics.mjs) before saving. Keep the existing headless mode for build comparisons. Always distinguish these modes when comparing timing.
+
+The physical panel was disabled during the fullscreen tests. Run a private 1920 × 1080, 60 Hz virtual Wayland output on the laptop, using hardware-accelerated Chromium and the Mesa Intel HD 620 driver. Chrome reported a 1920 × 1080 display and viewport at DPR 1 and both game buffers matched. The virtual compositor reported DMA-BUF feedback warnings. Chrome display events in this setup are useful for controlled comparisons. They cannot establish physical scanout, direct presentation or input latency.
+
+### What stayed out of the game
+
+Allowing refresh callbacks up to 7.5 ms early instead of 4 ms helped two short trials. Over the three 12.5-second fullscreen samples the pooled average went from 29.24 to 29.62 FPS. The 95th percentile went from 46.63 to 46.65 ms, and both runs had 28 gaps over 50 ms. The share of intervals between 30 and 37 ms decreased from 42.10% to 41.43%. Keep the original deadline. A separate 25 ms minimum spacing trial fell below 28.5 FPS on both climbs.
+
+Replacing the FXAA neighbourhood reads with fixed texture offsets or integer fetches preserved every RGBA8 output pixel on Mende, Zoncolan, Laruns, Norway, Japan and the Alps at 1920 × 1080. All four alternatives were slower on all six views across 28 GPU samples per path per view. Leave the filter unchanged.
+
+### Shape close sprays without adding triangles
+
+On the [shared evergreens](../../packages/terrae-worlds/src/shared-scene/canopy-light.ts), plant both inner corners of each short spray on its parent bough. Interpolate the parent’s texture coordinates at these points. Spread the outer shoots unevenly across the branch and lean their normals toward the light on either side. Bake deeper, cooler shade near the trunk before dropping the temporary needle coordinates. The wind, branch count, distance fade, shader and GPU attribute layout stay the same.
+
+An early version changed which branches grew smaller shoots. Restore the original main crown profile and use the existing shoots to vary the silhouette. [Geometry tests](../../src/ride/grove-model.test.ts) check both attachment points, needle coordinates, normal length, clearance and stem colour for four evergreen models. Compare the rider views 34 metres beyond the 20-minute approach markers on Mende, Laruns, Monte Zoncolan and Piani di Bobbio, plus the 36% mark and 34 metres on the Alps, Jura and Norway rides. The seven 1080p views drew 7,268,617 triangles per build, including 16,392 in the close shoots. Each pair kept the same draw calls, triangle count, roadside inventory and racers in camera range. The image pairs use independent animation clocks.
+
+### Moving rides with the tree update
+
+Use Ultra with 4096² shadows, full effects and the audio mixer running. Compare the deployed source at `8f6dbe8` with the tree update. Keep the 30 FPS cap, 2.5 seconds of warmup and 13.5 seconds of measurement. Run the new version first on Mende and Laruns and the previous build first on Zoncolan and Norway. Measure each in a fresh browser on the same virtual output. Three rides have 40 racers. Norway is a solo control. Pool the climb display intervals separately.
+
+| Ultra route | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Gaps over 50 ms before | Gaps over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 29.14 | 29.49 | 44.24 | 46.91 | 9 of 392 | 7 of 396 |
+| Carnia · Monte Zoncolan | 29.10 | 29.22 | 43.40 | 46.51 | 6 of 392 | 12 of 394 |
+| Ossau · Laruns | 29.03 | 29.30 | 46.37 | 45.67 | 7 of 391 | 10 of 394 |
+| Norway | 29.16 | 29.18 | 45.79 | 46.02 | 7 of 393 | 11 of 393 |
+| Three climbs | 29.09 | 29.34 | 44.87 | 45.86 | 22 of 1175 | 29 of 1184 |
+
+The short paired runs had no increase in the CPU throttle counter. The average rose by 0.25 FPS across the climbs, while p95 increased by 0.99 ms and the proportion of gaps over 50 ms rose from 1.87% to 2.45%. The shots show a visual change within the same geometry budget. These timing results do not demonstrate a speedup or stable 30 FPS.
+
+Repeat Zoncolan for 30 seconds in reverse order. The deployed version had 17 of 877 gaps over 50 ms, averaging 29.30 FPS with a 45.80 ms p95. The update had 17 of 875, averaging 29.19 FPS with a 45.69 ms p95. The CPU throttle counter increased by 62 during the deployed run and by 66 during the updated run, including browser startup and teardown. Keep that pair separate. The short-run increase in long gaps did not repeat, but sustained thermal load remains a confounder.
+
+Keep this change local for now. A stronger verification would use the physical display at 100% scaling in the full app, including the dashboard. These measurements cover selected rider sections in the review harness.
