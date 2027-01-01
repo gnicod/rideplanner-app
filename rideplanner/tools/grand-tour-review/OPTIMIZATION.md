@@ -1905,3 +1905,103 @@ At 1408 × 792 the six short rides averaged 29.01 FPS, down from 29.05. The shar
 The six short native 1080p rides rose from 23.20 to 23.68 FPS. Mende alone went from 22.15 to 24.49 FPS in the short test, then from 25.20 to 21.61 FPS in the first longer test. The first build in each pair ran slower. In the second 19-second comparison the old build ran first at 21.78 FPS, followed by the new build at 21.66 FPS. The CPU thermal throttle counter increased by 14 during that final run. All other recordings had a zero increase.
 
 Pooling the two 19-second Mende runs per build at 1080p gives 23.49 FPS before and 21.63 after. Intervals over 50 ms rose from 23.46% to 38.12%. The old build varied by 3.42 FPS between repeats, and the new build by 0.05 FPS. Keep the Mende regression open. These data cannot distinguish a change in rendering cost from variation in laptop performance. The visibility checks use less CPU time, but neither resolution held a steady 30 FPS across all rides.
+
+## Light the forest and the roadside trees together
+
+A flat green cedar in the Norway rider camera belonged to the gull encounter. The pixel came from the combined roadside scene after the forest had already drawn. Looking only at the forest material would have missed it. In this case, reading a few pixels after successive colour draws identified the object. Keep that readback confined to diagnosis.
+
+The [canopy painter](../../packages/terrae-worlds/src/shared-scene/canopy-light.ts) estimates overhead shelter once per species. It projects the crown vertices and triangle centres into a small height grid. Each leaf vertex checks the surrounding nine cells for higher branches. Exposed tips pick up warmer light while the fork below a higher bough takes a cooler tint. This is a local colour estimate. The wind, season colours, sun map and full tree geometry remain active.
+
+The [roadside models](../../packages/terrae-worlds/src/shared-scene/tree-models.ts) now use the same shelter and spruce shaping as the surrounding trees. Preserve the upper and lower face inks before bending the boughs to keep the original triangle indices. [Stationary trees](../../packages/terrae-worlds/src/shared-scene/living-stage.ts) borrow the forest’s existing two textures. Their unused motion coordinates hold the local brush coordinates. A negative mode selects needle or broadleaf paint and keeps these coordinates out of the motion calculation. Moving objects keep their original trajectories. The forest adds no texture reads. The combined roadside material samples one of the existing textures where it draws these leaves.
+
+### Reuse a model when a new scene comes into range
+
+Previously, each placement traversed the Blender faces, built a map of colour seams and scanned the illuminated parts. Compile that mapping once per model on demand. Append the transformed corners with the current cue, motion, lamp intensity and index offset. Keep the original order of first use. The cache holds model data for the module lifetime. It contains no scene or GPU objects.
+
+For a replay in Node on the Intel HD 620 laptop, assemble a group once per stage object. Warm up each version eight times, alternate which runs first on 32 samples and time the constructor and placements. Use four repetitions per sample for the full group or the non-tree models and 25 for the trees. The table shows median milliseconds per group. It excludes the first cache fill, final geometry conversion, rendering and presentation. Each group is timed independently.
+
+| Cached placements | Models | Before | After | Faster samples |
+| --- | ---: | ---: | ---: | ---: |
+| All | 27 | 5.410 | 1.509 | 32 of 32 |
+| Trees | 4 | 0.729 | 0.215 | 32 of 32 |
+| Other models | 23 | 5.285 | 1.384 | 32 of 32 |
+
+The separate comparison placed each model three times with rotation, scaling and motion after a box. Across 30,723 vertices and 46,578 triangles, all indices and lamp intensities matched. The 23 non-tree models matched every attribute byte for byte. Of the tree vertices, 3,112 used static leaf coordinates. All moving vertices retained their original excursions.
+
+### Skip only the fully folded shoots
+
+[Additional evergreen shoots](../../src/components/world3d/scenery-draws.ts) shrink into the trunk between 25 and 49 metres. Previously a draw stopped at the last tree within 50 metres. A bend could put distant instances before that final tree. Across 40 positions on ten routes those intervening instances accounted for 34,612 of 88,412 shoot triangles. They have no visible area, but their vertices still ran through the shader.
+
+Keep the one-metre guard and the original order. If the nearby instances form a prefix, the shoot draw borrows the parent buffers. On the first gap, give that draw its own buffers. When the parent changes colour or pose, refresh the selection. For a camera change, update from the first different instance. The complete trees and sun casters stay untouched.
+
+For the comparison, use both camera positions on every 20-minute stage and the 36% and 69% positions in the seven free rides. Record the current list and compare its transforms and colours with the near trees of the complete page. On the same frozen scene with the same sun map, replay the previous prefix and then the new selection. Read the 1408 × 792 scene buffer before grading. The test holds the new branch colours constant. The separate before and after screenshots include the visual changes.
+
+| Series | Views | Views with folded shoots | Shoot triangles before | After | Pixels changed by selection |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Giro | 42 | 7 | 27,528 | 15,780 | 0 |
+| Tour | 42 | 5 | 20,124 | 15,440 | 0 |
+| Free rides | 14 | 5 | 23,264 | 12,144 | 0 |
+| All | 98 | 17 | 70,916 | 43,364 | 0 |
+
+All 109,283,328 pixels matched on both comparisons. The number of draw calls, riders in camera range and tracked roadside objects also matched the previous build. The 38.9% saving applies to the extra shoot triangles in this sample. Their share of the whole scene is small and varies with road position.
+
+### Check the whole scene before changing a shadow shader
+
+Another experiment rotated the five directional PCF offsets with one sine and cosine pair per fragment. Across six 1080p cameras the mean of the per-view median times for shadow receivers fell by 0.195 ms in one order and 0.111 ms in reverse. Timing the whole colour pass instead raised the mean by 0.320 ms, with the largest increase in the Alps. None of the sampled HDR channels changed by more than 0.005. Keep the original shadow shader until a repeatable saving appears in full rides.
+
+### Moving rides on the laptop
+
+On the Intel HD 620 laptop use the [mixed benchmark](README.md#shared-renderer-benchmark) with `FRAME_RATE=30 DETAIL=ultra POST=full DISPLAY_TRACE=1 RIDE_AUDIO=1` and 40 racers. The zero-based route arguments were `--mixed 19 norway 34 alps 39 japan`. Alternate independent production review builds between each climb and free ride, and reverse which build starts the Mende pair. Reverse the starting order at native 1080p. Use 2.5 seconds of warmup and 8.8 seconds per recording. Run the 19-second Mende repeats in reverse order at each resolution. The combined figures pool Chrome display intervals within each six-ride sample. The race and solo rows are subsets. The 4096² sun texture, output resolution, recorded crowds, field sizes and effects matched within each pair.
+
+| Ultra sample | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 792p · Combined | 29.11 | 29.28 | 47.22 | 47.00 | 2.93% | 3.37% |
+| 792p · Races | 28.80 | 29.15 | 48.42 | 48.30 | 3.69% | 3.91% |
+| 792p · Carnia · Monte Zoncolan | 28.07 | 28.53 | 49.33 | 51.33 | 4.88% | 5.98% |
+| 792p · Free rides | 29.41 | 29.41 | 45.65 | 46.13 | 2.19% | 2.84% |
+| 792p · Norway | 28.88 | 28.86 | 46.32 | 48.72 | 1.97% | 3.54% |
+| 792p · Mende · Croix Neuve | 29.24 | 29.39 | 49.46 | 45.41 | 4.28% | 2.33% |
+| 792p · Alps | 29.56 | 29.52 | 47.83 | 45.49 | 3.08% | 3.09% |
+| 792p · Ossau · Laruns | 29.10 | 29.55 | 46.55 | 48.30 | 1.96% | 3.47% |
+| 792p · Japan | 29.79 | 29.85 | 43.23 | 42.17 | 1.53% | 1.91% |
+| 1080p · Combined | 24.76 | 24.53 | 56.24 | 57.24 | 15.72% | 16.25% |
+| 1080p · Races | 23.58 | 23.40 | 58.56 | 59.79 | 21.77% | 20.78% |
+| 1080p · Carnia · Monte Zoncolan | 23.60 | 22.90 | 56.97 | 60.60 | 21.74% | 23.88% |
+| 1080p · Free rides | 25.94 | 25.66 | 53.79 | 54.29 | 10.23% | 12.13% |
+| 1080p · Norway | 25.50 | 24.72 | 55.33 | 55.14 | 13.39% | 13.36% |
+| 1080p · Mende · Croix Neuve | 24.64 | 24.05 | 56.52 | 56.95 | 17.59% | 18.96% |
+| 1080p · Alps | 24.96 | 25.14 | 55.06 | 55.75 | 14.61% | 14.93% |
+| 1080p · Ossau · Laruns | 22.48 | 23.26 | 64.48 | 59.29 | 26.40% | 19.61% |
+| 1080p · Japan | 27.36 | 27.12 | 48.27 | 51.84 | 3.32% | 8.40% |
+| 1080p · Mende repeat | 24.54 | 23.91 | 57.45 | 58.98 | 13.30% | 19.38% |
+| 792p · Mende repeat | 29.56 | 29.71 | 43.91 | 44.97 | 1.78% | 1.95% |
+
+### Separate time between draws from time spent drawing
+
+The six 792p rides went from 29.11 to 29.28 FPS while the proportion of display gaps over 50 ms rose from 2.93% to 3.37%. At native 1080p the same set fell from 24.76 to 24.53 FPS and long gaps rose from 15.72% to 16.25%. The CPU thermal throttle counter increased on the old build in the short Mende 792p and Laruns 1080p runs. It stayed flat during both longer Mende pairs. Neither resolution held a stable 30 FPS across these rides.
+
+Mende at 1080p fell by about 0.6 FPS in both orders. In the 19-second repeat, intervals over 50 ms increased from 13.30% to 19.38%. Keep this regression open. In the same repeat the median time from draw start to submission went from 16.2 to 14.7 ms. Time spent issuing a draw by itself cannot explain the slowdown.
+
+For each submission interval, pair the wait since the last submission with the work of the current draw. The numbers below count components of the same interval. A gap may have neither component over the limit or have both over it. The Chrome display trace is independent.
+
+| New build | Submissions over 50 ms | Wait over 33.33 ms within those | Draw work over 33.33 ms within those |
+| --- | ---: | ---: | ---: |
+| Six rides at 792p | 40 | 29 | 3 |
+| Six rides at 1080p | 214 | 172 | 4 |
+| Mende repeat at 792p | 10 | 4 | 3 |
+| Mende repeat at 1080p | 102 | 85 | 4 |
+
+### Which waits include a declined refresh?
+
+In a separate 11.5-second diagnostic on the new build, record each animation callback’s timestamp, the actual start of the game callback and the return value of the frame limiter. Match the accepted callbacks to the original draw starts. Between each pair count all declined callbacks. Do this before inferring that the limiter caused a long wait. The browser can delay the next callback while the GPU or compositor works.
+
+| Ride | Submission intervals | Over 50 ms | Of these with no declined callback | One declined | Two declined |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 792p · Mende | 337 | 7 | 0 | 4 | 3 |
+| 792p · Norway | 333 | 12 | 0 | 6 | 6 |
+| 1080p · Mende | 287 | 36 | 25 | 11 | 0 |
+| 1080p · Norway | 286 | 44 | 44 | 0 | 0 |
+
+At 792p, drawing on every second callback is normal on a 60 Hz display. For nine of the 19 long gaps the game declined two callbacks, so compare the browser’s refresh phase with the actual callback start when testing the 30 FPS gate. Keep the simulation on elapsed time. At 1080p the first callback arrived over 33.33 ms after the preceding submission in 57 of the 80 long gaps. A change to the gate alone cannot fill that time.
+
+Counting the callback intervals from the first accepted draw start to the last gives 56.17 callbacks per second in Mende and 57.74 in Norway at 792p. At 1080p those rates fell to 28.21 and 24.93 respectively. In Norway at native resolution, the limiter accepted every one. These rates describe the game under load. They do not measure the physical panel’s refresh rate.

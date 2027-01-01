@@ -1,3 +1,4 @@
+import { paintCrown, weatherSpruce } from './canopy-light'
 import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import source from './tree-models.json'
@@ -100,15 +101,15 @@ export function plantModel(name: Plant) {
 }
 export const farTree = (name: Species) => treeModel(`${name}-far`)
 
-// The roadside scenes bake their trees into one two-tone mesh: leaves that
-// face the sky take the light ink, the others the shaded one.
+// Keep each site’s inks for sky-facing and sheltered leaves. The same
+// tree geometry supplies local colour variation and brush coordinates.
 const STAGE_TREES: Record<string, { tree: Species; k: number; top: string; under: string }> = {
   fig: { tree: 'orchard-elm', k: 0.88, top: '72a644', under: '4c8238' },
   judas: { tree: 'orchard-elm', k: 0.88, top: 'f28eae', under: 'd0648f' },
-  cedar: { tree: 'jura-spruce', k: 0.89, top: '4d8a5a', under: '2f6150' },
+  cedar: { tree: 'jura-spruce', k: 0.89, top: '386747', under: '274c48' },
   'spruce-snow': { tree: 'jura-spruce', k: 0.89, top: 'e5eef5', under: '3b6064' },
 }
-type Baked = { p: number[]; f: number[]; c: string[] }
+type Baked = { p: number[]; f: number[]; c: string[]; tint: Float32Array; stroke: Float32Array; leaf: number }
 const baked = new Map<string, Baked>()
 
 export function stageTree(name: string): Baked | undefined {
@@ -117,6 +118,21 @@ export function stageTree(name: string): Baked | undefined {
   let tree = baked.get(name)
   if (!tree) {
     const { p, f, c } = source[plan.tree]
+    // A roadside performance has a single animated mesh. Give its trees
+    // the same branching and shelter as the adjacent stands before baking
+    // the site palette. The tree model owns a copy of the Blender points.
+    const g = treeModel(plan.tree)
+    if (plan.tree === 'jura-spruce') weatherSpruce(g)
+    paintCrown(g, false)
+    const points = Array.from(g.attributes.position.array, v => v * plan.k)
+    const stroke = new Float32Array(g.attributes.aLeaf.array)
+    const tint = new Float32Array(g.attributes.color.array)
+    for (let i = 0; i < g.attributes.aCrown.count; i++) {
+      if (!g.attributes.aCrown.getX(i)) tint.fill(1, i * 3, i * 3 + 3)
+    }
+    g.dispose()
+    // Classify the original faces, before bending the boughs, so both
+    // sides keep the Blender seams and the same vertex indices.
     const leaf = c.indexOf('ffffff')
     const inks = c.map((ink, i) => (i === leaf ? plan.top : ink))
     const faces = f.slice()
@@ -128,7 +144,7 @@ export function stageTree(name: string): Baked | undefined {
       const up = uz * vx - ux * vz
       if (up < 0.12 * Math.hypot(uy * vz - uz * vy, up, ux * vy - uy * vx)) faces[i + 3] = inks.length
     }
-    tree = { p: p.map((v) => v * plan.k), f: faces, c: [...inks, plan.under] }
+    tree = { p: points, f: faces, c: [...inks, plan.under], tint, stroke, leaf: plan.tree === 'jura-spruce' ? -1 : -2 }
     baked.set(name, tree)
   }
   return tree

@@ -55,24 +55,59 @@ function distanceXZ2(a: THREE.InstancedBufferAttribute['array'], i: number, x: n
   return dx * dx + dz * dz
 }
 
-// The extra needles reuse the nearest solid stand's shader, placements
-// and season colours. Trees beyond the last close one need no extra work.
+// The shader folds shoots into their trunk at 49 m. Leave a metre
+// for floating-point rounding in the GPU's world coordinates. A bend
+// can put nearby firs at both ends of a page with distant ones between.
 function drawTips(draw: Mesh, detail: Geometry, eye: THREE.Vector3) {
   const tips = new THREE.InstancedMesh(detail, draw.material, 0)
   tips.name = 'Fir shoots'
   tips.matrixAutoUpdate = tips.matrixWorldAutoUpdate = false
   tips.matrixWorld = draw.matrixWorld
   tips.renderOrder = draw.renderOrder
+  const indices = new Uint32Array(draw.instanceMatrix.count)
+  let packed = false, matrices = -1, colors = -1
   tips.intersectsFrustum = () => {
     if (!Number.isFinite(eye.x)) return false
     const m = draw.matrixWorld.elements
     const x = eye.x - m[12], z = eye.z - m[14]
-    let count = draw.count
+    const basis = m[0] === 1 && m[10] === 1 && !m[2] && !m[4] && !m[6] && !m[8] ? null : m
     const a = draw.instanceMatrix.array
-    while (count && distanceXZ2(a, count * 16 - 4, x, z, m) > 50 * 50) count--
+    let count = 0, from = tips.count
+    for (let i = 0; i < draw.count; i++) {
+      if (distanceXZ2(a, i * 16 + 12, x, z, basis) > 50 * 50) continue
+      if (indices[count] !== i) {
+        indices[count] = i
+        from = Math.min(from, count)
+      }
+      count++
+    }
     if (!count) return false
-    tips.instanceMatrix = draw.instanceMatrix
-    tips.instanceColor = draw.instanceColor
+    // Borrow the page until the first gap. Then keep our own attributes
+    // until disposal so the renderer can reuse their GPU buffers.
+    if (!packed && indices[count - 1] + 1 === count) {
+      tips.instanceMatrix = draw.instanceMatrix
+      tips.instanceColor = draw.instanceColor
+    } else {
+      if (!packed) {
+        tips.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(a.length), 16).setUsage(THREE.DynamicDrawUsage)
+        if (draw.instanceColor)
+          tips.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(draw.instanceColor.array.length), 3).setUsage(THREE.DynamicDrawUsage)
+        packed = true
+      }
+      if (matrices !== draw.instanceMatrix.version || colors !== (draw.instanceColor?.version ?? -1)) from = 0
+      if (from < count) {
+        const color = draw.instanceColor?.array
+        for (let i = from; i < count; i++) {
+          const j = indices[i]
+          tips.instanceMatrix.array.set(a.subarray(j * 16, j * 16 + 16), i * 16)
+          if (color) tips.instanceColor!.array.set(color.subarray(j * 3, j * 3 + 3), i * 3)
+        }
+        dirtyInstances(tips.instanceMatrix, from, count - from)
+        if (tips.instanceColor) dirtyInstances(tips.instanceColor, from, count - from)
+        matrices = draw.instanceMatrix.version
+        colors = draw.instanceColor?.version ?? -1
+      }
+    }
     tips.receiveShadow = draw.receiveShadow
     tips.count = count
     tips.boundingSphere = draw.boundingSphere

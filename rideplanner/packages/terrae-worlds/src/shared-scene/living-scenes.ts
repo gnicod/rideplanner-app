@@ -169,10 +169,11 @@ export function livingScenes(
   contacts?: ReturnType<typeof groundContacts>,
   reflection?: Parameters<typeof livingMaterial>[0],
   bare?: (x: number, z: number) => number,
+  leaves?: Parameters<typeof livingMaterial>[1],
 ) {
   const plan = livingPlan(w, week)
   const bridge = w.roads.get('highroad')?.def.bridge
-  const { clock, dark, material, plays, proximity, boat } = livingMaterial(reflection)
+  const { clock, dark, material, plays, proximity, boat } = livingMaterial(reflection, leaves)
   const slots = Array.from({ length: MAX_LIVING_SCENES }, (_, i) => i)
   const actions = new Map<THREE.Mesh, { slot: number; run: ReturnType<typeof runningStrip> }>()
   let season: Season = 'summer'

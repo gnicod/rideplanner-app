@@ -10,10 +10,44 @@ export function crownTips(g: THREE.BufferGeometry) {
   return tips.get(g.attributes.position)
 }
 
+// Estimate how much of the sky the higher branches hide. The little
+// height field belongs to the species, before placement or wind. Include
+// the centres of the fans so a wide bough shades the fork below it.
+function branchCover(g: THREE.BufferGeometry) {
+  const { position: p, aCrown: crown } = g.attributes
+  const idx = g.index
+  if (!crown || !idx) return
+  const { min, max } = g.boundingBox!
+  const step = Math.max(max.x - min.x, max.z - min.z) / 12
+  if (!(step > 0)) return
+  const heights = new Float32Array(16 * 16).fill(-Infinity)
+  const cell = (x: number, z: number) => 17 + Math.round((x - min.x) / step) + 16 * Math.round((z - min.z) / step)
+  for (let i = 0; i < p.count; i++) {
+    if (!crown.getX(i)) continue
+    const at = cell(p.getX(i), p.getZ(i))
+    heights[at] = Math.max(heights[at], p.getY(i))
+  }
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2)
+    if (!crown.getX(a) || !crown.getX(b) || !crown.getX(c)) continue
+    const at = cell((p.getX(a) + p.getX(b) + p.getX(c)) / 3, (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3)
+    heights[at] = Math.max(heights[at], (p.getY(a) + p.getY(b) + p.getY(c)) / 3)
+  }
+  return (i: number) => {
+    const at = cell(p.getX(i), p.getZ(i)), y = p.getY(i)
+    let cover = 0
+    for (let row = at - 16; row <= at + 16; row += 16) {
+      for (let j = row - 1; j <= row + 1; j++)
+        cover += THREE.MathUtils.smoothstep(heights[j] - y, step * .5, step * 3)
+    }
+    return cover / 9
+  }
+}
+
 // A stand shares the crown mesh across thousands of placements. Bake
 // sheltered needles and sunlit tips once, before the per-stand fade wrappers.
 // The seasonal palette stays on the instances and bark never takes leaf dye.
-export function paintCrown(g: THREE.BufferGeometry) {
+export function paintCrown(g: THREE.BufferGeometry, withTips = true) {
   const { position: p, normal: n, color: c } = g.attributes
   if (g.hasAttribute('aLeaf') || !c || !n) return
   // Keep the leaf mask and the two brush coordinates in one vertex
@@ -22,6 +56,7 @@ export function paintCrown(g: THREE.BufferGeometry) {
   const needles = g.attributes.aNeedles
   if (!g.boundingBox) g.computeBoundingBox()
   const top = Math.max(0.1, g.boundingBox!.max.y)
+  const shade = branchCover(g)
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
     const k = i * 3
@@ -39,11 +74,19 @@ export function paintCrown(g: THREE.BufferGeometry) {
     const tip = THREE.MathUtils.smoothstep(y / top, 0.21, 1)
     const broken = Math.sin(x * 3.4 + z * 2.3 + y * 4.12) * 0.1 + Math.cos(x * 1.8 - y * 3.1 + z * 4.4) * 0.09
     const light = 0.62 * cap + 0.38 * tip + broken
-    c.setXYZ(i, 0.58 + light * 1.36, 0.72 + light * 0.85, 0.9 + light * 0.13)
+    // Warm outer shoots receive open sky. The deeper needles take
+    // cooler, reflected light. Keep the instance's seasonal colour.
+    const shelter = shade?.(i) ?? 0
+    c.setXYZ(i,
+      (.58 + light * 1.36) * (1.14 - .54 * shelter),
+      (.72 + light * .85) * (1.09 - .39 * shelter),
+      (.90 + light * .13) * (.97 - .11 * shelter),
+    )
   }
   g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 3))
   if (needles) {
     g.deleteAttribute('aNeedles')
+    if (!withTips) return
     const detail = branchlets(g)
     if (detail) {
       tips.set(p, detail)

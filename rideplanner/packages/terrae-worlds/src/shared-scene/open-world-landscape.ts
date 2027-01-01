@@ -321,7 +321,7 @@ export function openWorldLandscape(
     }
   })
   const reflection = waterReflection(mats.water, rangesOnSky ?? [], (kit.backdropBase ?? 0) - (w.def.waterLevel ?? 0))
-  const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare)
+  const living = livingScenes(root, w, H, week, contacts, reflection.uniforms, glaciers?.bare, { needles: branches, broadleaf: leafClusters })
   const highRoad = highRoadScene(root,w,H,living.plan)
 
   function tileGeometry(ix: number, iz: number, step: number) {

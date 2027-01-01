@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { Color, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
 import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
 import { groveModel } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
-import { treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
+import { Stage, livingMaterial } from '../../packages/terrae-worlds/src/shared-scene/living-stage'
+import { stageTree, treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
 import { crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
 
 describe('Regional vegetation', () => {
@@ -198,5 +199,119 @@ describe('Regional vegetation', () => {
     const before = palette()
     tree.setPosition(83, 0, 35)
     expect(palette()).not.toEqual(before)
+  })
+})
+
+describe('Roadside performances', () => {
+  function scene() {
+    const site = {
+      x: 0, y: 30, z: 0, dx: 1, dz: 0, s: 0, seed: 1,
+      road: 'lake', scale: 'local', kind: 'gulls', region: 'norway',
+    } as const
+    const world = {
+      def: { id: 'norway' } as ConstructorParameters<typeof Stage>[1]['def'],
+      heightAt: () => 30, roads: new Map(),
+      roadNear: () => ({ d: 30, y: 30, id: 'lake' }),
+    }
+    return new Stage(site, world, world.heightAt)
+  }
+
+  it('cools a sheltered fork without changing its normal or its position', () => {
+    const branch = (cover: boolean) => {
+      const g = new BufferGeometry()
+      const xyz = [0,1,0, -2,1,-1.8, 2,1,2, -.36,4,0, .36,4,0, 0,4,.36]
+      g.setAttribute('position', new Float32BufferAttribute(xyz, 3))
+      g.setAttribute('color', new Float32BufferAttribute(xyz.map(() => 1), 3))
+      g.setAttribute('normal', new Float32BufferAttribute(xyz.map((_, i) => i % 3 === 1 ? 1 : 0), 3))
+      g.setAttribute('aCrown', new Float32BufferAttribute([1, 1, 1, +cover, +cover, +cover], 1))
+      g.setIndex([0, 1, 2, 3, 4, 5])
+      paintCrown(g)
+      return g
+    }
+    const a = branch(false), b = branch(true)
+    for (const attr of ['position', 'normal', 'aLeaf']) expect(b.attributes[attr].array).toEqual(a.attributes[attr].array)
+    const open = a.attributes.color, shaded = b.attributes.color
+    expect(shaded.getY(0)).toBeLessThan(open.getY(0))
+    expect(shaded.getZ(0) / shaded.getX(0)).toBeGreaterThan(open.getZ(0) / open.getX(0))
+    a.dispose()
+    b.dispose()
+  })
+
+  it.each(['cedar', 'spruce-snow', 'fig', 'judas'] as const)('uses the forest brush coordinates on static %s only', name => {
+    const a = scene()
+    a.bare = () => 1
+    a.model(name, 0, 0, 0)
+    expect(a.empty).toBe(true)
+    a.bare = () => 0
+    a.model(name, 0, 0, 0)
+    const count = a.cursor / 3
+    a.motion(1, 2, 3, .7, .4, 4, .31)
+    a.model(name, 12, 0, 0)
+    const g = a.finish(3)
+    const { action, excursion, position, color, cue } = g.attributes
+    expect(position.count).toBe(2 * count)
+    const tree = stageTree(name)!
+    expect(g.index!.count).toBe(tree.f.length / 4 * 6)
+    const coords = new Set<number>()
+    for (let i = 0; i < count; i++) {
+      if (action.getZ(i) < 0) {
+        expect(action.getZ(i)).toBe(name === 'cedar' || name === 'spruce-snow' ? -1 : -2)
+        coords.add(excursion.getX(i))
+      }
+      const j = i + count
+      if (action.getZ(j) !== 4 || excursion.getY(j) !== 2 || cue.getX(j) !== 3 ||
+          color.getX(i) !== color.getX(j) || Math.abs(position.getX(j) - position.getX(i) - 12) > .00001)
+        throw Error('A cached tree lost its own motion or placement')
+    }
+    expect(coords.size).toBeGreaterThan(30)
+    g.dispose()
+  })
+
+  it('keeps lamps, transforms and water movement independent on repeated ferry placements', () => {
+    const s = scene()
+    s.glow = .35
+    s.motion(1, 3, 4, 2, .5, 14)
+    s.model('fjord-ferry', 0, 0, 0)
+    const count = s.cursor / 3
+    s.glow = .6
+    s.motion(0, 0, 0, 0, 0, 18, 2)
+    s.model('fjord-ferry', 10, 0, 5, 2, Math.PI / 2)
+    const g = s.finish()
+    const { position: p, action, excursion } = g.attributes
+    let lamps = 0
+    for (let i = 0; i < count; i++) {
+      const j = i + count
+      const lit = action.getY(i) > 1
+      if (lit) lamps++
+      if (Math.abs(action.getY(i) - (lit ? 1.15 : .35)) > .00001 ||
+          Math.abs(action.getY(j) - (lit ? 1.15 : .6)) > .00001 ||
+          action.getZ(i) !== 14 || action.getZ(j) !== 18 || action.getW(j) !== 2 ||
+          excursion.getZ(i) !== 4 || excursion.getZ(j) !== 0 ||
+          Math.abs(p.getX(j) - (10 + 2 * p.getZ(i))) > .00001)
+        throw Error('Reused a previous placement')
+    }
+    expect(lamps).toBeGreaterThan(0)
+    expect(lamps).toBeLessThan(count)
+    const indices = g.index!
+    for (let i = 0; i < indices.count / 2; i++)
+      if (indices.getX(i) + count !== indices.getX(i + indices.count / 2)) throw Error('Triangle order changed')
+    g.dispose()
+  })
+
+  it('borrows both forest textures and keeps the untextured shader available', () => {
+    const needles = branchTile(), broadleaf = branchTile('broadleaf')
+    const plain = livingMaterial().material
+    const painted = livingMaterial(undefined, { needles, broadleaf }).material
+    expect(plain.customProgramCacheKey()).not.toBe(painted.customProgramCacheKey())
+    const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <opaque_fragment>' }
+    painted.onBeforeCompile(shader as Parameters<typeof painted.onBeforeCompile>[0], {} as Parameters<typeof painted.onBeforeCompile>[1])
+    expect(shader.uniforms.needles.value).toBe(needles)
+    expect(shader.uniforms.broadleaf.value).toBe(broadleaf)
+    expect(shader.fragmentShader).toContain('if(waterFrame.z>.5)')
+    expect(shader.fragmentShader).toContain('texture2D(needles, waterFrame.xy)')
+    plain.dispose()
+    painted.dispose()
+    needles.dispose()
+    broadleaf.dispose()
   })
 })
