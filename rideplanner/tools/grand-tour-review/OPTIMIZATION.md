@@ -1195,3 +1195,50 @@ Mende was slower on the first pass. The Alps had a longer maximum frame gap. Rep
 Mende measured 29.25 → 28.74 FPS in the first pair and 29.41 → 29.61 FPS in the second. Its longest gap went from 58.95 to 71.00 ms. Across the two runs, the share of gaps over 50 ms rose from 1.59% to 4.12% on Mende and fell from 4.49% to 2.33% on Laruns. Both race views retained all 40 riders. These runs include variation in GPU clock and thermal throttling. Avoid attributing a race timing change to the free-ride terrain code.
 
 At 1408 × 792 on the six free rides, median draw work fell from 9.9 to 8.5 ms. The longest gap grew from 71.20 to 84.45 ms. At 1920 × 1080 across four free rides the proportion above 50 ms fell from 15.8% to 14.1%, with a small decline in mean frame rate. A reduction in calls does not translate directly into a faster displayed frame. Keep measuring display intervals and draw work independently. These measurements do not establish a stable 30 FPS lock.
+
+## Use one tile for road texture, loose stone and worn paint
+
+The 256 × 256 aggregate texture already had filtered flecks, chips, binder and longitudinal wear. Use its fine red channel at seven cells per metre and its broad alpha channel at one cell per 28 m. Alpha varies over 8 × 32 texels, so its world footprint is 896 × 224 m. Both samples stay anchored in the landscape as the camera moves. This replaces five per-fragment sine hashes for the road tone. Two more reads replace the shoulder noise and vary the gravel in clusters. The gutter, transverse joints, regional colours, stone overrides and snow treatment remain in the shader.
+
+Route markings use the same texture and moving cloud cover. The colour attribute still supplies each region’s pigment. The cloud shader already provides world coordinates, so even crossings without strip UVs can use this treatment. Mipmaps soften the chips as the line narrows. This adds work to the marking material but adds no texture allocation, geometry or draw pass. The scene owns the texture once. Race lettering uses its own material.
+
+The change applies to the ride theme and stage skies in the shared scene. It covers the two tours, scenic rides and open worlds. It does not change the separate World v2 or Atelier renderers. Tests exercise both road shader layouts in use here and check that unknown margin layouts keep their original code.
+
+### Measuring the cost of the new materials
+
+On the Intel HD 620, time the road and paint calls separately with WebGL timer queries. Keep the rider camera fixed at 1920 × 1080 with full effects. Alternate the two materials in the same scene after both compile. For each of 18 samples per version, add all road sections and their paint. Take the median of those sums. A view with no paint calls contributes zero for paint. The timings include driver scheduling and small draws can be noisy.
+
+For the winter views, freeze the particle clock in the comparison tool after the initial camera seek. The snowfall updates on every render even when the ride is paused. With its clock fixed, two renders of the same material gave identical high dynamic range buffers in all 11 views. Leave the live clock alone during play.
+
+The median paired saving was 0.19 ms including the paint. The extra paint detail cost a median 0.023 ms. Ten views were faster. The exception was Carlisle in winter. The initial winter trial with the live snow clock gave the opposite result on both winter routes. Treat those two timings with caution.
+
+| Frozen camera at 1080p | Before, ms | After, ms |
+| --- | ---: | ---: |
+| Alps | 3.899 | 3.710 |
+| Tour · Mende | 4.134 | 3.437 |
+| Norway | 3.252 | 3.145 |
+| Tour · Laruns | 2.500 | 2.374 |
+| Giro · Monte Zoncolan | 2.358 | 2.225 |
+| Jura | 3.320 | 3.219 |
+| Tour · Carlisle | 2.473 | 2.260 |
+| Japan | 3.731 | 3.524 |
+| Carlisle · Winter | 3.001 | 3.386 |
+| Alps · Winter | 4.131 | 3.887 |
+| Tour · Paris | 2.866 | 2.105 |
+
+### Check what reaches the display
+
+Use Chrome display intervals with Ultra, full effects, 4096² sun shadows, audio and the 30 FPS setting. Keep 40 racers in the field. The first six rides were Mende, the Alps, Norway, Laruns, Monte Zoncolan and Japan. The four at 1080p were Mende, the Alps, Norway and Laruns. Alternate build order between rides. Measure for 7.5 seconds per ride at 1408 × 792 and 6.8 seconds per ride at 1920 × 1080 after 2.5 seconds of warmup. Pool the frame intervals within each group.
+
+| Sample | FPS before → after | p95 interval in ms | Frames over 50 ms |
+| --- | ---: | ---: | ---: |
+| 1408 × 792, six rides | 29.46 → 29.31 | 44.30 → 45.38 | 1.13% → 2.51% |
+| 1408 × 792, races | 29.25 → 29.33 | 45.60 → 46.59 | 1.67% → 3.03% |
+| 1408 × 792, free rides | 29.68 → 29.30 | 42.89 → 44.24 | 0.60% → 1.98% |
+| 1920 × 1080, four rides | 21.78 → 22.24 | 63.52 → 63.60 | 32.26% → 30.63% |
+| 1408 × 792, reverse order on the three slower rides | 29.40 → 28.98 | 44.93 → 47.12 | 1.51% → 3.07% |
+| 1408 × 792, longer Laruns ride | 29.16 → 29.03 | 46.00 → 45.69 | 2.03% → 2.51% |
+
+Mende went from 29.24 to 29.71 FPS at 1408 × 792 with almost identical p95 intervals. Laruns, Norway and Japan lost ground at that resolution even on a second pass in reverse build order. The longer Laruns run (22 seconds after 4.2 seconds of warmup) reduced the gap. Over the two short Laruns samples the new build ran at a mean GPU clock roughly 100 MHz lower than the original. The longer sample reversed that clock difference.
+
+The material change saved GPU time in the fixed summer views. The moving trials do not establish an overall speedup, and slower frames still exceed the 33.3 ms budget. Keep the two measurements separate, check a longer run and report the slow frames along with FPS.

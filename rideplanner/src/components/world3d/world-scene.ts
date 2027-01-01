@@ -555,7 +555,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   // The asphalt and sky belong to the ride renderer. Keep local weather,
   // biomes and route-specific landmarks independent of the surface style.
   const detailedRide = !!stageSky || theme === RIDE_THEME
-  if (detailedRide) own(stageAsphalt(mats.ourBase))
+  if (detailedRide) own(stageAsphalt(mats.ourBase, mats.ourOver))
   // One material tag for procedural foliage leaf textures without touching bareCrowns source
   mats.tree.userData.isFoliage = true
   const tiles = new TileStore(route.proj, opts.endpoints)
