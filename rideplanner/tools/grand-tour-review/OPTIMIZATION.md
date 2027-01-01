@@ -2839,7 +2839,7 @@ Use a fixed camera and sun, full Ultra effects, 1920 × 1080 and 40 riders. Alte
 
 | View | People drawn in this pass | Old indices, ms | Shared indices, ms | Separate buffers, ms |
 | --- | ---: | ---: | ---: | ---: |
-| Misano Adriatico | 79 | 0.238 | 0.220 | 0.224 |
+| Trieste · Carso | 79 | 0.238 | 0.220 | 0.224 |
 | Piani di Bobbio | 115 | 0.343 | 0.301 | 0.310 |
 | Monte Zoncolan | 106 | 0.311 | 0.273 | 0.282 |
 | Mende | 155 | 0.438 | 0.383 | 0.394 |
@@ -2865,5 +2865,7 @@ The table compares the road and stand changes from the preceding section with th
 | All four | 29.75 → 29.81 | 45.53 → 46.36 | 42/1722 → 45/1725 | 71.6 → 74.6 | 41.6% → 46.0% | 12.06 → 12.09 | 0, 2, 0, 0 → 0, 0, 0, 0 |
 
 The four rides averaged 29.81 FPS after the change. The share of intervals within 30–37 ms rose from 41.6% to 46.0%, while the number over 50 ms rose from 42 to 45. Mende and Monte Zoncolan had more long intervals when the updated build ran second. Piani di Bobbio and Laruns had fewer when it ran first. Reverse the order before attributing these differences to the code.
+
+In a second Mende pair, the updated game ran first. The previous and updated builds recorded 5/426 and 6/430 intervals over 50 ms respectively. Across both orders the averages were 29.64 and 29.8 FPS, with 12/858 and 22/862 intervals over 50 ms. Two runs per build are too few to establish a consistent change.
 
 The GPU saving in isolation is too small to explain full frames arriving late. Investigate what happens between camera culling and colour submission. In separate instrumented rides, the time from the first main camera draw through the end of the colour pass had a median of 3.0 ms at Mende, 3.7 ms at Piani di Bobbio and 2.8 ms in Norway. The respective 95th percentiles were 9.3, 7.8 and 6.0 ms. Those wall times include waits in the graphics driver. They do not measure shader execution time.
