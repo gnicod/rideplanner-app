@@ -1,3 +1,5 @@
+import { seeded } from '@terrae/engine/scene-kit'
+import { paintLettering } from './road-lettering'
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
 import { banks, type Stage } from './tour-banks'
@@ -48,6 +50,10 @@ function artwork(key: Stage, signs: ReturnType<typeof climbPaint>['signs']) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1536
   const c = canvas.getContext('2d')!
+  // The roadside generator has a separate random stream. Artwork must
+  // never move a spectator, flag or vehicle when a stage is repainted.
+  let seed = 17
+  for (const ch of key) seed = (31 * seed + ch.charCodeAt(0)) | 0
   const w = canvas.width / 4
   const line = (ink: string, width: number, ...points: number[]) => {
     c.strokeStyle = ink
@@ -136,6 +142,7 @@ function artwork(key: Stage, signs: ReturnType<typeof climbPaint>['signs']) {
       for (const d of [11, 19]) line('rgba(255,249,224,.43)', 1.5, 0, d, w - d, d, w - d, w - d, 0, w - d)
     }
     if (i >= 8) {
+      const random = seeded(seed + 997 * i)
       c.translate(192, 192)
       c.rotate(Math.sin(i * 12) * 0.067)
       c.lineJoin = c.lineCap = 'round'
@@ -152,14 +159,19 @@ function artwork(key: Stage, signs: ReturnType<typeof climbPaint>['signs']) {
       const text = signs.find(p => p.panel === i - 8)?.text ??
         [home, shout, italy ? 'FORZA!' : 'ALLEZ!', '', '', italy ? 'DAI!' : 'GO!', '', ''][i - 8]
       if (text) {
-        c.font = 'italic 1000 140px sans-serif'
-        c.textAlign = 'center'
-        c.scale(1, 1.67)
-        c.fillStyle = i === 8 || i === 13 ? main : white
-        c.fillText(text, 0, 39, 350)
-        c.scale(1, 0.6)
-        line(i === 9 ? main : white, 11, -141, 115, 137, 103)
-        for (let j = 0; j < 3; j++) line(stripes[j], 21, -156 + j * 104, -122, -75 + j * 104, -125)
+        const ink = i === 8 || i === 13 ? main : white
+        paintLettering(c, text, ink, random)
+        // The club colours trace a row of peaks over the lettering.
+        // Leave a gap for the accents above the first line.
+        const mountain = banks[key][2] === 'pass'
+        for (let j = 0; j < 3; j++) {
+          const x = (j - 1) * 107
+          const height = mountain ? (j === 1 ? 46 : 25 + random() * 12) : 5 + random() * 6
+          line(stripes[j], 17, x - 44, -118, x + random() * 14 - 7, -118 - height, x + 43, -120)
+        }
+        const accent = ink === white ? main : white
+        line(accent, 14, -148, 135, -72, 128, 62, 121, 145, 128)
+        line(accent, 5, -127, 150, -41, 143, 13, 144)
       } else if (i === 11 || i === 14) {
         for (let j = 0; j < 3; j++) {
           const y = -145 + j * 110
@@ -181,13 +193,18 @@ function artwork(key: Stage, signs: ReturnType<typeof climbPaint>['signs']) {
       } else {
         for (let j = 0; j < 3; j++) line(stripes[j], 57, -158, 65 * j - 17, -41, 65 * j - 108, 156, 65 * j - 47)
       }
-    }
-    // Ragged paint with flecks of tarmac showing through.
-    if (i >= 8) {
+      // Chipped aggregate and streaks scuffed along the tyre paths.
+      // Keep them in the existing atlas, including its filtered mip levels.
       c.globalCompositeOperation = 'destination-out'
-      c.fillStyle = 'rgba(0,0,0,.53)'
-      for (let j = 0; j < 1750; j++)
-        c.fillRect(Math.sin(11 * j) * 189, Math.cos(j * 2.7) * 190, 1 + (j % 4), 1 + (j % 3))
+      c.fillStyle = 'rgba(0,0,0,.58)'
+      for (let j = 0; j < 1450; j++)
+        c.fillRect(random() * 372 - 186, random() * 372 - 186, 1 + (j % 4), 1 + (j % 3))
+      for (const rut of [-140, -55, 55, 140]) {
+        for (let j = 0; j < 59; j++) {
+          const x = rut + (random() - random()) * 19
+          c.fillRect(x, random() * 348 - 174, 1 + random() * 2.2, 3 + random() * 13)
+        }
+      }
     }
     c.restore()
   }

@@ -49,19 +49,29 @@ export function clipPlacements(mesh: THREE.InstancedMesh, boxes: readonly THREE.
   }
 }
 
+type Bands = { boxes: THREE.Box3[]; limits: Float64Array }
 const bandSize = 16
 // Even a short stand can stay wholly in view through a bend. One box
 // represents up to sixteen runs. Keep direct tests for the tiniest stands.
 const minStand = 5
 function groupBounds(runs: Run[], minimum = 2 * bandSize) {
   if (runs.length < minimum) return
-  const bands: THREE.Box3[] = []
+  // The camera and sun revisit these same bounds. Store XYZ lows and
+  // highs together so a crossing plane can walk the band in order.
+  // Keep the original precision at the edge of the view.
+  const boxes: THREE.Box3[] = []
+  const limits = new Float64Array(runs.length * 6)
   for (let i = 0; i < runs.length; i += bandSize) {
     const bounds = new THREE.Box3()
-    for (let j = i; j < Math.min(runs.length, i + bandSize); j++) bounds.union(runs[j].bounds)
-    bands.push(bounds)
+    for (let j = i; j < Math.min(runs.length, i + bandSize); j++) {
+      const box = runs[j].bounds
+      bounds.union(box)
+      box.min.toArray(limits, j * 6)
+      box.max.toArray(limits, j * 6 + 3)
+    }
+    boxes.push(bounds)
   }
-  return bands
+  return { boxes, limits }
 }
 
 function boundsFor(mesh: THREE.InstancedMesh, separate: boolean) {
@@ -126,7 +136,7 @@ export function clipBatch(
   const caster = !!source.userData.caster
   const colors = source.instanceColor
   let runs: Run[] | undefined
-  let bands: THREE.Box3[] | undefined
+  let bands: Bands | undefined
   // The full batch remains the transform and visibility parent. The two
   // instance buffers are populated only when this sector first comes into view.
   source.userData.caster = false
@@ -179,7 +189,7 @@ export function clipBatch(
       for (let b = 0; b < masks.length; b++) {
         const first = b * bandSize, end = Math.min(first + bandSize, runs.length)
         const all = (1 << (end - first)) - 1
-        let mask = packed ? ribbonMask(frustum, groups[b], runs, first, end, all) : all
+        let mask = packed ? ribbonMask(frustum, groups, first, end, all) : all
         // The receiving area and the nearest ridge can move even while
         // the same band stays in the camera. Recheck both before reuse.
         if (!packed || (depth ? casters : cover)) {
@@ -239,19 +249,24 @@ export function clipBatch(
   if (caster) pass(true)
 }
 
-// A plane that contains a whole band cannot reject any of its tiles.
-// Test crossing planes against the row of boxes while the plane is hot.
-// Bits use the same order as the packed index runs.
-function ribbonMask(view: THREE.Frustum, band: THREE.Box3, runs: Run[], first: number, end: number, mask: number) {
-  const { min, max } = band
+// Reject the whole band before testing a single tile. Each remaining
+// plane only needs the furthest corner of each box along its normal.
+function ribbonMask(view: THREE.Frustum, bands: Bands, first: number, end: number, mask: number) {
+  const { min, max } = bands.boxes[first / bandSize]
+  let crossing = 0
   for (let j = 0; j < 6; j++) {
     const { normal: n, constant } = view.planes[j]
     const x = n.x > 0, y = n.y > 0, z = n.z > 0
     if (n.x * (x ? max : min).x + n.y * (y ? max : min).y + n.z * (z ? max : min).z + constant < 0) return 0
-    if (n.x * (x ? min : max).x + n.y * (y ? min : max).y + n.z * (z ? min : max).z + constant >= 0) continue
+    if (n.x * (x ? min : max).x + n.y * (y ? min : max).y + n.z * (z ? min : max).z + constant < 0) crossing |= 1 << j
+  }
+  const limits = bands.limits
+  for (; crossing; crossing &= crossing - 1) {
+    const { normal: n, constant } = view.planes[31 - Math.clz32(crossing & -crossing)]
+    const x = n.x > 0 ? 3 : 0, y = n.y > 0 ? 4 : 1, z = n.z > 0 ? 5 : 2
     for (let i = first; i < end; i++) {
-      const { min: lo, max: hi } = runs[i].bounds
-      if (n.x * (x ? hi : lo).x + n.y * (y ? hi : lo).y + n.z * (z ? hi : lo).z + constant < 0)
+      const offset = i * 6
+      if (n.x * limits[offset + x] + n.y * limits[offset + y] + n.z * limits[offset + z] + constant < 0)
         mask &= ~(1 << (i - first))
     }
     if (!mask) return 0
@@ -265,7 +280,7 @@ function ribbonMask(view: THREE.Frustum, band: THREE.Box3, runs: Run[], first: n
 // seasonal repainting and the two tree silhouettes keep the full source.
 export class CameraInstances {
   private runs: Run[] = []
-  private bands?: THREE.Box3[]
+  private bands?: Bands
   private lastMask = -1
   private readonly world = new THREE.Matrix4()
   private geometry?: THREE.BufferGeometry
@@ -298,9 +313,9 @@ export class CameraInstances {
       const end = Math.min(first + bandSize, runs.length)
       let mask = (1 << (end - first)) - 1
       if (bands) {
-        mask = ribbonMask(view, bands[first / bandSize], runs, first, end, mask)
+        mask = ribbonMask(view, bands, first, end, mask)
         // For a single band the mask describes the entire ordered selection.
-        if (bands.length === 1) {
+        if (bands.boxes.length === 1) {
           if (mask === this.lastMask) return
           this.lastMask = mask
         }
@@ -390,7 +405,7 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
       const all = (1 << (end - first)) - 1
       let mask = 0
       if (bands && !world && frustum instanceof THREE.Frustum) {
-        mask = ribbonMask(frustum, bands[b], runs, first, end, all)
+        mask = ribbonMask(frustum, bands, first, end, all)
       } else {
         for (let i = first; i < end; i++) if (inside(frustum, runs[i].bounds, world)) mask |= 1 << (i - first)
       }

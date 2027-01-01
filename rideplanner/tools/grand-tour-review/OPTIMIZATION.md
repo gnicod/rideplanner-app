@@ -2709,3 +2709,45 @@ The table gives increments of the CPU package thermal throttling counter during 
 | Paint · Reverse | 2 → 0 | — | — | 0 → 0 |
 
 During the third Mende comparison, the updated build had a 112.2 ms display gap about 15.1 seconds into the sample. No interval between submissions exceeded 59.2 ms in that ride. The next three display gaps were 17.6, 16.3 and 16.3 ms. This sequence is consistent with a queue draining after a stall. Separating GPU execution from compositor delay would require more instrumentation. On the fourth Piani di Bobbio pass, the earlier build recorded a 136.5 ms display gap and a 109.6 ms draw near 18.3 s. Both kinds of stall are worth tracking.
+
+## Camera and shadow visibility on climbs and free rides
+
+A 30 FPS frame lasts 33.3 ms. In separate Ultra diagnostics, the median GPU sample was 27.0 ms at Mende and 28.1 ms at Piani di Bobbio. Chrome's swap call averaged about 0.5 ms at Mende. A short swap call does not measure the queue ahead of the display. CPU and GPU work can overlap.
+
+### Keep the original bounds
+
+The camera and sun revisit groups of up to 16 bounds for roadside objects, terrain and vegetation. Reject the whole group first, then test only the planes crossing it. Store six coordinates per box together in a Float64Array when building grouped bounds. This adds 48 bytes per grouped box and avoids rounding an object off the screen or out of a shadow. Rebuild the packed limits with the original bounds when an instance changes.
+
+A replay of 16 sampled frames per ride matched the previous selections and Three.js across 31,110 groups and 414,981 box checks. These are median CPU microseconds for the visibility calculation per captured frame in a Node replay. Each pair alternated the implementations over 224 frames after warmup.
+
+| Ride | Box checks | Earlier (µs) | Packed (µs) | Faster pairs of 33 |
+|---|---:|---:|---:|---:|
+| Mende | 72,352 | 87.43 | 68.61 | 33 |
+| Monte Zoncolan | 66,134 | 74.69 | 60.55 | 31 |
+| Laruns | 61,194 | 94.13 | 67.67 | 32 |
+| Piani di Bobbio | 59,370 | 71.44 | 49.73 | 33 |
+| Paris | 29,844 | 33.94 | 24.69 | 31 |
+| Misano | 32,131 | 48.11 | 32.42 | 33 |
+| Alps | 23,122 | 23.11 | 16.59 | 33 |
+| Japan | 13,805 | 14.93 | 10.80 | 32 |
+| Norway | 57,029 | 54.09 | 40.19 | 33 |
+
+The saving at Mende is about 0.019 ms per sampled frame. It is reproducible in isolation and too small to explain large changes in whole-frame timing.
+
+### Separate movement from the artwork
+
+These 13.3-second comparisons change only visibility. Each pair held the scene inventory, roadside crowd count, graphics settings and start position fixed. The 20-minute race stages kept all 39 opponents. The Norway free ride used the same display settings. Each ride used Intel HD Graphics 620, 1920 × 1080 fullscreen Ultra, full effects and audio, 4096 shadows and a 30 FPS target. Chrome recorded display intervals on a private 60 Hz compositor. These timings do not measure physical panel scanout.
+
+| Ride | FPS | p95 gap (ms) | Gaps over 50 ms | Worst gap (ms) | Mean work (ms) |
+|---|---:|---:|---:|---:|---:|
+| Mende | 29.69 → 29.98 | 45.45 → 43.72 | 4/393 → 9/398 | 90.9 → 65.3 | 11.55 → 12.15 |
+| Piani di Bobbio | 29.74 → 29.83 | 46.1 → 45.71 | 6/395 → 7/396 | 57.2 → 59.3 | 12.5 → 10.88 |
+| Monte Zoncolan | 29.9 → 29.85 | 45.25 → 43.22 | 7/397 → 6/397 | 63.8 → 58.0 | 12.84 → 11.57 |
+| Norway | 29.71 → 29.57 | 45.33 → 45.23 | 7/395 → 7/392 | 73.2 → 69.6 | 11.21 → 10.19 |
+| Combined | 29.76 → 29.81 | 45.45 → 44.93 | 24/1580 → 29/1583 | 90.9 → 69.6 | 12.02 → 11.2 |
+
+The average moved little. There were more gaps over 50 ms despite the shorter worst gap. A single pair per route cannot establish a pacing win.
+
+### Paint the road at setup
+
+Draw local lettering, country colours and worn wheel tracks into the eight existing road panels when the stage texture is created. Keep separate seeds for paint and roadside placement. Longer names can use two lines to stay legible in perspective. A browser comparison of all 42 stage textures kept the eight flag panels pixel-identical and found no unsupported lettering in the current road labels. The same geometry, material, texture dimensions and draw calls remain in use.
