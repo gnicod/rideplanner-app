@@ -1298,3 +1298,78 @@ Run independent builds with the 30 FPS setting, Ultra, full post-processing, 409
 The strongest repeatable result is fewer submissions on the same scenes. The game still shades the same pixels. At 1408 × 792 the average rose by 0.16 FPS across six rides, with little change in the share of frames above 50 ms. At 1080p the average rose by 0.21 FPS, while the share above 50 ms increased. Neither run achieved a steady 30 FPS. The short Laruns slowdown reversed in a longer sample at similar mean GPU clocks.
 
 In the short Alps sample the GPU averaged 1,017 MHz before and 938 MHz after. In the longer repeat it averaged 1,001 MHz before and 1,025 MHz after. The average and p95 then improved, though the longest frame reached 94.6 ms. These short runs establish no consistent improvement in frame pacing. Keep the hardware clock, individual outliers and resolution in the record. Check pixel shading and time waiting for the GPU alongside draw counts when investigating further.
+
+## Let cloud shadows follow slopes, houses and trees
+
+On the Intel HD 620 at 1920 × 1080, the main scene took 20.76 ms at Mende, 23.12 ms at Laruns, 24.69 ms in the Alps and 27.24 ms in Norway. Colour grading took 4.82–5.08 ms. These are separate pass medians from instrumented rides. Cloud shading is part of many expensive surface draws, including pavement, trees, buildings and terrain.
+
+### Project onto the receiving surface
+
+The CPU places each projected cloud ellipse on the horizontal plane through the rider. A fragment higher than the road must sample at another point on that plane. Follow the sunlight from the surface to the plane. For a normalized sun direction, use `slope = sun.xz / sun.y` and sample at `world.xz - slope * (world.y - rider.y)`. The shader uses the elevation already supplied to the painted materials. The world coordinates for road paint, rock grain and pasture stay unchanged.
+
+Subtract `slope * rider.y` from the weather drift too. This cancels the rider height in the noise field. A cloud can move with the wind or the sun without sliding along a building when the rider climbs a ramp. Use zero slope below the engine’s low-sun cutoff. This applies to the shared ride scenery across both tours and the scenic and open worlds. It does not change the separate World v2 renderer.
+
+### Skip only constant coverage
+
+On integrated graphics the shadow is the maximum of four rotated ellipses and a two-scale layer of moving cloud. For each ellipse, bound the change in normalized radius by the largest stretch of its world-to-ellipse matrix. A point inside the solid core of any ellipse is shaded even when the other ellipses miss it. To prove clear sky, exclude all four ellipses and check the moving layer.
+
+Use the actual 128 × 128 repeating texture. Each cell has monotone cubic easing on the two coordinates and then bilinear interpolation. This puts the extrema on the corners of each clipped cell. Check the square enclosing the proposed disk, including the repeat seam, at both scales. Bound the opposite end of the ramp using the complements of the two scales. Keep one metre for position rounding and 0.02 of the noise range for filtering. Try progressively smaller disks if the larger ones cross a transition.
+
+Update the bound after the wind and projected clouds have moved. Each material projects the fragment first, then checks the disk. Partial shadows outside it keep both filtered texture reads and all four ellipses. No additional pass, texture, model or draw is needed. The 16-cloud shader retains its existing ellipse shortcut and evaluates the procedural field separately.
+
+### Check the shortcut independently of the art change
+
+Use the summer rider camera at 1408 × 792 on Ultra. Stop at the benchmark position and 55 m before the finish of each 20-minute stage. In the Alps, Costa Brava, Japan, Jura, Norway, Outback and Tuscany use 36% and 69% of the route. Read all four channels of the HDR buffer at the same simulation tick with constant coverage enabled and disabled. Render the enabled version twice to measure repeatability.
+
+| Area | Poses | Clear disk | Shaded disk | Full calculation everywhere | Different pixels vs full calculation | Different pixels on identical repeat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Giro | 42 | 38 | 0 | 4 | 2 | 4 |
+| Tour | 42 | 37 | 0 | 5 | 1 | 0 |
+| Free rides | 14 | 9 | 1 | 4 | 3 | 1 |
+| Total | 98 | 84 | 1 | 13 | 6 | 5 |
+
+Of 109,283,328 pixels compared, the largest difference from the full calculation in any channel was 0.001587. The maximum difference between identical repeats was 0.000122. The change in shadow placement is intentional. Switching between the old flat projection and the new illumination changed 4,477,777 pixels in a separate comparison. These counts describe the sampled views and exclude post-processing.
+
+### Check the GPU and the display separately
+
+Alternate the old and new fragment shaders at a fixed 1080p rider pose. Measure the main scene with WebGL timer queries while holding the sun map and animation fixed. Use 22 renders per variant on each route. Repeat Mende and Laruns with 48 renders per variant, reversing which shader goes first. GPU timings vary with laptop power and temperature.
+
+| Route | Median GPU time in ms | Mean GPU time in ms |
+| --- | ---: | ---: |
+| Mende · Croix Neuve | 21.75 → 23.35 | 21.43 → 22.34 |
+| Alps | 14.43 → 14.23 | 16.79 → 15.72 |
+| Ossau · Laruns | 16.41 → 21.22 | 18.83 → 20.00 |
+| Norway | 16.25 → 16.35 | 19.05 → 20.14 |
+| Carnia · Monte Zoncolan | 19.08 → 16.99 | 20.25 → 19.91 |
+| Japan | 12.57 → 11.79 | 12.64 → 11.86 |
+| Scottish Borders · Carlisle | 28.70 → 23.36 | 26.47 → 23.23 |
+| Jura | 12.12 → 11.52 | 12.21 → 11.91 |
+| Mende · Croix Neuve repeat | 14.05 → 13.34 | 15.18 → 15.14 |
+| Ossau · Laruns repeat | 15.12 → 14.29 | 18.89 → 17.47 |
+
+For moving rides, compare independent builds at 30 FPS with Ultra, full post-processing, 4096² sun shadows and running audio. Check identical crowd inventories and a field of 40 racers on race days. Alternate build order by route and reverse the starting order at 1080p. After 2.5 seconds of warmup, sample 7.5 seconds at 1408 × 792 and 6.8 seconds at 1920 × 1080. Pool Chrome display intervals within each group. Repeat Mende and Laruns at 1408 × 792 with build order reversed, 3.9 seconds of warmup and a 17.4-second sample, separate from the pooled runs.
+
+| Rides | FPS before → after | p95 frame interval in ms | Frames over 50 ms |
+| --- | ---: | ---: | ---: |
+| 1408 × 792, combined | 29.61 → 29.42 | 45.00 → 44.99 | 1.35% → 2.19% |
+| 1408 × 792, races | 29.49 → 29.31 | 46.38 → 46.32 | 1.81% → 3.19% |
+| 1408 × 792, free rides | 29.73 → 29.53 | 44.01 → 44.18 | 0.90% → 1.20% |
+| 1408 × 792, Mende | 29.49 → 29.26 | 46.15 → 44.60 | 2.71% → 0.91% |
+| 1408 × 792, Laruns | 29.64 → 29.22 | 46.06 → 48.19 | 0.90% → 3.65% |
+| 1408 × 792, Monte Zoncolan | 29.33 → 29.44 | 46.64 → 49.62 | 1.82% → 4.98% |
+| 1408 × 792, Norway | 29.79 → 29.73 | 44.01 → 42.32 | 0.45% → 0.90% |
+| 1408 × 792, Alps | 29.47 → 29.45 | 45.80 → 44.94 | 1.36% → 1.36% |
+| 1408 × 792, Japan | 29.92 → 29.41 | 41.45 → 44.48 | 0.89% → 1.36% |
+| 1920 × 1080, combined | 23.75 → 23.85 | 58.57 → 59.45 | 19.66% → 19.63% |
+| 1920 × 1080, races | 23.76 → 24.06 | 57.85 → 59.30 | 19.50% → 17.48% |
+| 1920 × 1080, free rides | 23.74 → 23.64 | 59.93 → 59.45 | 19.81% → 21.81% |
+| 1920 × 1080, Mende | 24.33 → 23.93 | 57.68 → 59.62 | 18.67% → 18.52% |
+| 1920 × 1080, Laruns | 23.18 → 24.19 | 58.42 → 58.90 | 20.38% → 16.46% |
+| 1920 × 1080, Norway | 22.82 → 23.13 | 62.40 → 60.94 | 22.58% → 20.38% |
+| 1920 × 1080, Alps | 24.65 → 24.15 | 56.17 → 58.87 | 17.26% → 23.17% |
+| 1408 × 792 repeat, Mende | 29.66 → 29.52 | 43.66 → 45.73 | 0.58% → 1.36% |
+| 1408 × 792 repeat, Laruns | 29.17 → 29.49 | 45.10 → 45.12 | 1.78% → 1.17% |
+
+The short GPU samples disagreed with the longer climb tests. Repeating the fixed poses saved 0.71 ms at Mende and 0.84 ms at Laruns in the median main-scene draw. A separate three-way test projected the sunlight at each vertex and interpolated across the triangles. Over 30 queries per variant in six scenes, the vertex version averaged 17.42 ms, compared with 17.13 ms per fragment and 17.95 ms with the old lighting. It also introduced small interpolation differences. The per-fragment projection stays.
+
+Across the six moving rides at 1408 × 792 the average dropped by 0.19 FPS and the proportion of frames over 50 ms rose from 1.35% to 2.19%. In the longer climb repeat, Mende lost 0.14 FPS and Laruns gained 0.32 FPS. At 1080p the four rides gained 0.10 FPS overall. These runs show a lighting improvement with mixed performance. A steady 30 FPS still needs shorter slow frames. Keep the 33.3 ms target, the full race field and the same visual settings when comparing further work.

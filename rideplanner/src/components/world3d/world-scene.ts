@@ -664,7 +664,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const stretches = env.stretches
   const world = new SceneryRoot()
   const lighting = new StageLighting(theme === RIDE_THEME)
-  const cloudCoverage = resolution.integrated ? null : new CloudCoverage()
+  const cloudCoverage = new CloudCoverage()
   const shadows = new RideShadows()
   const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
   // Only for cameras that refresh the sun map on every render.
@@ -1034,7 +1034,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       // Touch phones on low detail: only the rider casts
       o.castShadow = on && !!o.userData.caster && (allCasters || isRiderPart(o))
       shadows.prepare(o)
-      cloudCoverage?.prepare(o.material)
+      cloudCoverage.prepare(o.material)
       lighting.prepare(o.material)
     })
   }
@@ -1945,7 +1945,6 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     })
     layerBanks?.(banks ?? 0)
     updateCloudShadows(clouds.active, clouds.activeCount, sunDir, rider.group.position.y, rider.group.position.x, rider.group.position.z, CLOUD_SHADOW_K, clouds.position.x, clouds.position.z)
-    cloudCoverage?.update(rider.group.position.x, rider.group.position.z)
     skyline.update(camera)
     const range = visibilityScale(weather?.sky)
     if (visibility !== range) {
@@ -1985,6 +1984,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // Thinner air up high: the far ranges stay clearer from a col than from the valley
     post.setAir(airStretch(camera.position.y + track.baseAlt) * introAir)
     CLOUD_SHADOW.csDrift.value.set(-clouds.position.x, -clouds.position.z)
+    cloudCoverage.update(rider.group.position.x, rider.group.position.z, rider.group.position.y, sunDir)
     if (Math.abs(state.s - trafficAt) > 200) trafficRoads()
     cull()
     // Shadow camera on the rider in chase, or on the drone look target across towns/marinas
