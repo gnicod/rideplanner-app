@@ -18,13 +18,76 @@ export function sunTarget(size: number, reversed: boolean) {
   })
 }
 
+// Look along the sun, not the rider. Every possible caster for a visible
+// receiver projects onto the same (u,v), even from behind the camera.
+export class SunCoverage {
+  camera: THREE.Camera | null = null
+  cropped = false
+  private readonly viewToSun = new THREE.Matrix4()
+  private readonly rect = new THREE.Vector4()
+
+  // In r186 the shadow pass refreshes the light matrix and all six planes
+  // immediately before clearing the target. Restrict only the following
+  // depth draws. setRenderTarget restores the next pass's own scissor.
+  afterClear(renderer: THREE.WebGLRenderer, sun: THREE.DirectionalLightShadow, map: THREE.WebGLRenderTarget) {
+    this.cropped = false
+    const camera = this.camera
+    if (
+      !(camera instanceof THREE.PerspectiveCamera) ||
+      camera instanceof THREE.ArrayCamera ||
+      map.scissorTest ||
+      sun.getViewportCount() !== 1 ||
+      !sun.autoUpdate ||
+      renderer.shadowMap.type !== THREE.PCFShadowMap
+    ) return
+    const p = camera.projectionMatrix.elements
+    if (p[1] || p[4] || p[3] || p[7] || p[12] || p[13] || p[11] !== -1 || p[15] !== 0) return
+    const e = this.viewToSun.multiplyMatrices(sun.matrix, camera.matrixWorld).elements
+    const { width, height } = map
+    const u = 1 / (sun.camera.right - sun.camera.left)
+    const v = 1 / (sun.camera.top - sun.camera.bottom)
+    let x = 0, y = 0, right = width, top = height
+    for (let i = 0; i < 2; i++) {
+      // Project all four corner rays at once. Only trim an edge when
+      // every ray moves away from it, from the eye all the way to infinity.
+      const a = e[i] / p[0], b = e[i + 4] / p[5]
+      const slope = a * p[8] + b * p[9] - e[i + 8]
+      const span = Math.abs(a) + Math.abs(b) + 1e-10
+      const size = i ? height : width
+      const eye = e[i + 12] * size
+      // One metre of slack for animation plus normal bias and PCF taps.
+      const pad = (1 + Math.abs(sun.normalBias)) * (i ? v : u) * size + 3 + 2 * sun.radius
+      if (slope > span) {
+        const lo = Math.max(0, Math.floor(eye - pad))
+        if (i) y = lo
+        else x = lo
+      } else if (slope < -span) {
+        const hi = Math.min(size, Math.ceil(eye + pad))
+        if (i) top = hi
+        else right = hi
+      }
+    }
+    const w = right - x, h = top - y
+    if (!(w > 0 && h > 0 && w * h < .97 * width * height)) return
+    const planes = sun.getFrustum().planes
+    planes[0].constant -= (width - right) / (width * u)
+    planes[1].constant -= x / (width * u)
+    planes[2].constant -= y / (height * v)
+    planes[3].constant -= (height - top) / (height * v)
+    renderer.state.scissor(this.rect.set(x, y, w, h))
+    renderer.state.setScissorTest(true)
+    this.cropped = true
+  }
+}
+
 // WebGLShadowMap calls renderer.clear() on every pass, including the
 // 4096² PCF map. Only depth is sampled there. Scope the fast path to
 // this sun's comparison texture and preserve explicit depth=false.
-export function useDepthClear(
+export function installDepthClear(
   renderer: THREE.WebGLRenderer,
   sun: THREE.DirectionalLightShadow,
   covered?: WeakSet<THREE.WebGLRenderTarget>,
+  coverage?: SunCoverage,
 ) {
   const clear = renderer.clear
   renderer.clear = (color, depth, stencil) => {
@@ -35,9 +98,10 @@ export function useDepthClear(
       const v = target.viewport
       if (v.x === 0 && v.y === 0 && v.z === target.width && v.w === target.height) return
     }
-    if (target && target === sun.map && target.depthTexture?.compareFunction != null)
+    if (target && target === sun.map && target.depthTexture?.compareFunction != null) {
       clear.call(renderer, false, depth, false)
-    else clear.call(renderer, color, depth, stencil)
+      if (depth !== false) coverage?.afterClear(renderer, sun, target)
+    } else clear.call(renderer, color, depth, stencil)
   }
   return () => {
     renderer.clear = clear

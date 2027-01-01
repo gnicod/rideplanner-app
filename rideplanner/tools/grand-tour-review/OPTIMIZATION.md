@@ -1034,3 +1034,79 @@ An earlier single-projection pilot on four solo routes and two stages averaged 2
 ### Scheduling experiments
 
 Extra WebGL flushes after the sun map or after the main scene gave mixed results. Over Mende, Monte Zoncolan and the Alps, the fraction of display intervals above 50 ms was 2.47% with normal submission, 3.26% after the sun map and 3.61% after the scene. The benchmark used separate six-second runs per variant and route. The game keeps its existing submission policy and frame clock.
+
+## Shared roadside stone and directional shadows
+
+### Materials and geometry
+
+Use a single terrain texture for the hills, cliffs, boulders and dry-stone walls wherever regional ground paint is available. The free-ride renderer used to create another texture for the mountains even when one already existed. Reusing the 256 × 256 RGBA8 texture saves about 341 KiB of texture storage including mipmaps. Each landscape owns its copy. The rock material only disposes a texture it had to create itself.
+
+The two rock projections use world metres. There are long strata on cliffs and short broken seams with lighter chips and a cooler, mossy foot on verge stones. Snow, the local stone colours, animated cloud shade and distance transitions stay active. Register the new material for ordinary static tile batching and shader warm-up too. In a pilot the Alps submitted stones separately by tile. With batching restored the camera drew all 53 split-rock instances together, as it did on the old build.
+
+Every small stage stone starts from the original 36 triangles. Move coincident corners together to cut the upper face, recompute its flat normals once and use a white vertex tint to take the local palette. Include that stone in the existing ground contact grid and remove its footprint on retirement.
+
+### Which part of the sun map can be skipped
+
+An off-camera tree can still shadow the road. In an orthographic directional map, a caster and its shadow share the same texture coordinates. Transform the camera origin and the four corner rays into that space. If all four rays move in the same direction along one axis, no visible point along any ray can sample the opposite side beyond the eye. Leave a metre of slack, normal bias and extra texels for the filter. Round outwards to whole texels.
+
+In Three r186 the light updates its matrix and frustum before clearing its map. Keep that entire depth clear. Narrow the side planes for CPU submission and set the WebGL scissor for depth rasterization only. The next render target restores its own scissor. The map size, projection, light direction, depth precision and PCF sampling are unchanged. Recheck this ordering and the four plane indices on Three upgrades.
+
+Keep full coverage for unsupported views, pre-existing scissors, non-PCF maps, small savings and adaptive free rides that may reuse the map. A switch into adaptive mode forces a refresh if the previous frame used a trimmed map.
+
+### Verification from the saddle
+
+Compare frozen 1920 × 1080 floating-point scene buffers with identical new artwork. Repeat a full-map render as a control, then enable the optimisation. Compare all four channels before tone mapping. A separate JPEG gallery compares the old and new artwork at matching distances. The gallery includes normal animation and lighting variation.
+
+| Views | Trimmed | Mean area skipped | Shadow draws before → after | Shadow triangles before → after | Changed pixels |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 42 stages at a race section and 55 m before the line | 29 / 84 | 16.45% | 3,213 → 3,096 | 20,261,349 → 20,102,197 | 0 / 174,182,400 |
+| Seven solo rides at 36% | 2 / 7 | 13.45% | 317 → 293 | 864,416 → 822,744 | 0 / 14,515,200 |
+
+The solo rides were the Alps, Norway, Japan, Jura, Tuscany, the Outback and Costa Brava. In the Alps, 58 shadow draws fell to 45. Norway went from 46 to 35. Other directions can keep the entire map. Measure GPU time separately from the map area skipped. The majority of geometry may already have been outside the pass or concentrated on the visible half of the road.
+
+### Moving rides on the Intel HD Graphics 620
+
+Use the [mixed benchmark](README.md#shared-renderer-benchmark) with the 30 FPS option, audio, Ultra, full post-processing, 4096² PCF and native output buffers. Compare the previous build with both the new stone work and shadow optimisation enabled. Check counts of spectators, field size, graphics settings, output size and route position for each pair. The races have 40 riders. Alternate build order between routes and pool displayed intervals within each group. Each run has 2.5 seconds of warm-up. These are sample windows, well short of a full stage.
+
+#### 1408 × 792 over 7.5 seconds
+
+| Ride | FPS | p95 display interval, ms | Over 50 ms | Median work, ms | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alps | 29.42 → 29.73 | 45.59 → 43.31 | 2.26% → 0.45% | 9.5 → 11.3 | 201.0 → 186.0 |
+| Norway | 29.72 → 29.64 | 44.31 → 43.87 | 1.35% → 1.80% | 12.5 → 10.6 | 213.0 → 198.0 |
+| Jura | 29.52 → 29.69 | 43.09 → 44.33 | 1.81% → 0.00% | 11.0 → 8.0 | 189.0 → 189.0 |
+| Japan | 29.60 → 29.87 | 42.96 → 42.25 | 2.70% → 0.45% | 9.1 → 10.9 | 180.0 → 161.0 |
+| Zoncolan | 28.83 → 29.12 | 47.29 → 46.09 | 3.26% → 3.23% | 10.4 → 14.4 | 218.0 → 218.0 |
+| Mende | 29.29 → 28.86 | 44.42 → 51.76 | 0.91% → 6.02% | 11.5 → 10.6 | 220.0 → 212.0 |
+| Laruns | 28.20 → 28.53 | 50.19 → 46.95 | 5.21% → 2.34% | 12.7 → 13.3 | 196.0 → 196.0 |
+| Carlisle | 28.95 → 26.72 | 45.04 → 51.62 | 2.30% → 7.00% | 14.8 → 13.2 | 196.0 → 196.0 |
+| Solo | 29.56 → 29.73 | 44.08 → 43.35 | 2.03% → 0.67% | 10.8 → 10.0 | 195.8 → 183.5 |
+| Races | 28.82 → 28.31 | 46.55 → 49.23 | 2.90% → 4.60% | 12.7 → 13.1 | 207.5 → 205.5 |
+| All | 29.19 → 29.02 | 45.34 → 46.57 | 2.46% → 2.59% | 11.4 → 11.5 | 201.6 → 194.5 |
+
+#### 1920 × 1080 over 7 seconds
+
+| Ride | FPS | p95 display interval, ms | Over 50 ms | Median work, ms | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alps | 23.02 → 24.26 | 57.78 → 55.98 | 23.75% → 14.79% | 15.5 → 14.8 | 200.0 → 186.0 |
+| Norway | 23.06 → 23.04 | 58.37 → 59.21 | 22.50% → 20.50% | 15.7 → 15.6 | 212.0 → 198.0 |
+| Mende | 24.26 → 24.54 | 57.75 → 54.81 | 15.38% → 13.45% | 16.2 → 17.1 | 220.0 → 212.0 |
+| Laruns | 23.46 → 22.51 | 57.32 → 61.07 | 19.51% → 26.75% | 15.9 → 16.6 | 197.0 → 197.0 |
+| Solo | 23.04 → 23.65 | 57.80 → 58.58 | 23.12% → 17.58% | 15.5 → 15.2 | 206.0 → 192.0 |
+| Races | 23.86 → 23.52 | 57.71 → 58.85 | 17.42% → 19.82% | 16.1 → 16.6 | 208.5 → 204.5 |
+| All | 23.45 → 23.59 | 57.78 → 58.75 | 20.21% → 18.69% | 15.7 → 15.6 | 207.2 → 198.2 |
+
+#### Carlisle, Laruns and Mende at 1408 × 792, reversing build order over 9.5 seconds
+
+| Ride | FPS | p95 display interval, ms | Over 50 ms | Median work, ms | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Carlisle | 27.47 → 27.34 | 50.51 → 49.76 | 5.38% → 4.62% | 12.7 → 13.4 | 193.0 → 193.0 |
+| Laruns | 29.43 → 27.82 | 46.61 → 50.82 | 2.50% → 6.06% | 13.2 → 12.6 | 197.0 → 195.0 |
+| Mende | 29.40 → 29.24 | 45.03 → 48.29 | 2.16% → 2.53% | 12.9 → 12.1 | 220.0 → 211.0 |
+| All | 28.77 → 28.13 | 47.99 → 49.72 | 3.30% → 4.37% | 12.9 → 12.6 | 203.3 → 199.7 |
+
+The free rides at 1408 × 792 saved an average of 12.3 draw calls and reached 29.73 FPS. Display intervals above 50 ms fell from 2.03% to 0.67%. Across the first pass and the three race repeats, the races fell from 28.79 to 28.22 FPS. Their 95th percentile rose from 47.29 to 49.66 ms and their share above 50 ms rose from 3.10% to 4.49%. Median work per race frame moved from 12.8 to 12.9 ms. The reduced work in the shadow pass alone cannot explain the timing of the entire frame.
+
+Carlisle had a 112.46 ms gap with the new build on the first pass. Frame 100 took 61 ms of work in that run. Reversing the order brought the two builds much closer, with a worst new gap of 69.6 ms. Mende saved eight to nine calls per frame and still had slower tails in both laptop runs. Laruns improved on the first pass and slipped in the repeat. Include every run when assessing stability.
+
+At 1920 × 1080 the four moving samples averaged 23.59 FPS after the change, up from 23.45. Free rides gained 0.61 FPS and races lost 0.34 FPS. These short measurements show the visual change and the reduction in shadow draws can coexist with slower frame delivery in races. Both resolutions miss the 33.3 ms target.

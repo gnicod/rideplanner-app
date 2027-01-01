@@ -5,7 +5,7 @@ import { lightForSpec, PostPipeline, tuneThemeLight } from '@terrae/engine/scene
 import { RIDE_THEME } from './ride-theme'
 import { groupGradeSamples, creaseLoop, deferDiagonals, prepareRidePost, specializeGrade, pacingSample, rideDisplay, StageWater } from './ride-post'
 import { directView } from './direct-view'
-import { useDepthClear } from './ride-shadows'
+import { installDepthClear } from './ride-shadows'
 import { tourAtmosphere } from '../../../packages/terrae-worlds/src/shared-scene/tour-atmosphere'
 import { tourSites } from '../../../packages/terrae-worlds/src/shared-scene/tour-sites'
 
@@ -310,7 +310,7 @@ describe('Ride display', () => {
     const buffers = new Set<THREE.WebGLRenderTarget>()
     const clear = vi.fn()
     renderer.clear = clear
-    const restore = useDepthClear(renderer, new THREE.DirectionalLight().shadow, covered)
+    const restore = installDepthClear(renderer, new THREE.DirectionalLight().shadow, covered)
     render.mockImplementation((pass: THREE.Scene) => {
       const current = renderer.getRenderTarget()
       clear.mockClear()

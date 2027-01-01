@@ -2,6 +2,34 @@ import * as THREE from 'three'
 import { hillsideMarks, withCloudShadow } from '@terrae/engine/scene-kit'
 import { makeToon, tintWhiteOnly } from '@terrae/engine/scene-kit'
 
+// Use the same brush scale on loose stone and dry-stacked walls. The
+// distant cliffs and painted buildings keep their own scale and fog.
+const roadside = new Set([
+  'rock', 'boulder', 'split-rock', 'rock-shelf', 'gneiss', 'basalt', 'ironstone', 'scree',
+  'stone-bank', 'fell-wall', 'stonewall',
+])
+export function roadsideStone(name: string) {
+  return roadside.has(name)
+}
+
+// Break the regular pentagons of the stage scatter into a leaning slab.
+// Preserve the buried base, origin and triangle count. Duplicate corners
+// get the same offset so the faces stay closed under hard lighting.
+export function chippedStone() {
+  const block = new THREE.DodecahedronGeometry(1)
+  const p = block.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    const cut = Math.max(0, .74 * x + .42 * z + .59 * y - .39)
+    const ledge = .72 - .21 * x + .09 * z
+    p.setXYZ(i, x - .26 * cut, Math.min(ledge, y - .28 * cut), z - .12 * cut)
+  }
+  block.computeVertexNormals()
+  // White facets take the biome's per-instance pigment in tintWhiteOnly.
+  block.setAttribute('color', new THREE.Uint8BufferAttribute(new Uint8Array(3 * p.count).fill(255), 3, true))
+  return block
+}
+
 /** The hero landforms' material: painted, half the fog, a gouache brush texture in world metres */
 export function heroMaterial(
   toon: ReturnType<typeof makeToon>,
@@ -80,7 +108,11 @@ export function heroMaterial(
         float patina = smoothstep(.49,.73,.45*fault.g+.35*vein.a+.20*fault.b);
         vec3 foot = mix(vec3(.39,.46,.54), vec3(.65,.68,.39), patina);
         vec3 face = mix(foot, vec3(1.02,.99,.96), smoothstep(.14,.79,vScarp+.19*(vein.r-.5)));
-        diffuseColor.rgb *= face * strata * (.79+.32*vein.b);
+        // Broken warm lips over cooler fissures. The small directional
+        // marks fade into the same mipmaps as the hillside paint.
+        float chip = smoothstep(.62,.85,vein.a+.19*(fault.b-.5)) * vScarp;
+        vec3 rim = mix(vec3(1.), vec3(1.34,1.25,1.12), chip);
+        diffuseColor.rgb *= face * strata * rim * (.75+.38*vein.b);
         ` : `
         vec3 turf = vec3(.8+.26*fault.g+.11*vein.r);
         diffuseColor.rgb *= mix(turf, strata, vScarp);

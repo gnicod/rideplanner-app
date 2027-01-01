@@ -7,7 +7,7 @@ import { prepareRidePost, pacingSample, rideDisplay, StageWater } from './ride-p
 import { stageAsphalt } from './stage-asphalt'
 import { directView } from './direct-view'
 import { RIDE_THEME } from './ride-theme'
-import { RideShadows, prepareRiderShadows, sunTarget, useDepthClear } from './ride-shadows'
+import { RideShadows, prepareRiderShadows, SunCoverage, sunTarget, installDepthClear } from './ride-shadows'
 import { ShadowBounds } from './shadow-bounds'
 import { SceneryRoot } from './scenery-root'
 import { SceneryDraws } from './scenery-draws'
@@ -476,7 +476,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 })
     sun.shadow.camera.updateProjectionMatrix()
   }
-  const restoreClear = useDepthClear(renderer, sun.shadow, covered)
+  const coverage = new SunCoverage()
+  const restoreClear = installDepthClear(renderer, sun.shadow, covered, coverage)
   shadowBox(det)
   sun.shadow.bias = stageSky ? -0.00014 : opts.openWorld || broadcast ? -0.00017 : -0.0006
   sun.shadow.normalBias = stageSky ? 0.043 : opts.openWorld || broadcast ? 0.055 : 0.10
@@ -683,13 +684,18 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   let entries: Array<{ s: number; name: string }> = []
   let farLayer: FarLayer | null = null
   scene.onBeforeRender = (_renderer, _scene, activeCamera) => {
+    // Adaptive free rides can retain this map for the following camera.
+    coverage.camera = opts.openWorld && governor.auto ? null : activeCamera
     if (stageWater) stageWater.drawn = false
     farLayer?.prepareDraw?.(activeCamera)
     casters?.update(activeCamera, sunDir)
     if (landscape && 'ridgeCover' in landscape) landscape.ridgeCover?.begin(activeCamera)
     draws.begin(activeCamera, display.sceneHeight)
   }
-  scene.onAfterRender = () => draws.end()
+  scene.onAfterRender = () => {
+    coverage.camera = null
+    draws.end()
+  }
   let climbSigns: ReturnType<typeof buildClimbSigns> | null = null
   // The OSM extras (extras-source.ts) come piece by piece (30 km, from the start): a chunk built
   // before its piece got in gets its extras when it does
@@ -1998,7 +2004,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // refreshes both the rider and the trees, even at a standstill.
     if (opts.openWorld) {
       const adaptive = governor.auto && (resolution.underPressure || detailBudget?.underPressure || (resolution.integrated && governor.frameMs > 27))
-      reuseShadow = adaptive && !reuseShadow && !!sun.shadow.map && state.cam === 'chase' &&
+      reuseShadow = adaptive && !coverage.cropped && !reuseShadow && !!sun.shadow.map && state.cam === 'chase' &&
         lastShadow.distanceToSquared(shTarget) < .34 ** 2 && lastSun.distanceToSquared(sunDir) < .000001
       sun.shadow.autoUpdate = !reuseShadow
       if (!reuseShadow) {

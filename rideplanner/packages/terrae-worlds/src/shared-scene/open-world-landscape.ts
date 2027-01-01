@@ -72,7 +72,7 @@ import { expandRideModel, rideModel } from './world-model'
 import { fitTreeSilhouette, treeTransition } from '@terrae/engine/scene-kit'
 import { lodFade, seeded, snowy, tintWhiteOnly, windy } from '@terrae/engine/scene-kit'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
-import { heroMaterial } from './hero-material'
+import { heroMaterial, roadsideStone } from './hero-material'
 import { paintedBackdrop, ringNoise, type BackdropLayer } from './painted-backdrop'
 import { OPEN_WORLD_KITS, type WorldKit } from './open-world-kits'
 import { WATER_COLOUR_IDS } from '@terrae/engine/simulation'
@@ -196,9 +196,8 @@ export function openWorldLandscape(
   const contacts = groundContacts(land)
   const freshSnow = { value: 0 }
   const caps = { mode: 'crown' as const, k: freshSnow }
-  const hero = heroMaterial(toon)
-  const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
-  if (['ardennes', 'jura', 'alps', 'dales', 'dolomites', 'pyrenees', 'japan', 'rockies', 'norway', 'iceland', 'asturias', 'china', 'peru', 'patagonia', 'newzealand', 'scotland', 'sweden', 'lapland', 'nepal'].includes(w.def.id)) {
+  const snowyRegion = ['ardennes', 'jura', 'alps', 'dales', 'dolomites', 'pyrenees', 'japan', 'rockies', 'norway', 'iceland', 'asturias', 'china', 'peru', 'patagonia', 'newzealand', 'scotland', 'sweden', 'lapland', 'nepal'].includes(w.def.id)
+  if (snowyRegion) {
     // Share the road's world-space snow line, including when changing
     // seasons mid-ride. Keep rock faces and vertical masonry exposed.
     rangeAir(mountainLight(land))
@@ -209,13 +208,19 @@ export function openWorldLandscape(
       snowy(leaves, 0.32, caps, true)
       snowy(solidLeaves, 0.32, caps, true)
     }
-    snowy(hero, 0.56, caps, true)
-    if (frontage) snowy(frontage, 0.56, caps, true)
   } else rangeAir(land)
   if (kit.backdrop?.some(layer => layer.relief === 'granite' || layer.relief === 'sandstone')) {
     frontierRock(land)
   }
   const brushwork = paintHillsides(land, w.def.id)
+  const hero = heroMaterial(toon, false, brushwork)
+  const vergeStone = heroMaterial(toon, false, brushwork, true)
+  const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
+  if (snowyRegion) {
+    snowy(hero, 0.56, caps, true)
+    snowy(vergeStone, 0.32, caps, true)
+    if (frontage) snowy(frontage, 0.56, caps, true)
+  }
   const clusters = hillsideClusters(w, TILE)
   const style = landscapeStyle(w.def.id)
   const detail = new Map<Shape, NonNullable<ReturnType<typeof regionalModel>>>()
@@ -568,6 +573,7 @@ export function openWorldLandscape(
       : k === 'spinifex' ? tussocks
       : k === 'savagnin' && vineyard ? vineyard
       : k === 'lavandin' ? lavender
+      : roadsideStone(k) ? vergeStone
       : HEROES.has(k) || k === 'hacienda' || k === 'watchtower' || isLandmark(k) || Object.hasOwn(SIGHT_MODELS, k) || Object.hasOwn(DISTRICT_MODELS, k) || Object.hasOwn(REVERMONT_MODELS, k) ? hero : geo.hasAttribute('color') ? painted : lit
     const street = frontage && litFrontage(k) ? frontage : undefined
     const finish = street ?? material
@@ -636,7 +642,7 @@ export function openWorldLandscape(
     }
     // The geometry and instance attributes are shared by static tile batches.
     // Boats need their own moving transforms and independent reflections.
-    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit)) {
+    if (!sails.has(mesh) && (TREES.has(k) || material === painted || material === lit || material === vergeStone)) {
       mesh.userData.sharedScenery = true
     }
     village.register(k, mesh)
@@ -1109,6 +1115,7 @@ export function openWorldLandscape(
         mesh.receiveShadow = true
         samples.push(mesh)
       }
+      sample('boulder', vergeStone)
       if (kit.sea || lake) sample('sailboat', canvas)
       if (hasDeer(w.def.id)) sample('roe', village.material('roe', painted))
       if (frontage) sample('tile-house', village.material('tile-house', frontage))
@@ -1186,6 +1193,7 @@ export function openWorldLandscape(
       brushwork?.dispose()
       land.dispose()
       hero.dispose()
+      vergeStone.dispose()
       frontage?.dispose()
     },
   }

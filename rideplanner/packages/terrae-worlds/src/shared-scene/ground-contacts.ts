@@ -67,6 +67,7 @@ const homes = new Set([
 ])
 const stock = new Set(['sheep', 'montbeliarde', 'cow', 'highland-cow', 'reindeer', 'camel', 'llama', 'roe'])
 const rock = new Set([
+  'rock',
   'split-rock',
   'rock-shelf',
   'snow-drift',
