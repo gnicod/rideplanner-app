@@ -2148,3 +2148,40 @@ The original and updated builds both targeted 30 FPS. Across the six short 792p 
 At 1080p, 151 of the updated build’s 189 long submission intervals had no skipped refresh at all. In 120 of those 189 intervals, the first available callback arrived more than 33.3 ms after the preceding submission. Only four had measured draw work over 33.3 ms. This leaves little room for a different frame limiter to improve full HD. A separate GPU profile of the original moving rides measured median GPU times of 35.4 ms on Mende and 36.8 ms in Norway, including about 20–22 ms in the main scene.
 
 To isolate the rendering changes, freeze the camera, simulation, shadow pose and post clock. Alternate the old and new paths within the same frame for 24 pairs per view. Include the shadow pass, main scene, grading, anti-aliasing and other post effects. Compare the final canvas bytes before timing. The 12 views agreed on all 19,132,416 pixels. The median of the six per-view paired GPU changes was −4.15% at 792p and −0.97% at 1080p. This measurement is noisy. Two 792p climbs and one 1080p free ride were slower. These timings omit simulation and presentation, so use the Chrome table above for the actual riding experience. Neither resolution has a stable 30 FPS yet.
+
+## Shared lighting, sun rays and spectator clothing
+
+In [stage lighting](../../src/components/world3d/stage-lighting.ts) the painted shadow blend ends at 0.12 and highlights start at 0.38. The two regions cannot overlap. Compute only the contributing blend. Keep sky bounce and texture derivatives outside the branch. For the variant that tints shaded midtones, apply the tint before computing the midtone. A different ramp or a material with its own style control keeps its shader.
+
+Check the lighting change alone by alternating programs while holding the scene, camera, animation and post clock fixed. Compare all four channels of the final 1920 × 1080 frame. The first six views comprised Mende, Zoncolan, Laruns, Norway, the Alps and Japan. Reverse program order and repeat the three climbs. All 18,662,400 pixels agreed. With 18 timed pairs per view the median of the per-view paired GPU changes was −3.69% and −2.67% in the repeat. Mean time across the per-view medians rose from 26.34 to 27.15 ms in the first run and was almost unchanged in the second. GPU clock and temperature varied. These are checks on equivalence and timing variability, not evidence of a guaranteed speedup.
+
+[Ride post-processing](../../src/components/world3d/ride-post.ts) reads the red channel of the low sun mask once. Use R8 in place of RGBA8 and omit its depth attachment. Retain all taps, bilinear filtering, the full mask resolution and the alpha in the separate bright-pass input. Inspect the mask through the combine pass during warmup, including when a midday sun leaves the ray pass dormant. At 1920 × 1080 the 480 × 270 mask saves 388,800 colour bytes when allocated, plus depth storage. There is no ray pass to speed up at midday.
+
+[The spectator models](../../packages/terrae-worlds/src/shared-scene/spectator.ts) now use the same vertices for a curled visor, light crown panels, a swept fringe and warmer cheeks. Keep shirt prints stable across camera pages. Remove the repeated terrain samples from each matching clothing shader branch. Close the gap at the waist by ending each thigh inside the hips and tapering the waistband under the jersey. Check both stances in three rows. The cheering rows still have 1,284, 267 and 158 triangles. The clapping rows have 1,308, 259 and 150. Joint IDs, index order and attribute sizes matched the previous models. The new crowd appearance deliberately changes the image. Compare the rider views separately from the lighting parity test.
+
+### Moving climbs on the laptop
+
+On the Intel HD 620 laptop use the [mixed benchmark](README.md#shared-renderer-benchmark) with `FRAME_RATE=30 DETAIL=ultra POST=full DISPLAY_TRACE=1 RIDE_AUDIO=1`, 40 racers, the summer 20-minute courses and the same three approach positions. Compare independent production review builds. At 1408 × 792 run Mende (34) new first, Zoncolan (19) old first and Laruns (39) new first. Reverse the order at 1920 × 1080. Use 2.5 seconds of warmup and 10.5 seconds per recording. Pool the Chrome display intervals for each combined row. Match actual output pixels, field size, spectator and prop inventories, 4096² sun texture, full effects and audio before comparing. Both versions ran after the restart. The restart alone cannot explain a difference between them.
+
+| Ultra climb | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 792p · Combined | 28.43 | 28.50 | 49.86 | 49.77 | 4.80% | 4.46% |
+| 792p · Mende · Croix Neuve | 28.65 | 29.16 | 50.10 | 49.63 | 5.32% | 4.25% |
+| 792p · Carnia · Monte Zoncolan | 28.36 | 27.74 | 49.83 | 50.74 | 4.38% | 5.15% |
+| 792p · Ossau · Laruns | 28.27 | 28.61 | 49.82 | 49.24 | 4.71% | 4.00% |
+| 1080p · Combined | 24.10 | 24.72 | 61.82 | 58.44 | 19.26% | 15.19% |
+| 1080p · Mende · Croix Neuve | 25.23 | 25.15 | 56.40 | 58.87 | 14.39% | 16.29% |
+| 1080p · Carnia · Monte Zoncolan | 23.89 | 24.83 | 60.26 | 57.15 | 18.33% | 13.08% |
+| 1080p · Ossau · Laruns | 23.18 | 24.16 | 63.78 | 58.44 | 25.51% | 16.21% |
+
+### What the laptop actually displayed
+
+792p had 895 earlier and 897 updated display intervals. Median CPU work per draw went from 11.5 to 12.6 ms. In the updated build, 37.1% of the display intervals were between 30 and 37 ms. The CPU throttle counter advanced during Carnia · Monte Zoncolan (updated build). Treat the results for these rides as observations under load.
+
+1080p had 758 earlier and 777 updated display intervals. Median CPU work per draw went from 14.3 to 15.1 ms. In the updated build, 39.6% of the display intervals were between 30 and 37 ms. The CPU throttle counter advanced during Ossau · Laruns (updated build). Treat the results for these rides as observations under load.
+
+An earlier run used the same lighting code and crowd sizes before the final waist adjustment. It reversed the build order on each climb. At 792p it went from 28.71 to 29.15 FPS and from 4.10% to 2.40% of intervals over 50 ms. At 1080p it went from 23.06 to 23.26 FPS. The older Laruns build in that first 1080p run averaged 90°C and its throttle counter rose by 230. Keep that run separate. Even the cooler 792p measurements fell short of a consistent 33.3 ms per frame.
+
+Two discarded experiments are worth recording. Repartitioning middle-row fans into narrower viewing angles saved 14,853 of 7,635,922 triangles in six views while adding 14 draw calls. Keeping the original partitions avoids that trade-off. An opaque canvas changed the compositor path but had mixed results on the actual climbs. Keep the existing WebGL context.
+
+The recordings cover a moving section on each of three climbs with the real rendering, race and audio paths in the review harness. They exclude the full dashboard. They cannot establish a full-stage minimum or predict performance on the Galaxy S23.

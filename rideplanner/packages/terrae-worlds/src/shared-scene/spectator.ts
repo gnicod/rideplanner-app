@@ -55,6 +55,8 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     // With an odd number of sides the left ring needs a half-step
     // offset to mirror the right palm, including the distant triangle.
     const offset = clap && id < 0 && first[0] < 0 && count % 2 ? 0 : .5
+    const visor = id === 3 && first[2] < -.14
+    const hair = id === 4 && count === head
     const pts = rings.map(([x, y, z, rx, rz, a]) =>
       Array.from({ length: count }, (_, i) => {
         const angle = (Math.PI * 2 * (i + offset)) / count
@@ -68,7 +70,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         const p = new THREE.Vector3(x, y, z).addScaledVector(u, rx * c).addScaledVector(v, rz * s)
         // Paint once on the rings. Reuse the vertex colour for ambient
         // folds and the soft shadow cast by the cap over the brow.
-        let light = a
+        let light = a, flush = 0
         if (id === 1 && y > .8) {
           const side = Math.abs(c)
           light *= 1 - .34 * side ** 6
@@ -76,13 +78,32 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         } else if (id === 2 && count === head && y > 1.46) {
           if (y < 1.5) light *= .58
           if (y > 1.61 && !clap) light *= 1 - .43 * Math.max(0, s)
+          // A little warmth over each cheek, without tinting the jaw.
+          if (y > 1.5 && y < 1.56) flush = Math.max(0, s) * Math.abs(c) * .32
+        } else if (close && id === 2 && first[1] > 1.46) {
+          flush = .12 // tips of the ears and nose
+        } else if (visor) {
+          // A curled peak and a dark underside. Keep it attached at the brow.
+          p.y += .017 * s - .009 * c * c
+          light *= y === first[1] ? .45 : .79 + .21 * s
+        } else if (id === 3) {
+          // Lighter front panels on the cycling cap.
+          light *= s > .82 ? 1.18 : .68 + .18 * Math.max(0, s)
+        } else if (hair) {
+          // Sweep the fringe across the forehead and taper behind the ears.
+          if (y === first[1]) p.y += .013 * c * Math.max(0, s) - .042 * Math.max(0, -s)
+          else {
+            p.x += .018 * Math.max(0, s)
+            p.z -= .016 * Math.max(0, s)
+          }
+          light *= .83 + .28 * Math.sin(4 * angle + y * 12)
         } else if (id === 5 && !upright) {
           // A narrow kick of reflected light on the outside of each thigh.
           light *= .76 + .65 * Math.max(0, Math.sign(x) * normal.x) ** 4
         } else if (id === 7) {
           light *= .38 + .93 * (y - first[1]) / (last[1] - first[1])
         }
-        return { p, normal, a: light, wall: -1, cap: -1 }
+        return { p, normal, a: light, flush, wall: -1, cap: -1 }
       }),
     )
     // A flared shoulder, the curve of a cheek and the taper from
@@ -98,6 +119,8 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         if (height > 1e-6) normal.addScaledVector(axis, -normal.dot(tangent) / height).normalize()
       }
     }
+    // Tilt the end normals with the peak rather than lighting it flat.
+    const capNormal = visor ? new THREE.Vector3(0, 1, .017 / first[4]).normalize() : axis
     function vert(point: (typeof pts)[number][number], end = 0) {
       if (row !== 'main') {
         const face = end ? 'cap' : 'wall'
@@ -108,11 +131,11 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         point[face] = joints.length
         triangles.push(point[face])
       }
-      const { p, normal, a } = point
+      const { p, normal, a, flush } = point
       pos.push(p.x, p.y, p.z)
-      const n = end ? axis : normal
+      const n = end ? capNormal : normal
       normals.push(n.x * (end || 1), n.y * (end || 1), n.z * (end || 1))
-      colors.push(rgb.r * a, rgb.g * a, rgb.b * a)
+      colors.push(rgb.r * a * (1 + flush), rgb.g * a * (1 - flush), rgb.b * a * (1 - .5 * flush))
       joints.push(id)
     }
     for (let k = 1; k < pts.length; k++) {
@@ -176,7 +199,9 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     const z = sign * stance.z
     const knee: Point = [sign * 0.126 + shift, 0.488, z * 0.64 - 0.045]
     const shin: Point = [x, 0.072, z]
-    const hip: Point = [sign * 0.091 + shift, 0.886, 0]
+    // Join the tilted thighs inside the hip section. Their open top
+    // edges used to pierce the shirt above its hem on both stances.
+    const hip: Point = [sign * 0.078 + shift, 0.855, 0]
     const hem: Point = [knee[0], 0.542, knee[2]]
     // Separate the trainer's heel from the toe, with a bright sole and sock.
     if (!close) {
@@ -245,7 +270,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         2,
         skin,
       )
-    link(hem, hip, 0.1, 0.132, 5, ink, 1)
+    section([[...hem, .1, .1, .76], [...hip, close ? .119 : .103, close ? .104 : .091, 1]], limb, 5, ink, 1)
   }
   // At fewer than about 18 screen pixels in height, use continuous
   // contours for the torso, head and hat. Keep the shoes, two legs, both
@@ -253,7 +278,7 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
   if (distant) {
     section(
       [
-        [shift, 0.78, 0, 0.24, 0.14, 0.57],
+        [shift, 0.828, 0, 0.27, 0.17, 0.57],
         [shift, 0.91, 0, 0.25, 0.16, 0.8],
       ],
       4,
@@ -306,8 +331,8 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     // Weighted hips, relaxed waist, flared shoulder seam and a recessed collar.
     section(
       [
-        [shift, 0.776, 0, 0.207, 0.119, 0.45],
-        [shift, 0.94, 0, 0.226, 0.139, 0.82],
+        [shift, 0.828, 0, close ? 0.22 : 0.239, close ? 0.148 : 0.157, 0.45],
+        [shift, 0.916, 0, 0.208, 0.125, 0.82],
       ],
       sides,
       5,
@@ -748,9 +773,9 @@ export function crowdSurface(source: string) {
   const finish = 'float fxTexWarm = txT0.b;'
   const from = source.indexOf(start), to = source.indexOf(finish, from)
   if (from < 0 || to < from || source.slice(from, to).includes('}')) return source
-  return source.slice(0, from) +
-    'float fxTexMac = .48, fxTexMic = .5, fxTexWarm = .5, fxTexBump = 0.;' +
-    source.slice(to + finish.length)
+  // Each terrain style in the shared shader repeats the same sample.
+  const terrain = source.slice(from, to + finish.length)
+  return source.replaceAll(terrain, 'float fxTexMac = .48, fxTexMic = .5, fxTexWarm = .5, fxTexBump = 0.;')
 }
 
 export function standMaterial(
@@ -795,7 +820,8 @@ export function standMaterial(
       sh.vertexShader.replace(
         '#include <project_vertex>',
         `
-      float cut = fract(phase*.713);
+      // Break up runs of matching prints along regularly spaced barriers.
+      float cut = fract(phase*.713 + shade * style * 7.);
       bool top = aPart == 1. && position.y > .7;
       ${print ? 'top = top || (cut >= .57 && cut < .90 && aPart == 6. && position.y > 1. && position.y < 1.3);' : ''}
       shirt = vec4(position.xy, top ? cut : -1., position.z);

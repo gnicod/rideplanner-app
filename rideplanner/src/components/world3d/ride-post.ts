@@ -355,6 +355,18 @@ export function prepareRidePost(
           buffer.texture.format = THREE.RedFormat
         if (material.uniforms.uThemeMode) buffer.depthBuffer = false
       }
+      // God rays store a scalar mask. The pass may be dormant at noon,
+      // but its target is already bound to the combine shader. Prepare
+      // it here so a turn towards the sun needs no depth or spare channels.
+      const rays = material.uniforms.tRays?.value
+      if (rays instanceof THREE.Texture && rays.type === THREE.UnsignedByteType &&
+          rays.format === THREE.RGBAFormat && rays.renderTarget instanceof THREE.WebGLRenderTarget &&
+          rays.renderTarget !== target && !rays.renderTarget.depthTexture && !rays.renderTarget.stencilBuffer &&
+          material.fragmentShader.includes('texture2D(tRays, vUv).r') &&
+          material.fragmentShader.match(/\btRays\b/g)?.length === 2) {
+        rays.format = THREE.RedFormat
+        rays.renderTarget.depthBuffer = false
+      }
       if (material.uniforms.aoTaps) material.fragmentShader = creaseLoop(material.fragmentShader)
       if (material.uniforms.tDiffuse && material.uniforms.resolution)
         material.fragmentShader = deferDiagonals(material.fragmentShader)

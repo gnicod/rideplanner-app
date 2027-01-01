@@ -45,6 +45,37 @@ function stageFog(fragment: string) {
   )
 }
 
+// The shadow transition ends at 0.12. Highlights start at 0.38, so at
+// most one blend contributes. Keep texture derivatives and the shared
+// sky bounce outside the branch. Some landscapes also tint the midtone
+// by (1 - bandMid). Preserve that tint before computing the shaded mix.
+function lightBands(fragment: string) {
+  const shade = 'vec3 shTint = mix(vec3(0.73, 0.84, 1.16), vec3(0.78, 1.02, 1.10), greenDom);'
+  const bounce = 'float bounce = smoothstep(0.35, 2.5, directionalLights[0].color.r);'
+  const mid = 'vec3 celMid = mix(vec3(lum), col, 1.14) * 0.92;'
+  const high = 'vec3 celHi = mix(col * vec3(1.075, 1.02, 0.92), celMid, 0.26);'
+  const end = mid + '\n    ' + high + '\n    col = mix(celSh, celMid, bandMid);\n    col = mix(col, celHi, bandHi);'
+  const start = fragment.indexOf(shade)
+  const stop = fragment.indexOf(end, start)
+  if (start < 0 || stop < start ||
+    !fragment.includes('float bandHi = smoothstep(0.38, 0.52, fxNdL);') ||
+    !fragment.includes('float bandMid = smoothstep(-0.04, 0.12, fxNdL);')
+  ) return fragment
+  const shadow = fragment.slice(start, stop)
+  if (!shadow.includes(bounce) || /[{}]|texture|dFd/.test(shadow) ||
+      !(shadow.trimEnd().endsWith('celSh += vec3(0.023, 0.033, 0.062) * bounce * matMask;') ||
+        shadow.trimEnd().endsWith('col = mix(col, own, hued * 0.3 * (1.0 - bandMid));'))) return fragment
+  return fragment.slice(0, start) + `${bounce}
+    if (bandMid < 1.0) {
+      ${shadow.replace(bounce, '')}${mid}
+      col = mix(celSh, celMid, bandMid);
+    } else {
+      ${mid}
+      ${high}
+      col = mix(celMid, celHi, bandHi);
+    }` + fragment.slice(stop + end.length)
+}
+
 // The race uses one surface style for long stretches. Let the driver
 // discard the other styles, including their texture lookups. Stay on
 // live uniforms for other themes and for materials with private controls.
@@ -72,19 +103,20 @@ export class StageLighting {
     surface.addEventListener('dispose', release)
     const compile = surface.onBeforeCompile
     const key = surface.customProgramCacheKey()
-    const lighting = this
+    const currentMode = () => this.constants
     surface.customProgramCacheKey = () => {
-      const mode = lighting.constants
+      const mode = currentMode()
       return mode ? key + '|ride-light/' + mode.style + '/' + mode.facet : key
     }
     surface.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer)
-      const mode = lighting.constants
+      const mode = currentMode()
       if (!mode || shader.uniforms.uStyleMode !== FX.styleMode) return
       shader.fragmentShader = stageFog(sunlitShadows(shader.fragmentShader)).replace(
         'uniform float uStyleMode;',
         'const float uStyleMode = ' + mode.style + ';',
       )
+      if (mode.style === '1.0') shader.fragmentShader = lightBands(shader.fragmentShader)
       if (shader.uniforms.uFacet === FX.facet) {
         shader.fragmentShader = shader.fragmentShader.replace(
           'uniform float uFacet;',

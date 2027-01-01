@@ -69,3 +69,68 @@ it.each([true, false])('keeps ring lighting in the static paint buffers, clappin
   expect(Math.max(...glass)).toBeGreaterThan(3 * Math.min(...glass))
   g.dispose()
 })
+
+it('keeps every style of crowd clothing free of terrain sampling', () => {
+  const block = 'vec4 txT0 = texture2D(uTexTerrain, vFxW.xz * 0.036);\nfloat fxTexWarm = txT0.b;'
+  const shader = crowdSurface('if (day) { ' + block + ' } else { ' + block + ' }')
+  expect(shader).not.toContain('uTexTerrain')
+  expect(shader.match(/float fxTexMac/g)).toHaveLength(2)
+})
+
+it.each([true, false])('keeps the painted crowd details attached to the head, clapping %s', (clap) => {
+  const g = supporter(clap)
+  const { position, aPart, color, normal } = (g.userData.frontRow as THREE.BufferGeometry).attributes
+  const cheeks: number[] = [], front: number[] = [], back: number[] = []
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i), z = position.getZ(i)
+    if (aPart.getX(i) === 2 && Math.abs(y - 1.535) < .001)
+      cheeks.push(color.getX(i) / color.getY(i))
+    if (aPart.getX(i) !== (clap ? 4 : 3)) continue
+    if (clap) {
+      if (z < -.15) front.push(y)
+      if (z > .04) back.push(y)
+    } else if (normal.getY(i) > .95 && y < 1.7) {
+      if (z < -.25) front.push(y)
+      if (z > -.12) back.push(y)
+    }
+  }
+  expect(Math.max(...cheeks)).toBeGreaterThan(1.2 * Math.min(...cheeks))
+  expect(front.length).toBeGreaterThan(0)
+  expect(back.length).toBeGreaterThan(0)
+  expect(Math.min(...front)).toBeGreaterThan(Math.min(...back) + .015)
+  g.dispose()
+})
+
+it.each([true, false])('keeps the shorts under the shirt in all three rows, clapping %s', (clap) => {
+  const g = supporter(clap)
+  for (const row of [g, g.userData.frontRow, g.userData.backRow] as THREE.BufferGeometry[]) {
+    const { position, aPart } = row.attributes
+    const points = (part: number) => Array.from({ length: position.count }, (_, i) => i)
+      .filter(i => aPart.getX(i) === part && position.getY(i) > .7)
+      .map(i => new THREE.Vector3().fromBufferAttribute(position, i))
+    const shirt = points(1), shorts = points(5)
+    const hem = Math.min(...shirt.map(v => v.y))
+    // At every corner above the hem, a horizontal ray from inside
+    // the waist must meet the jersey beyond the shorts.
+    const index = row.index
+    const vertex = (i: number) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i) : i)
+    const waist = shorts.filter(p => p.y > hem)
+    expect(waist.length).toBeGreaterThan(0)
+    for (const point of waist) {
+      const centre = new THREE.Vector3(0, point.y, 0)
+      const ray = new THREE.Ray(centre, point.clone().sub(centre).normalize())
+      const hit = new THREE.Vector3()
+      let covered = false
+      for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+        if (aPart.getX(index ? index.getX(i) : i) !== 1) continue
+        if (ray.intersectTriangle(vertex(i), vertex(i + 1), vertex(i + 2), false, hit) &&
+            hit.distanceTo(centre) > point.distanceTo(centre)) {
+          covered = true
+          break
+        }
+      }
+      expect(covered).toBe(true)
+    }
+  }
+  g.dispose()
+})

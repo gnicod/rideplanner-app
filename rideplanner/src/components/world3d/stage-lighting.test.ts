@@ -191,3 +191,46 @@ it('skips only zero-weight haze, preserving facet fill and the live fog boundary
   expect(compile(base).fragmentShader).toContain('#include <fog_fragment>')
   base.dispose()
 })
+
+it('keeps the painted midtone and sky bounce when skipping the unused sun band', () => {
+  const previous = FX.styleMode.value
+  const surface = makeToon()({})
+  try {
+    FX.styleMode.value = 1
+    const light = new StageLighting(true)
+    const original = compile(surface).fragmentShader
+    light.prepare(surface)
+    const active = compile(surface).fragmentShader
+    const split = active.indexOf('if (bandMid < 1.0)')
+    expect(split).toBeGreaterThan(0)
+    expect(active.indexOf('float bounce =')).toBeLessThan(split)
+    expect(active.indexOf('vec3 celSh =')).toBeGreaterThan(split)
+    expect(active).toContain('col = mix(celMid, celHi, bandHi);')
+    expect(active).toContain('col = mix(celSh, celMid, bandMid);')
+    light.setActive(false)
+    expect(compile(surface).fragmentShader).toBe(original)
+  } finally {
+    FX.styleMode.value = previous
+    surface.dispose()
+  }
+})
+
+it('preserves both blends when a material has overlapping sun bands', () => {
+  const previous = FX.styleMode.value
+  const surface = makeToon()({})
+  try {
+    FX.styleMode.value = 1
+    const compilePaint = surface.onBeforeCompile
+    surface.onBeforeCompile = function (shader, renderer) {
+      compilePaint.call(this, shader, renderer)
+      shader.fragmentShader = shader.fragmentShader.replace('0.38, 0.52, fxNdL', '0.04, 0.52, fxNdL')
+    }
+    new StageLighting(true).prepare(surface)
+    const active = compile(surface).fragmentShader
+    expect(active).not.toContain('if (bandMid < 1.0)')
+    expect(active).toContain('col = mix(col, celHi, bandHi);')
+  } finally {
+    FX.styleMode.value = previous
+    surface.dispose()
+  }
+})

@@ -327,6 +327,34 @@ describe('Ride display', () => {
     expect(post.setSize).toHaveBeenLastCalledWith(780, 360, 2 * 0.88)
   })
 
+  it('keeps the filtered sun mask in one channel after a turn towards a low sun', () => {
+    const { renderer, render, start } = mockRenderer(false)
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
+    const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
+    prepareRidePost(renderer, post, scene, camera, new THREE.Vector3(0, 1, 0))
+    post.setSize(1920, 1080, 1)
+    post.setLight(lightForSpec('golden'))
+    const rays: THREE.WebGLRenderTarget[] = []
+    render.mockImplementation((pass: THREE.Scene) => {
+      if (pass === scene) return
+      const m = (pass.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material
+      if (m.uniforms.tMask) {
+        rays.push(renderer.getRenderTarget()!)
+        expect(m.uniforms.tMask.value.format).toBe(THREE.RGBAFormat)
+      }
+      if (m.uniforms.tRays) expect(m.uniforms.tRays.value).toBe(rays[0].texture)
+    })
+    post.render(scene, camera, new THREE.Vector3(0, .1, -1).normalize(), 0, 0)
+    expect(rays).toHaveLength(1)
+    const [mask] = rays
+    expect([mask.width, mask.height, mask.depthBuffer]).toEqual([480, 270, false])
+    expect(mask.texture.type).toBe(THREE.UnsignedByteType)
+    expect(mask.texture.format).toBe(THREE.RedFormat)
+    expect(mask.texture.magFilter).toBe(THREE.LinearFilter)
+    post.dispose()
+    start.dispose()
+  })
+
   it('skips clears only on fully overwritten offscreen buffers, including both blur targets', () => {
     const { renderer, render, start } = mockRenderer()
     const post = new PostPipeline(renderer, lightForSpec('midday'), 'full')
