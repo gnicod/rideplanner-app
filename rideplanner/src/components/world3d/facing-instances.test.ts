@@ -581,6 +581,30 @@ describe('Opaque race crowd on integrated graphics', () => {
     return { queue, material, view, cameraPage }
   }
 
+  it.each([true, false])('keeps the top of the head inside the hair or cap, clapping %s', (clap) => {
+    const source = supporter(clap)
+    const row = source.userData.frontRow as THREE.BufferGeometry
+    const { position, aPart } = row.attributes
+    const index = row.index!
+    const point = (i: number) => new THREE.Vector3().fromBufferAttribute(position, i)
+    const crown: THREE.Triangle[] = []
+    const skull = new Set<number>()
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2)
+      if (aPart.getX(a) === (clap ? 4 : 3)) crown.push(new THREE.Triangle(point(a), point(b), point(c)))
+      if (aPart.getX(a) === 2) {
+        for (const id of [a, b, c]) if (position.getY(id) > 1.65) skull.add(id)
+      }
+    }
+    expect(skull.size).toBeGreaterThan(0)
+    const hit = new THREE.Vector3()
+    for (const id of skull) {
+      const ray = new THREE.Ray(point(id), new THREE.Vector3(0, 1, 0))
+      expect(crown.some(t => ray.intersectTriangle(t.a, t.b, t.c, false, hit))).toBe(true)
+    }
+    source.dispose()
+  })
+
   it.each([true, false])('reuses the exact animated front row after growth, clapping %s', clap => {
     const { queue, material, view, cameraPage } = audience(true, clap)
     const [sample] = queue.shaderSamples()
@@ -591,7 +615,33 @@ describe('Opaque race crowd on integrated graphics', () => {
     expect(cover.material).toBe(sample.material)
     expect(cover.material).not.toBe(material.userData.crowdDepth)
     expect(sample.material.colorWrite).toBe(false)
-    expect(cover.geometry).toBe(row.geometry)
+    const viewGeometry = cover.geometry
+    const { position, aPart } = viewGeometry.attributes
+    expect(position).toBe(row.geometry.attributes.position)
+    expect(aPart).toBe(row.geometry.attributes.aPart)
+    let retired = 0
+    viewGeometry.addEventListener('dispose', () => retired++)
+    // The full sector plus eight directional cuts share only the pose
+    // buffers. Compare all four components in triangle order, including
+    // the accessory variants that use different positive joint IDs.
+    const sectors = row.parent!.children.filter(c => c.children.length) as THREE.InstancedMesh[]
+    expect(sectors.length).toBeGreaterThan(1)
+    const indices = new Set()
+    function corners(g: THREE.BufferGeometry) {
+      const { position: p, aPart: joint } = g.attributes
+      return Array.from(g.index!.array, i => [p.getX(i), p.getY(i), p.getZ(i), joint.getX(i)])
+    }
+    for (const sector of sectors) {
+      const geometry = (sector.children[0] as THREE.InstancedMesh).geometry
+      expect(geometry.attributes.position).toBe(position)
+      expect(geometry.attributes.aPart).toBe(aPart)
+      expect(geometry.hasAttribute('normal')).toBe(false)
+      expect(geometry.hasAttribute('color')).toBe(false)
+      expect(new Set(geometry.index!.array).size).toBeLessThan(new Set(sector.geometry.index!.array).size)
+      expect(corners(geometry)).toEqual(corners(sector.geometry))
+      indices.add(geometry.index)
+    }
+    expect(indices.size).toBe(sectors.length)
     expect(cover.matrixWorld).toBe(row.matrixWorld)
     expect(cover.castShadow).toBe(false)
     expect(cover.renderOrder).toBeLessThan(row.renderOrder)
@@ -600,6 +650,8 @@ describe('Opaque race crowd on integrated graphics', () => {
     expect(cameraPage(80)).toBe(row)
     expect(cover.intersectsFrustum(view)).toBe(true)
     expect(cover.instanceMatrix).not.toBe(initial)
+    expect(cover.geometry).toBe(viewGeometry)
+    expect(retired).toBe(0)
     expect(cover.instanceMatrix).toBe(row.instanceMatrix)
     expect(cover.instanceColor).toBe(row.instanceColor)
     expect(cover.count).toBe(80)
@@ -614,6 +666,7 @@ describe('Opaque race crowd on integrated graphics', () => {
     expect(released).toBe(0)
     queue.dispose()
     expect(released).toBe(1)
+    expect(retired).toBe(1)
   })
 
   it('does not prepare or submit extra geometry on the default render path', () => {

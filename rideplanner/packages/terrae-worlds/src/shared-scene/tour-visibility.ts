@@ -12,7 +12,16 @@ const vertex = new THREE.Vector3()
 const matrix = new THREE.Matrix4()
 const box = new THREE.Box3()
 const transformed = new THREE.Box3()
-const identity = new THREE.Matrix4()
+
+function translationOnly(m: THREE.Matrix4['elements']) {
+  return m[0] === 1 && m[5] === 1 && m[10] === 1 && m[15] === 1 &&
+    m[1] === 0 && m[2] === 0 && m[3] === 0 && m[4] === 0 && m[6] === 0 &&
+    m[7] === 0 && m[8] === 0 && m[9] === 0 && m[11] === 0
+}
+
+function isIdentity({ elements: m }: THREE.Matrix4) {
+  return translationOnly(m) && m[12] === 0 && m[13] === 0 && m[14] === 0
+}
 
 function inside(view: View, bounds: THREE.Box3, world: THREE.Matrix4 | null) {
   return view.intersectsBox(world ? transformed.copy(bounds).applyMatrix4(world) : bounds)
@@ -33,9 +42,7 @@ export function clipPlacements(mesh: THREE.InstancedMesh, boxes: readonly THREE.
     const m = world.elements
     // Translation is the usual ride origin. Transforming the eight
     // corners is only necessary for a more general world transform.
-    const shift = m[0] === 1 && m[5] === 1 && m[10] === 1 && m[15] === 1 &&
-      m[1] === 0 && m[2] === 0 && m[3] === 0 && m[4] === 0 && m[6] === 0 &&
-      m[7] === 0 && m[8] === 0 && m[9] === 0 && m[11] === 0
+    const shift = translationOnly(m)
     if (shift) offset.setFromMatrixPosition(world)
     for (let i = 0, j = last; i < boxes.length; i++) {
       bounds.copy(boxes[j])
@@ -168,7 +175,13 @@ export function clipBatch(
         source.boundingSphere!.radius += 1.6
       }
       draw.boundingSphere = source.boundingSphere
-      if (!frustum.intersectsObject(draw)) return false
+      // The box pass also needs this check. On an untransformed stand
+      // the local sphere is already in world space for either camera.
+      const world = isIdentity(draw.matrixWorld) ? null : draw.matrixWorld
+      const sphere = draw.boundingSphere
+      if (!world && sphere && frustum.intersectsObject === THREE.Frustum.prototype.intersectsObject) {
+        if (!frustum.intersectsSphere(sphere)) return false
+      } else if (!frustum.intersectsObject(draw)) return false
       if (!masks) {
         masks = new Uint16Array(Math.ceil(runs.length / bandSize))
         draw.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(source.count * 16), 16).setUsage(
@@ -180,7 +193,6 @@ export function clipBatch(
           )
       }
       const repaint = !depth && colors.version !== colorVersion
-      const world = draw.matrixWorld.equals(identity) ? null : draw.matrixWorld
       // Record the exact surviving runs, including gaps. A turn can swap
       // two equally large sets. Camera and sun each keep their own masks.
       const groups = bands
@@ -301,7 +313,7 @@ export class CameraInstances {
       this.version = mesh.instanceMatrix.version
       this.world.copy(mesh.matrixWorld)
       this.runs = boundsFor(mesh, true)
-      if (!this.world.equals(identity)) for (const run of this.runs) run.bounds.applyMatrix4(this.world)
+      if (!isIdentity(this.world)) for (const run of this.runs) run.bounds.applyMatrix4(this.world)
       this.bands = groupBounds(this.runs, minStand)
       this.lastMask = -1
       if (this.order.length < mesh.count) this.order = new Uint16Array(mesh.count)
@@ -391,7 +403,7 @@ export function clipRibbon(mesh: THREE.Mesh, columns?: number) {
   const sizes = new Uint32Array(groups)
   g.setDrawRange(0, 0)
   mesh.intersectsFrustum = (frustum) => {
-    const world = mesh.matrixWorld.equals(identity) ? null : mesh.matrixWorld
+    const world = isIdentity(mesh.matrixWorld) ? null : mesh.matrixWorld
     let count = 0,
       previous = g.drawRange.start
     let unchanged = 0,

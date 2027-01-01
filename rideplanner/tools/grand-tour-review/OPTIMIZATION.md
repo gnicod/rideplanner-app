@@ -2751,3 +2751,121 @@ The average moved little. There were more gaps over 50 ms despite the shorter wo
 ### Paint the road at setup
 
 Draw local lettering, country colours and worn wheel tracks into the eight existing road panels when the stage texture is created. Keep separate seeds for paint and roadside placement. Longer names can use two lines to stay legible in perspective. A browser comparison of all 42 stage textures kept the eight flag panels pixel-identical and found no unsupported lettering in the current road labels. The same geometry, material, texture dimensions and draw calls remain in use.
+
+## Gravel, visibility and the time between frames
+
+### Match the shoulder to the landscape
+
+The non-city shoulder uses the ground cover and fractured stone colours that already tint the landscape. Mix the stone itself into the gravel strip. The previous treatment mixed it with a much brighter pavement colour that looked like flecks of snow. The two existing grit samples break up the grass line and let more of the soil show between pebbles. The six grit reads across the shader, gutter, slab joints and separate city kerb treatment are unchanged. Recheck all regional palettes when changing this material.
+
+### Measure the camera and sun together
+
+A single Norway rider view made 1,320 instanced sphere queries. All the sampled matrices had the same translation. The Alps sample had 1,542 queries, also with a common translation. The four race samples each had 171–231 queries with identity transforms. These counts include ordinary Three.js meshes outside the shared visibility code.
+
+[Stand visibility](../../packages/terrae-worlds/src/shared-scene/tour-visibility.ts) already needs to distinguish an identity matrix from a transformed one before clipping groups. Reuse that check to pass the sphere directly to Three.js for identity transforms. Check all 16 matrix entries and read the current sphere on each camera and sun pass. Defer lazy bounds, non-identity transforms and custom object tests to Three.js. The first prototype shifted the sphere centre for translated groups as well. That shortcut was inconsistent in the forest replays and was dropped.
+
+Capture queries at 16 rider positions spaced six metres apart per ride. Replay against Three.js across the four climbs, Norway and the Alps. All 33,797 decisions matched. Of these, 7,965 were race stand tests. The other 25,832 were placements in free rides. The final implementation leaves their sphere test alone. The replay below times the race sphere test and the associated matrix check on the captured inputs in Node. The two columns give median microseconds per captured frame over 33 alternating pairs after warmup. The replay excludes subsequent box tests, draws and GPU time.
+
+| Ride | Queries | Previous µs | Updated µs | Faster pairs of 33 |
+| --- | ---: | ---: | ---: | ---: |
+| Piani di Bobbio | 2098 | 10.01 | 8.87 | 30 |
+| Monte Zoncolan | 2270 | 11.02 | 9.99 | 29 |
+| Mende | 1592 | 7.22 | 6.39 | 29 |
+| Laruns | 2005 | 10.04 | 9.07 | 26 |
+
+Median savings on these specific queries ranged from 0.83 to 1.14 microseconds per captured race frame. This small improvement accounts for much less than 1% of the 33.3 ms frame budget.
+
+### Measure delivery independently
+
+Use the Chrome display trace on a private 60 Hz Wayland compositor with Intel HD Graphics 620. These measurements end at the compositor, before the physical panel. All runs used fullscreen 1920 × 1080, DPR 1, Ultra, 4096 shadows, full effects, audio and a 30 FPS target. Compare the v1.441.2 source with the first prototype including the new gravel shader. The first pairs ran for 13.5 seconds per ride. Mende and Norway ran the previous build first. Piani di Bobbio and Monte Zoncolan ran the update first. The 15.6-second repeats reversed the order on Bobbio and Mende.
+
+The races used the 20-minute courses with 39 opponents and the rider. The spectator inventory and held counts matched within each pair. The summit fan totals were 5,968 at Mende, 9,915 at Bobbio and 5,184 at Zoncolan. Norway was a solo free ride. The six runs per build include the two repeats.
+
+Each cell gives previous → updated. Work measures the mean time inside the game frame callback including possible driver waits. The final column gives increments of the CPU package thermal throttling counter during each sample. Ranges cover uncertainty at the sample boundaries. A frame delivered every 33.3 ms would give 30 FPS.
+
+| Ride | FPS | p95 ms | Over 50 ms | Worst ms | Within 30–37 ms | Work ms | Throttles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende | 29.75 → 29.95 | 47.48 → 47.71 | 11/401 → 13/404 | 61.3 → 64.7 | 45.1% → 44.1% | 12.16 → 12.95 | 0 → 0 |
+| Piani di Bobbio | 29.73 → 29.78 | 45.38 → 45.45 | 9/401 → 12/402 | 69.7 → 117.4 | 44.1% → 42.3% | 11.47 → 12.31 | 1 → 0 |
+| Monte Zoncolan | 29.89 → 29.74 | 44.49 → 45.18 | 6/403 → 8/401 | 64.2 → 66.6 | 50.4% → 47.9% | 12.36 → 12.55 | 0 → 0 |
+| Norway | 29.87 → 29.82 | 44.81 → 44.07 | 4/402 → 5/401 | 51.7 → 65.3 | 43.0% → 51.6% | 10.57 → 10.33 | 0 → 0 |
+| Mende · repeat | 29.91 → 29.72 | 44.02 → 44.18 | 9/466 → 4/463 | 77.6 → 75.5 | 47.6% → 49.0% | 12.15 → 12.29 | 0 → 0 |
+| Piani di Bobbio · repeat | 29.9 → 29.76 | 46.59 → 48.46 | 12/466 → 18/464 | 69.3 → 68.7 | 43.3% → 40.9% | 12.19 → 12.05 | 0 → 0 |
+| Mende · both runs | 29.83 → 29.83 | 44.95 → 45.82 | 20/867 → 17/867 | 77.6 → 75.5 | 46.5% → 46.7% | 12.15 → 12.6 | 0, 0 → 0, 0 |
+| Piani di Bobbio · both runs | 29.82 → 29.77 | 45.59 → 46.56 | 21/867 → 30/866 | 69.7 → 117.4 | 43.7% → 41.6% | 11.86 → 12.17 | 1, 0 → 0, 0 |
+| All six runs | 29.84 → 29.79 | 45.26 → 45.62 | 51/2539 → 60/2535 | 77.6 → 117.4 | 45.6% → 45.9% | 11.83 → 12.08 | 0, 1, 0, 0, 0, 0 → 0, 0, 0, 0, 0, 0 |
+
+The first prototype averaged 29.79 FPS against 29.84 FPS. Long intervals increased on Bobbio in both orders. The 117.4 ms gap included in the first run did not recur in the repeat. The largest single game callback during that first run lasted 74.4 ms. Its thermal counter remained flat.
+
+In a separate GPU test with the same pigments, fixed sun and camera, alternate the previous and updated road shader 24 times each. The median time for road draws changed from 2.167 to 2.151 ms on Mende, 2.444 to 2.458 ms on Bobbio, 2.408 to 2.454 ms on Zoncolan and 2.995 to 3.062 ms in Norway. These GPU differences range from a saving of 0.016 ms to a cost of 0.067 ms.
+
+### Check the final code separately
+
+Retest the narrower visibility change with the same gravel shader. Use 16 seconds per ride on the same display and settings. The updated build went first at Bobbio and second at Mende.
+
+| Ride | FPS | p95 ms | Over 50 ms | Worst ms | Within 30–37 ms | Work ms | Throttles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende | 29.59 → 29.76 | 44.05 → 45.86 | 8/472 → 9/475 | 58.8 → 59.0 | 48.5% → 41.5% | 12.12 → 12.65 | 0 → 0 |
+| Piani di Bobbio | 29.82 → 29.8 | 47.85 → 45.91 | 15/476 → 14/475 | 59.6 → 60.0 | 39.1% → 36.8% | 12.62 → 12.91 | 2 → 0 |
+| Both climbs | 29.71 → 29.78 | 45.94 → 45.86 | 23/948 → 23/950 | 59.6 → 60.0 | 43.8% → 39.2% | 12.37 → 12.78 | 0, 2 → 0, 0 |
+
+The two rides averaged 29.78 FPS compared with 29.71 for the release. Both delivered 23 intervals above 50 ms. The proportion within 30–37 ms fell from 43.8% to 39.2%. Piani di Bobbio improved at the 95th percentile while Mende went the other way. The earlier Bobbio run recorded two CPU package thermal throttles. The other three final runs had none. Treat the small FPS difference as inconclusive. The narrow CPU saving is measurable in isolation. Steady delivery at 30 FPS remains an open problem.
+
+### Investigate the next gap
+
+In separate instrumented rides on the earlier release, draw starts at Mende had two gaps above 50 ms and completed submissions had three. Chrome recorded five such display intervals. At Piani di Bobbio the corresponding counts were zero, five and eight. The next compositor frame generation event followed the end of the game callback by a median 0.63 ms and 0.65 ms respectively. This event only starts the compositor work. A regular draw schedule alone cannot establish that the frames were presented at a regular interval.
+
+For a closer look, pair each submission with the next compositor frame generation event, allowing 0.12 ms for timestamp rounding. The index offsets stayed constant through the trace. Match the display events in sequence and drop incomplete intervals at the edges. This gives 316 paired intervals at Mende and 315 at Bobbio.
+
+| Correlation with the display interval | Mende | Piani di Bobbio |
+| --- | ---: | ---: |
+| Time between accepted callback starts | 0.58 | 0.70 |
+| Time between draws just before rendering | 0.68 | 0.76 |
+| Time between submissions at the ride draw observer | 0.92 | 0.92 |
+
+These Pearson correlations describe the two traces. They cannot separate CPU execution, driver waits or GPU backpressure. For the next investigation, split the interval from the start of rendering to the submission observer into scene passes, post-processing, HUD and any driver waits. The final display times track submissions much more closely than callback starts.
+
+Five changes to the anti-aliasing shader matched the final RGBA8 pixels in six fixed rider views but failed to save GPU time consistently. Three asphalt shader rearrangements also failed to show a consistent saving and changed some HDR pixels. Keep the existing filter and asphalt scheduling. Test scene shading, GPU completion and presentation separately on the same long frames before changing the limiter again.
+
+## Reuse the corners of animated spectators in the depth pass
+
+A spectator needs two normals at a sharp edge. For example, the top face of a sleeve catches the sun differently from the side. The two sides can share a vertex in the camera depth pass if their positions and animation joints match. Position alone is unsafe because the arms, head, glasses and mouth move independently.
+
+Capture the existing side index when the model emits each end face. For each front-row viewing direction, remap only the index buffer. Keep the original position and joint buffers, triangle order, instance count, lit normals, clothes, animation and separate sun geometry. The sector owns its depth view. Growing a stand can replace the instance buffer while the sector is still alive.
+
+### Isolate the cost on the Intel HD Graphics 620
+
+Use a fixed camera and sun, full Ultra effects, 1920 × 1080 and 40 riders. Alternate the old indices, the shared indices and a version with separate compact buffers over 28 rounds per view. Sum GPU elapsed queries for the animated front-row depth draws within a round, then take the median. The experiment keeps the previous spectator appearance throughout.
+
+| View | People drawn in this pass | Old indices, ms | Shared indices, ms | Separate buffers, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Trieste · Carso | 79 | 0.238 | 0.220 | 0.224 |
+| Piani di Bobbio | 115 | 0.343 | 0.301 | 0.310 |
+| Monte Zoncolan | 106 | 0.311 | 0.273 | 0.282 |
+| Mende | 155 | 0.438 | 0.383 | 0.394 |
+| Laruns | 81 | 0.262 | 0.239 | 0.241 |
+| Paris | 82 | 0.251 | 0.228 | 0.232 |
+
+Count distinct indices per draw, weighted by its instance count. Across the six views that total fell from 698,958 to 504,926, a 27.8% reduction. Actual shader invocations depend on the GPU cache. Comparing each remapped corner in order found identical positions and joint IDs. Both the HDR colour image and a separate image encoding the depth of the front row matched at all 12,441,600 pixel positions per comparison. The saving was 0.018–0.055 ms per frame in this pass.
+
+### Check the visible changes separately
+
+The updated models taper the cap at the crown, lower the band behind the ears, sweep the fringe, and shade the jersey near the arms and waist. These changes reuse existing rings. Test the fit by tracing upward from the upper skull into the cap or hair on each pose. Test every direction of the animated mesh independently from the appearance change. A pixel comparison between two different hat shapes cannot establish that the optimisation preserves depth.
+
+### Measure frame delivery
+
+The table compares the road and stand changes from the preceding section with the same build plus the spectator changes. Each ride used 14.5 seconds of motion at 1920 × 1080, a 30 FPS target, Ultra, full effects, 4096 shadows, sound and a field of 40. The laptop rendered to a private 60 Hz compositor. These intervals describe Chrome display events and exclude physical panel scanout. Alternate build order between stages and use identical starts.
+
+| Ride | FPS | p95 ms | Over 50 ms | Worst ms | Within 30–37 ms | Mean game work, ms | Package throttles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mende | 29.84 → 29.85 | 44.93 → 47.89 | 7/432 → 16/432 | 60.4 → 65.7 | 49.5% → 49.1% | 11.37 → 12.51 | 0 → 0 |
+| Piani di Bobbio | 29.86 → 29.66 | 47.16 → 45.36 | 15/432 → 11/429 | 71.6 → 59.8 | 37.0% → 39.2% | 12.22 → 11.44 | 2 → 0 |
+| Monte Zoncolan | 29.65 → 29.81 | 44.86 → 47.15 | 6/429 → 11/432 | 62.2 → 64.7 | 40.8% → 44.4% | 12.07 → 12.82 | 0 → 0 |
+| Laruns | 29.63 → 29.91 | 45.88 → 45.47 | 14/429 → 7/432 | 59.3 → 74.6 | 39.2% → 51.4% | 12.58 → 11.58 | 0 → 0 |
+| All four | 29.75 → 29.81 | 45.53 → 46.36 | 42/1722 → 45/1725 | 71.6 → 74.6 | 41.6% → 46.0% | 12.06 → 12.09 | 0, 2, 0, 0 → 0, 0, 0, 0 |
+
+The four rides averaged 29.81 FPS after the change. The share of intervals within 30–37 ms rose from 41.6% to 46.0%, while the number over 50 ms rose from 42 to 45. Mende and Monte Zoncolan had more long intervals when the updated build ran second. Piani di Bobbio and Laruns had fewer when it ran first. Reverse the order before attributing these differences to the code.
+
+In a second Mende pair, the updated game ran first. The previous and updated builds recorded 5/426 and 6/430 intervals over 50 ms respectively. Across both orders the averages were 29.64 and 29.8 FPS, with 12/858 and 22/862 intervals over 50 ms. Two runs per build are too few to establish a consistent change.
+
+The GPU saving in isolation is too small to explain full frames arriving late. Investigate what happens between camera culling and colour submission. In separate instrumented rides, the time from the first main camera draw through the end of the colour pass had a median of 3.0 ms at Mende, 3.7 ms at Piani di Bobbio and 2.8 ms in Norway. The respective 95th percentiles were 9.3, 7.8 and 6.0 ms. Those wall times include waits in the graphics driver. They do not measure shader execution time.

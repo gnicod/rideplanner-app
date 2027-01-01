@@ -130,9 +130,11 @@ function shoulderColours(ground?: Ground) {
     const [shade, sun, dark, light] = ground
     const mineral = new THREE.Color(dark).lerp(new THREE.Color(light), .62)
     const cover = new THREE.Color(shade).lerp(new THREE.Color(sun), .51)
-    outer.copy(cover).lerp(mineral, .26).multiplyScalar(1.54)
-    inner.lerp(mineral.multiplyScalar(1.47), .53)
-    chip.lerp(new THREE.Color(light), .76)
+    outer.copy(cover).lerp(mineral, .13).multiplyScalar(1.81)
+    inner.lerp(mineral, .69)
+    // Tint loose chips with the local stone. They sit in the soil and
+    // receive less light than the exposed rock on either side of the road.
+    chip.copy(mineral).multiplyScalar(.81)
   }
   return { stageShoulder: { value: inner }, stageVerge: { value: outer }, stageChips: { value: chip } }
 }
@@ -161,9 +163,12 @@ function weatherMargin(source: string, ground: Ground) {
     diffuseColor.rgb = paving * (.84 + .16 * seam + .19 * pebbles + .22 * wash
       - .33 * gutter + .24 * arris - .29 * joint);` : `
     float gravel = smoothstep(.08, .37, pebbles + wash * .41);
-    vec3 chips = mix(diffuseColor.rgb, stageChips, .34);
-    vec3 bed = mix(diffuseColor.rgb * bank, chips, gravel * .89);
-    diffuseColor.rgb = bed * max(.18, .54 + .46 * seam + .59 * pebbles + .32 * wash - .21 * gutter - .18 * joint);`
+    // Grit collects in the drainage strip. Let the ground cover break
+    // through in irregular patches and bury the stones at the outer edge.
+    float grass = smoothstep(.19, .54, side + .26 * silt.a + .18 * stone.b + .21 * pebbles);
+    vec3 bed = mix(diffuseColor.rgb * bank, stageChips, gravel * (.88 - .42 * grass));
+    diffuseColor.rgb = bed * max(.18, .48 + .50 * seam + .67 * pebbles + .43 * wash + .15 * stone.r + .34 * gravel
+      + .26 * stone.a * grass - .24 * gutter - .14 * joint);`
 
   return source.slice(0, dust) + `
   vec4 stone = texture2D(stageGrit, vRoadW.xz * .133) - .5;
