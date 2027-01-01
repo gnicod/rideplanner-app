@@ -48,6 +48,8 @@ export function aggregateTile() {
 // Road coordinates are lateral and longitudinal metres. Using them for both
 // the rubber and the aggregate takes the texture around bends with the road.
 // The larger second footprint breaks up repeats and varies the tyre paths.
+// The tile's long alpha strokes pick out strips of compressed aggregate
+// within each wheel path. Leave the space between tracks more exposed.
 const aggregate = `
     vec4 chip = texture2D(stageGrit, uv * vec2(.25, .1)) - .5;
     vec4 wear = texture2D(stageGrit, uv * vec2(.067, .019)) - .5;
@@ -61,11 +63,14 @@ const aggregate = `
     `
 
 const relief = `
-    float grit = (.085 + .17 * grain) * polish;
+    float burnish = smoothstep(-.26, .29, chip.a + wear.a * .52 + wear.b * .36);
+    float rubber = polish * (.12 + .34 * burnish);
+    float grit = (.079 + .18 * grain) * polish;
     float verge = smoothstep(halfW - .49, halfW, abs(uv.x) + .16 * brush + .084 * grain);
-    rsH = .5 + chip.g * .62 + chip.r * .38;
+    rsH = .5 + (chip.g * .62 + chip.r * .38) * (1. - .67 * rubber);
     rsBumpK = .28 * (1. - smoothstep(10., 42., length(vViewPosition)));
-    vec3 base = asph * vec3(.98, .955, .835) * (1.01 - .26 * polish + .14 * brush + grain * .46);
+    vec3 binder = vec3(.98,.955,.835) + vec3(.08,.035,-.09) * (wear.g - rubber);
+    vec3 base = asph * binder * (1.03 - rubber + .16 * brush + grain * (.52 - .33 * rubber));
     `
 
 // The original tone hashes the 14 cm cells and four corners of a 28 m

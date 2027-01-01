@@ -51,6 +51,23 @@ it('shares a filtered aggregate field across recompiles and retains the other ro
   road.dispose()
 })
 
+it('uses the existing lengthwise wear texture on asphalt without changing the other surfaces', () => {
+  const road = roadShading(new THREE.MeshLambertMaterial())
+  const original = compile(road).fragmentShader
+  const result = stagePaving(original)
+  const start = result.indexOf('if (id < 0.5) {')
+  const end = result.indexOf('if (id < 1.5)', start)
+  const asphalt = result.slice(start, end)
+  expect(asphalt).toContain('chip.a + wear.a')
+  expect(asphalt).toContain('float rubber = polish *')
+  expect(asphalt).toContain('1. - .67 * rubber')
+  expect(asphalt.match(/texture2D\(/g)).toHaveLength(2)
+  expect(result.slice(end)).not.toContain('rubber')
+  expect(result.slice(result.indexOf('vec4 roadWet('), result.indexOf('vec3 roadSurface(')))
+    .toBe(original.slice(original.indexOf('vec4 roadWet('), original.indexOf('vec3 roadSurface(')))
+  road.dispose()
+})
+
 it('leaves unpainted roads and unfamiliar shader layouts alone', () => {
   for (const painted of [false, true]) {
     const road = roadShading(new THREE.MeshLambertMaterial(), painted)
@@ -99,7 +116,7 @@ it('separates sealed patches and narrow splits without branching over screen der
   const width = s.indexOf('float edgeWidth = clamp(fwidth(')
   const fill = s.indexOf('if (key >= .77)')
   const cut = s.indexOf('else if (key >= .54 && key < .74)')
-  const end = s.indexOf('float grit = ', cut)
+  const end = s.indexOf('float burnish = ', cut)
   expect(width).toBeGreaterThan(0)
   expect(fill).toBeGreaterThan(width)
   expect(cut).toBeGreaterThan(fill)
@@ -115,8 +132,15 @@ it('separates sealed patches and narrow splits without branching over screen der
     original.replace('float jog = abs(', 'float jog = fwidth('),
   ]) {
     const changed = stagePaving(alternate)
-    const panel = (shader: string) => shader.slice(shader.indexOf('float station = uv.y'), shader.indexOf('float grit = ')).trimEnd()
-    expect(panel(changed)).toBe(panel(alternate))
+    const panel = (shader: string, marker: string) => {
+      const start = shader.indexOf('float station = uv.y')
+      const stop = shader.indexOf(marker, start)
+      expect(start).toBeGreaterThan(0)
+      expect(stop).toBeGreaterThan(start)
+      return shader.slice(start, stop).trimEnd()
+    }
+    // Wheel wear begins just after the unchanged patch and split code.
+    expect(panel(changed, 'float burnish = ')).toBe(panel(alternate, 'float grit = '))
   }
   road.dispose()
 })

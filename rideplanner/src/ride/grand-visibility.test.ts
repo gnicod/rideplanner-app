@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { CameraInstances, clipBatch, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
+import { CameraInstances, clipBatch, clipPlacements, clipRibbon, indexStageModel } from '../../packages/terrae-worlds/src/shared-scene/tour-visibility'
 import { supporter } from '../../packages/terrae-worlds/src/shared-scene/tour-roadside'
 import { detailedBuilding } from '../../packages/terrae-worlds/src/shared-scene/architecture'
 import { markWindows } from '../../packages/terrae-worlds/src/shared-scene/village-glass'
@@ -232,6 +232,79 @@ describe('Grand Tour rendering', () => {
     source.updateMatrixWorld()
     expect(seen(main, look(0))).toEqual([])
     expect(seen(main, look(400))).toContain(0)
+  })
+
+  it('replays partial bands in order across camera cuts, paint changes and moving receivers', () => {
+    const source = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 49)
+    source.userData.caster = true
+    for (let i = 0; i < source.count; i++) {
+      source.setMatrixAt(i, new THREE.Matrix4().makeTranslation((i % 7) - 3, 0, 0))
+      source.setColorAt(i, new THREE.Color(i / 64, 0, 0))
+    }
+    const view = look(0), sun = look(0)
+    let cut = 0
+    clipBatch(source, sun, { intersectsBox: b => b.min.x + b.max.x >= cut * 2 }, true)
+    const [main, depth] = source.children as THREE.InstancedMesh[]
+    source.updateMatrixWorld()
+    const ids = Array.from({ length: source.count }, (_, i) => i)
+    const x = (i: number) => i % 7 - 3
+    function verify(batch: THREE.InstancedMesh, lens: THREE.Frustum, visible: number[]) {
+      expect(batch.intersectsFrustum(lens)).toBe(visible.length > 0)
+      expect(batch.count).toBe(visible.length)
+      expect(Array.from({ length: batch.count }, (_, i) => batch.instanceMatrix.array[16 * i + 12])).toEqual(visible.map(x))
+      if (batch.instanceColor)
+        expect(Array.from({ length: batch.count }, (_, i) => batch.instanceColor!.getX(i)))
+          .toEqual(visible.map(i => source.instanceColor!.getX(i)))
+    }
+    for (const edge of [-6, 0, 3, 0, 1, 0, -6]) {
+      view.planes[0].setComponents(1, 0, 0, -edge - 2)
+      const visible = ids.filter(i => x(i) >= edge)
+      verify(main, view, visible)
+      const revision = main.instanceMatrix.version
+      source.setColorAt(48, new THREE.Color(1, .2, .3))
+      source.instanceColor!.needsUpdate = true
+      verify(main, view, visible)
+      expect(main.instanceMatrix.version).toBe(revision)
+      for (cut of [3, 4, -3, 0]) verify(depth, sun, ids.filter(i => x(i) >= cut))
+    }
+    // Same size, different people, including both sides of the 16th bit.
+    view.planes[0].setComponents(-1, 0, 0, -2)
+    verify(main, view, ids.filter(i => x(i) <= 0))
+    view.planes[0].setComponents(1, 0, 0, -2)
+    verify(main, view, ids.filter(i => x(i) >= 0))
+  })
+
+  it('checks the previous tree against each new eye and preserves the full transform for rotated rows', () => {
+    const geo = new THREE.BoxGeometry()
+    const trees = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 3)
+    const boxes = [-40, 0, 40].map((x, i) => {
+      trees.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))
+      return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, 0, 0), new THREE.Vector3(2, 4, 2))
+    })
+    clipPlacements(trees, boxes)
+    const view = look(40)
+    const check = vi.spyOn(view, 'intersectsBox')
+    expect(trees.intersectsFrustum(view)).toBe(true)
+    expect(check).toHaveBeenCalledTimes(3)
+    check.mockClear()
+    expect(trees.intersectsFrustum(view)).toBe(true)
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(trees.intersectsFrustum(look(20))).toBe(false)
+    expect(trees.intersectsFrustum(look(-40))).toBe(true)
+    for (const transform of [
+      new THREE.Matrix4().makeTranslation(-53, 2, 1),
+      new THREE.Matrix4().makeRotationY(.5).scale(new THREE.Vector3(2, 1, .5)),
+    ]) {
+      trees.matrixWorld.copy(transform)
+      for (let x = -100; x < 100; x += 2) {
+        const eye = look(x)
+        const visible = eye.intersectsObject(trees) && boxes.some(b => eye.intersectsBox(b.clone().applyMatrix4(transform)))
+        expect(trees.intersectsFrustum(eye)).toBe(visible)
+      }
+    }
+    trees.matrixWorld.identity()
+    trees.geometry = new THREE.BoxGeometry(2, 3, 2)
+    expect(trees.intersectsFrustum(look(20))).toBe(true)
   })
 
   it('keeps the original terrain triangles and road contact index when changing cameras', () => {

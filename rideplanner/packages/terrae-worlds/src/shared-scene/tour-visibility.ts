@@ -18,9 +18,37 @@ function inside(view: View, bounds: THREE.Box3, world: THREE.Matrix4 | null) {
   return view.intersectsBox(world ? transformed.copy(bounds).applyMatrix4(world) : bounds)
 }
 
-// Neighbouring road strips and spectator runs often lie entirely on one
-// side of a frustum plane. Classify their union once. Only boundary groups
-// need individual tests. A caster still has to pass the receiver test.
+// Stands on a tile can stretch across a valley. Keep the sphere test
+// for the entire row, then check the last visible box first. The hint is
+// only an index. Every eye and shadow camera still tests its own planes.
+export function clipPlacements(mesh: THREE.InstancedMesh, boxes: readonly THREE.Box3[]) {
+  const shape = mesh.geometry
+  const offset = new THREE.Vector3()
+  const bounds = new THREE.Box3()
+  let last = 0
+  mesh.intersectsFrustum = view => {
+    if (!view.intersectsObject(mesh)) return false
+    if (mesh.geometry !== shape) return true
+    const world = mesh.matrixWorld
+    const m = world.elements
+    // Translation is the usual ride origin. Transforming the eight
+    // corners is only necessary for a more general world transform.
+    const shift = m[0] === 1 && m[5] === 1 && m[10] === 1 && m[15] === 1 &&
+      m[1] === 0 && m[2] === 0 && m[3] === 0 && m[4] === 0 && m[6] === 0 &&
+      m[7] === 0 && m[8] === 0 && m[9] === 0 && m[11] === 0
+    if (shift) offset.setFromMatrixPosition(world)
+    for (let i = 0, j = last; i < boxes.length; i++) {
+      bounds.copy(boxes[j])
+      if (view.intersectsBox(shift ? bounds.translate(offset) : bounds.applyMatrix4(world))) {
+        last = j
+        return true
+      }
+      if (++j === boxes.length) j = 0
+    }
+    return false
+  }
+}
+
 const bandSize = 16
 // Even a short stand can stay wholly in view through a bend. One box
 // represents up to sixteen runs. Keep direct tests for the tiniest stands.
@@ -34,23 +62,6 @@ function groupBounds(runs: Run[], minimum = 2 * bandSize) {
     bands.push(bounds)
   }
   return bands
-}
-
-function classify(view: View, bounds: THREE.Box3) {
-  if (!(view instanceof THREE.Frustum)) return 0
-  const { min, max } = bounds
-  let result = 1
-  for (let i = 0; i < 6; i++) {
-    const { normal: n, constant } = view.planes[i]
-    if (n.x * (n.x > 0 ? max : min).x + n.y * (n.y > 0 ? max : min).y + n.z * (n.z > 0 ? max : min).z + constant < 0)
-      return -1
-    if (
-      result &&
-      n.x * (n.x > 0 ? min : max).x + n.y * (n.y > 0 ? min : max).y + n.z * (n.z > 0 ? min : max).z + constant < 0
-    )
-      result = 0
-  }
-  return result
 }
 
 function boundsFor(mesh: THREE.InstancedMesh, separate: boolean) {
@@ -136,7 +147,7 @@ export function clipBatch(
     draw.matrixWorld = source.matrixWorld
     draw.renderOrder = source.renderOrder
     source.add(draw)
-    let visible: Uint8Array | undefined
+    let masks: Uint16Array | undefined
     let colorVersion = -1
     draw.intersectsFrustum = (frustum) => {
       if (depth !== (frustum === shadow)) return false
@@ -148,8 +159,8 @@ export function clipBatch(
       }
       draw.boundingSphere = source.boundingSphere
       if (!frustum.intersectsObject(draw)) return false
-      if (!visible) {
-        visible = new Uint8Array(runs.length)
+      if (!masks) {
+        masks = new Uint16Array(Math.ceil(runs.length / bandSize))
         draw.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(source.count * 16), 16).setUsage(
           THREE.DynamicDrawUsage,
         )
@@ -159,42 +170,64 @@ export function clipBatch(
           )
       }
       const repaint = !depth && colors.version !== colorVersion
-      let changed = false
       const world = draw.matrixWorld.equals(identity) ? null : draw.matrixWorld
-      let length = 0
-      let from = 0,
-        band = 0
-      for (let i = 0; i < runs.length; i++) {
-        const run = runs[i]
-        const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
-        if (bands && !world && i % bandSize === 0) {
-          band = classify(frustum, bands[i / bandSize])
-          // Only reuse a complete camera selection. The sun and ridge
-          // can still remove instances inside the camera box.
-          if (band > 0 && bands.length === 1 && !depth && !cover && !repaint && draw.count === source.count)
-            return true
+      // Record the exact surviving runs, including gaps. A turn can swap
+      // two equally large sets. Camera and sun each keep their own masks.
+      const groups = bands
+      const packed = !!groups && !world && frustum instanceof THREE.Frustum
+      let firstChanged = source.count
+      for (let b = 0; b < masks.length; b++) {
+        const first = b * bandSize, end = Math.min(first + bandSize, runs.length)
+        const all = (1 << (end - first)) - 1
+        let mask = packed ? ribbonMask(frustum, groups[b], runs, first, end, all) : all
+        // The receiving area and the nearest ridge can move even while
+        // the same band stays in the camera. Recheck both before reuse.
+        if (!packed || (depth ? casters : cover)) {
+          for (let left = mask; left; left &= left - 1) {
+            const bit = left & -left
+            const run = runs[first + 31 - Math.clz32(bit)]
+            const bounds = world ? transformed.copy(run.bounds).applyMatrix4(world) : run.bounds
+            if ((!packed && !frustum.intersectsBox(bounds)) ||
+                (depth && casters && !casters.intersectsBox(bounds)) ||
+                (!depth && !world && cover?.hides(bounds))) mask &= ~bit
+          }
         }
-        const show =
-          (band > 0 || (band === 0 && frustum.intersectsBox(bounds))) &&
-          (!depth || !casters || casters.intersectsBox(bounds)) &&
-          (depth || world !== null || !cover?.hides(bounds))
-            ? 1
-            : 0
-        if (visible[i] !== show) {
-          visible[i] = show
-          if (!changed) from = length
-          changed = true
+        const delta = masks[b] ^ mask
+        if (delta) {
+          if (firstChanged === source.count) firstChanged = runs[first + 31 - Math.clz32(delta & -delta)].first
+          masks[b] = mask
         }
-        if (!show) continue
-        if (changed)
-          draw.instanceMatrix.array.set(source.instanceMatrix.array.subarray(run.first * 16, run.end * 16), length * 16)
-        if (changed || repaint)
-          draw.instanceColor?.array.set(colors.array.subarray(run.first * 3, run.end * 3), length * 3)
-        length += run.end - run.first
+      }
+      if (firstChanged === source.count && !repaint) return draw.count > 0
+      let length = 0, from = 0
+      for (let b = 0; b < masks.length; b++) {
+        for (let bits = masks[b]; bits;) {
+          // Consecutive runs also occupy adjacent source buffers. One
+          // copy covers them all, without changing coplanar draw order.
+          let bit = bits & -bits
+          let i = b * bandSize + 31 - Math.clz32(bit)
+          const first = runs[i].first
+          bits ^= bit
+          while (bits & (bit << 1)) {
+            bit <<= 1
+            bits ^= bit
+            i++
+          }
+          const end = runs[i].end
+          // Preserve the unchanged prefix even if a run grew into it.
+          const update = Math.min(end, Math.max(first, firstChanged))
+          from += update - first
+          if (update < end)
+            draw.instanceMatrix.array.set(source.instanceMatrix.array.subarray(update * 16, end * 16), (length + update - first) * 16)
+          const tint = repaint ? first : update
+          if (tint < end)
+            draw.instanceColor?.array.set(colors.array.subarray(tint * 3, end * 3), (length + tint - first) * 3)
+          length += end - first
+        }
       }
       draw.count = length
-      if (changed && length > from) dirtyInstances(draw.instanceMatrix, from, length - from)
-      if (draw.instanceColor && (changed || repaint)) {
+      if (length > from) dirtyInstances(draw.instanceMatrix, from, length - from)
+      if (draw.instanceColor) {
         const start = repaint ? 0 : from
         if (length > start) dirtyInstances(draw.instanceColor, start, length - start)
         colorVersion = colors.version

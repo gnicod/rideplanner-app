@@ -1,3 +1,4 @@
+import { clipPlacements } from './tour-visibility'
 import { timberFinish } from './timber'
 import { horizonTiles, type HorizonTile } from './horizon-tiles'
 import { clipGrid } from './grid-visibility'
@@ -617,15 +618,7 @@ export function openWorldLandscape(
     if ((TREES.has(k) || k === 'stone-bank' || k === 'fell-wall') && list.length > 1) {
       if (!geo.boundingBox) geo.computeBoundingBox()
       const boxes = list.map(v => geo.boundingBox!.clone().applyMatrix4(v.m).expandByScalar(1))
-      const world = new THREE.Box3()
-      mesh.intersectsFrustum = frustum => {
-        if (!frustum.intersectsObject(mesh)) return false
-        if (mesh.geometry !== geo) return true
-        for (const box of boxes) {
-          if (frustum.intersectsBox(world.copy(box).applyMatrix4(mesh.matrixWorld))) return true
-        }
-        return false
-      }
+      clipPlacements(mesh, boxes)
     }
     const reach = REACH.get(k) ?? Infinity
     if (k === 'savagnin') {

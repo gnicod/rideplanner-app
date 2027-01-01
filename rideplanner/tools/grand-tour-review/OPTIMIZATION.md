@@ -1781,3 +1781,127 @@ The combined 792p result was close to the 30 FPS cap. One frame in twenty still 
 Norway shows why the free ride average needs context. The first 19-second recording with the new build had 68 display intervals over 100 ms. The GPU averaged 639 MHz versus 966 MHz for the older build. The CPU core throttle counter rose by 64 in the first six seconds. Between roughly 8 and 16 seconds the GPU sampled at 300 MHz throughout and 59 of those 68 stalls occurred. Clock samples were about 240 ms apart. They show when the slowdown happened, but cannot establish its cause.
 
 After 58 seconds of idle time the package temperature was 56 °C. With the new build first again, Norway ran at 21.93 FPS with a mean GPU clock of 968 MHz. The previous build ran at 21.95 FPS at 1026 MHz. Neither showed a throttle increment or a frame over 100 ms. Log both clocks and display times in future comparisons and keep anomalous runs visible. Stable 30 FPS on Ultra remains an open target.
+
+## Which roadside groups changed since the last frame?
+
+The GPU was still busy shading the road. In the 1080p rider view 34 m beyond the approach marker, the most expensive single camera draw at Mende was the road at 2.20 ms. The same draw took 2.99 ms in the Alps and 2.82 ms in Japan. A shader specialised for asphalt changed some pixels and failed to deliver a consistent saving. A second trial reused world coordinates for fog, cloud shade and road colour. Six views matched, but the apparent timing advantage disappeared when we reversed the order and kept the materials ready. Neither experiment shipped in this revision.
+
+A separate CPU profile showed the camera and shadow traversals spending time checking individual rows of spectators and trees. The [shared visibility code](../../packages/terrae-worlds/src/shared-scene/tour-visibility.ts) now uses the same plane test for roadside groups that roads and trees already use. Each bit in a 16-bit mask represents one contiguous run of instances. When a plane contains an entire group, every run passes that plane. Only planes crossing the group need individual checks.
+
+Camera and sun store separate masks. Recheck the receiving area and ridge cover before comparing masks. Identical counts can hide different selections after turning a corner. An unchanged mask can skip copying, except when the season or jersey colours have changed. After a change, preserve the unaffected prefix and copy adjacent visible runs together in their original order. This also covers a new run adjoining the last unchanged one. Transformed stands and multi-view cameras retain their individual box tests.
+
+In [open worlds](../../packages/terrae-worlds/src/shared-scene/open-world-landscape.ts), a diagonal row can span a valley while its trees all fall outside the view. Test the previous hit first and still check it against the current camera or shadow planes. When the tile origin only translates the row, shift both corners of the axis-aligned box directly. Rotations and other transforms keep all eight corner transforms. A different tree silhouette retains the existing sphere test.
+
+A separate stress test compared the previous and current functions on 48 batches of 12 to 1,027 instances. It moved the camera, sun, ridge and receiving area over 180 steps, changed colours every seventh step and applied a nonuniform transform every fifth step. All 17,280 visibility results matched. For the 12,155 accepted batches the instance order, update ranges, versions and 9,815,269 matrix and colour values matched byte for byte.
+
+### Measure the individual checks
+
+Capture the live groups 0, 34 and 64 m beyond the benchmark marker. Replay the previous and current functions in alternating order on the Intel HD 620 laptop. Move one side plane by 0 to 3.45 m in steps of 0.15 m, check matching selections and time 16 batches per version after warmup. Each batch repeats the group until it has at least 13,600 individual tests. The table averages the per-view medians in microseconds per group of checks. These figures exclude simulation, rendering and presentation.
+
+| Group | Views | Before (µs) | After (µs) | Faster views |
+| --- | ---: | ---: | ---: | ---: |
+| Race camera | 15 | 65.6 | 49.2 | 15 |
+| Carnia · Monte Zoncolan | 3 | 88.2 | 62.5 | 3 |
+| Loire · Angers | 3 | 55.3 | 41.4 | 3 |
+| Mende · Croix Neuve | 3 | 69.5 | 52.7 | 3 |
+| Ossau · Laruns | 3 | 82.5 | 70.0 | 3 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 3 | 32.7 | 19.4 | 3 |
+| Race shadows | 15 | 37.8 | 28.1 | 15 |
+| Carnia · Monte Zoncolan | 3 | 47.3 | 39.0 | 3 |
+| Loire · Angers | 3 | 28.0 | 19.7 | 3 |
+| Mende · Croix Neuve | 3 | 33.1 | 24.7 | 3 |
+| Ossau · Laruns | 3 | 36.3 | 26.6 | 3 |
+| Paris · 2 × Montmartre → 2 × Champs-Élysées | 3 | 44.4 | 30.2 | 3 |
+| Free ride rows | 15 | 47.3 | 42.2 | 4 |
+| Alps | 3 | 69.9 | 70.5 | 0 |
+| Japan | 3 | 42.1 | 45.2 | 0 |
+| Jura | 3 | 32.1 | 32.1 | 1 |
+| Norway | 3 | 81.5 | 51.9 | 3 |
+| Outback | 3 | 10.8 | 11.3 | 0 |
+
+The camera and shadow work together saved about 0.026 ms on the sampled races. Norway accounted for most of the benefit in tree rows. In Japan those checks were slightly slower. These savings are small in a 33.33 ms frame budget.
+
+### Keep the roadside selection and vary the asphalt
+
+In the rider view the wheel paths had the same finish across their width. The [road shader](../../src/components/world3d/stage-asphalt.ts) now uses the existing two samples of aggregate to vary the wear. Long strokes darken narrow patches within each wheel path. Where passing tyres have polished the road most, reduce the relief of the grit and cool the binder slightly. Between those paths the rougher aggregate catches the light. The texture sizes, number of reads, crack and repair locations, wet reflections and other surface types stay the same.
+
+The camera check used 20-minute races at the benchmark position and 55 metres before the line. In the Alps, Japan, Jura, Norway, Outback, Costa Brava and Tuscany it used 36% and 69% of each route. All captures used the Ultra rider camera in summer at 1408 × 792.
+
+For each tested group, evaluate both visibility functions on the same live view. Compare the decisions and, for accepted race batches, the ordered matrix and colour buffers where present. The totals include repeat camera passes, shadow checks and offscreen rejections. Compare the population of tracked props, fans and trees along each route as well as both rider counts, draw calls and triangles including the sun with the previous run. Every comparison matched.
+
+Separately, hold the tick and sun map still. Compare the old and new road shading in the floating-point scene buffer. Restore the new shader and repeat the read. No channel changed in the repeat. The two Paris views kept their cobbles. The gameplay images in the review are separate captures, so flags and spectators can move between shots.
+
+| Routes | Rider views | Visibility decisions checked | Views with road changes | HDR pixels changed | Pixels with any channel changing by more than 0.005 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Giro | 42 | 23,656 | 42 | 9,141,524 | 4,055,405 |
+| Tour | 42 | 21,559 | 40 | 8,792,743 | 3,972,462 |
+| Free rides | 14 | 18,821 | 14 | 3,140,883 | 1,490,372 |
+| Combined | 98 | 64,036 | 96 | 21,075,150 | 9,518,239 |
+
+### Time the road in isolation
+
+Pause 34 metres beyond the benchmark camera in a 1920 × 1080 Ultra view. Alternate the old and new asphalt on the same frame and sun map. Sum GPU timer queries around the base road draws for each of 32 measurements per version. Repeat in the reverse route order with the other shader first. Medians are in milliseconds.
+
+| Route | Before | After | Repeat before | Repeat after |
+| --- | ---: | ---: | ---: | ---: |
+| Mende · Croix Neuve | 3.322 | 3.067 | 2.186 | 2.911 |
+| Carnia · Monte Zoncolan | 2.446 | 2.577 | 2.555 | 2.582 |
+| Ossau · Laruns | 2.208 | 2.366 | 2.300 | 2.485 |
+| Alps | 4.050 | 4.109 | 4.363 | 3.320 |
+| Japan | 3.256 | 3.307 | 3.315 | 3.265 |
+| Norway | 4.398 | 4.030 | 3.829 | 3.617 |
+| Mean | 3.280 | 3.243 | 3.091 | 3.030 |
+
+The mean road cost was similar in the two versions. Norway was faster on both runs and Laruns was slower on both. Mende went from 0.255 ms faster to 0.725 ms slower. Treat tyre wear as a visual change. These measurements do not show a reliable GPU saving.
+
+### Which scenery costs the most across these rides?
+
+The initial 1080p profile covered six fixed rider views on the previous build. Time each draw with a GPU timer query, discard the first replay and group the next 11 replays by material inputs and terrain order. In each replay sum the colour draws with the road attributes, near or race ground meshes, and the trees with animated leaves. The table gives the median milliseconds in each group and the median of the combined times. It excludes shadows, depth-only work and post-processing. Per-draw queries add overhead, so use these figures to choose where to investigate.
+
+| Camera | Road | Terrain | Trees | All three |
+| --- | ---: | ---: | ---: | ---: |
+| Mende | 2.293 | 1.335 | 2.656 | 7.244 |
+| Zoncolan | 2.483 | 1.910 | 2.072 | 6.730 |
+| Laruns | 2.500 | 3.555 | 4.241 | 11.418 |
+| Alps | 3.669 | 3.931 | 2.669 | 11.450 |
+| Japan | 4.097 | 2.350 | 3.248 | 11.354 |
+| Norway | 4.115 | 1.904 | 4.697 | 11.718 |
+
+Laruns and Norway both spend over 4 ms on the trees in this capture. Start the next comparison with their shared canopy shader. Keep the same wind animation, branch shapes, tree count and shadow map. Verify the change with the rider camera and the moving benchmark because timing a single leaf draw misses the contribution of the other stands.
+
+### Moving rides on the laptop
+
+Use the [mixed benchmark](README.md#shared-renderer-benchmark) with `FRAME_RATE=30 DETAIL=ultra POST=full DISPLAY_TRACE=1 RIDE_AUDIO=1` and 40 racers. The zero-based route arguments were `--mixed 19 norway 34 alps 39 japan`. Alternate independent production review builds between each climb and free ride, and reverse which build starts the Mende pair. Reverse the starting order at native 1080p. Use 2.5 seconds of warmup and 8.8 seconds per recording. Run the 19-second Mende repeats in reverse order at each resolution. Repeat Laruns at 792p with the new build first and Mende at 1080p once more with the old build first. The combined figures pool Chrome display intervals within each six-ride sample. The race and solo rows are subsets. The 4096² sun texture, output resolution, recorded crowds, field sizes and effects matched within each pair.
+
+| Ultra sample | FPS before | FPS after | p95 before (ms) | p95 after (ms) | Over 50 ms before | Over 50 ms after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 792p · Combined | 29.05 | 29.01 | 46.82 | 48.31 | 2.88% | 3.53% |
+| 792p · Races | 28.46 | 28.57 | 47.57 | 49.80 | 3.34% | 4.65% |
+| 792p · Carnia · Monte Zoncolan | 27.95 | 29.07 | 48.80 | 48.53 | 4.90% | 3.91% |
+| 792p · Free rides | 29.63 | 29.46 | 45.98 | 45.29 | 2.43% | 2.45% |
+| 792p · Norway | 29.51 | 29.44 | 48.40 | 48.66 | 3.88% | 3.09% |
+| 792p · Mende · Croix Neuve | 28.77 | 28.81 | 47.57 | 48.91 | 3.57% | 4.35% |
+| 792p · Alps | 29.83 | 29.71 | 42.43 | 43.30 | 1.52% | 1.53% |
+| 792p · Ossau · Laruns | 28.67 | 27.83 | 45.69 | 50.65 | 1.59% | 5.74% |
+| 792p · Japan | 29.56 | 29.22 | 45.98 | 45.85 | 1.92% | 2.72% |
+| 1080p · Combined | 23.20 | 23.68 | 59.79 | 59.01 | 26.45% | 23.80% |
+| 1080p · Races | 21.89 | 22.70 | 61.78 | 61.04 | 33.85% | 30.10% |
+| 1080p · Carnia · Monte Zoncolan | 20.69 | 20.94 | 62.56 | 62.87 | 45.60% | 42.39% |
+| 1080p · Free rides | 24.50 | 24.67 | 56.51 | 55.74 | 19.84% | 18.00% |
+| 1080p · Norway | 21.57 | 22.11 | 59.05 | 59.44 | 41.27% | 37.11% |
+| 1080p · Mende · Croix Neuve | 22.15 | 24.49 | 61.24 | 56.71 | 32.47% | 18.60% |
+| 1080p · Alps | 24.97 | 25.06 | 54.56 | 53.51 | 15.53% | 14.55% |
+| 1080p · Ossau · Laruns | 22.83 | 22.66 | 60.37 | 61.09 | 24.50% | 31.16% |
+| 1080p · Japan | 26.97 | 26.84 | 51.98 | 50.25 | 6.75% | 5.51% |
+| 1080p · Mende repeat · new build first | 25.20 | 21.61 | 54.92 | 62.55 | 12.34% | 38.54% |
+| 792p · Mende repeat | 29.42 | 29.66 | 45.48 | 45.09 | 2.51% | 2.31% |
+| 792p · Laruns repeat | 27.82 | 27.88 | 50.05 | 48.73 | 5.11% | 4.54% |
+| 1080p · Mende repeat · old build first | 21.78 | 21.66 | 61.62 | 61.22 | 36.32% | 37.71% |
+
+### What still misses the target?
+
+At 1408 × 792 the six short rides averaged 29.01 FPS, down from 29.05. The share of intervals over 50 ms rose from 2.88% to 3.53%. Laruns had the largest increase, from 1.59% to 5.74%. In the longer run with the new build first, it fell from 5.11% to 4.54%. The two builds were within 0.06 FPS on that repeat. Mende was close to the cap on its longer 792p ride, but even there one frame in 43 took over 50 ms.
+
+The six short native 1080p rides rose from 23.20 to 23.68 FPS. Mende alone went from 22.15 to 24.49 FPS in the short test, then from 25.20 to 21.61 FPS in the first longer test. The first build in each pair ran slower. In the second 19-second comparison the old build ran first at 21.78 FPS, followed by the new build at 21.66 FPS. The CPU thermal throttle counter increased by 14 during that final run. All other recordings had a zero increase.
+
+Pooling the two 19-second Mende runs per build at 1080p gives 23.49 FPS before and 21.63 after. Intervals over 50 ms rose from 23.46% to 38.12%. The old build varied by 3.42 FPS between repeats, and the new build by 0.05 FPS. Keep the Mende regression open. These data cannot distinguish a change in rendering cost from variation in laptop performance. The visibility checks use less CPU time, but neither resolution held a steady 30 FPS across all rides.
