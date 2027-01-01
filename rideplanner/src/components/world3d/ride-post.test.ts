@@ -169,6 +169,9 @@ describe('Ride display', () => {
     expect(programs[1]).toContain('const float uThemeMode = 0.0;')
     expect(programs[1]).toContain('return badf(c.r)')
     expect(programs[0]).toContain('if ((dist > 90. && sky < .5) || cap.x > 0. || deck.x > 0.)')
+    expect(programs[0]).toContain('if (l < 0.32) {')
+    expect(programs[0]).toContain('} else if (l > 0.5) {')
+    expect(programs[1]).not.toContain('if (l < 0.32) {')
     expect(programs[0]).toContain('col = clamp(ground, 0., 1.);')
     expect(programs[0]).toContain('col = clamp(air, 0., 1.);')
     expect(programs[0]).not.toContain('mix(ground, air, sky)')
@@ -238,6 +241,12 @@ describe('Ride display', () => {
       if (m.uniforms.uThemeMode) original = m.fragmentShader
     })
     post.render(scene, new THREE.PerspectiveCamera(), new THREE.Vector3(0, 1, 0), 0, 0)
+    const overlap = original.replace('smoothstep(0.5, 1.0, l)', 'smoothstep(0.3, 1.0, l)')
+    const grade = new THREE.ShaderMaterial({ fragmentShader: overlap, uniforms: { uThemeMode: { value: 6 } } })
+    specializeGrade(grade)
+    expect(grade.fragmentShader).toContain('smoothstep(0.3, 1.0, l)')
+    expect(grade.fragmentShader).not.toContain('if (l < 0.32) {')
+    grade.dispose()
     expect(original).toContain('uniform float uThemeMode;')
     for (const source of [
       '#define ALPINE_LIGHT\n' + original,

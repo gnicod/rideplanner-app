@@ -396,11 +396,20 @@ export class SceneryDraws extends THREE.Group {
     const twin = mesh.parent instanceof THREE.InstancedMesh && mesh.parent.userData.cameraInstances &&
       mesh.instanceMatrix === mesh.parent.instanceMatrix && mesh.geometry.hasAttribute('aFade')
     const selection = mesh.userData.cameraInstances || twin ? new CameraInstances() : undefined
+    let casters: CameraInstances | undefined
     const accepts = mesh.intersectsFrustum
     mesh.intersectsFrustum = (view) => {
       if (!accepts.call(mesh, view)) return false
       if (!this.active) return true
-      if (view === this.light) return !this.submit(mesh, undefined, true)
+      if (view === this.light) {
+        // A short row or an open-world stand can cross the edge of the
+        // sun map. Keep an independent order for the light, since a tree
+        // outside the camera can still shade the rider. Only fixed poses
+        // with the plain, unanimated depth shader can take this shortcut.
+        const clip = selection && mesh.count > 1 && mesh.count <= pageSize &&
+          view instanceof THREE.Frustum && mesh.customDepthMaterial?.userData.sharedDepth
+        return !this.submit(mesh, clip ? (casters ??= new CameraInstances()) : undefined, true)
+      }
       if (!cameraPage) return true
       if (selection && mesh.count > 1 && mesh.count <= pageSize && view instanceof THREE.Frustum) {
         selection.update(mesh, view)
@@ -467,6 +476,11 @@ export class SceneryDraws extends THREE.Group {
       if (pages.length && !compatible(g, pages[0].draw.geometry)) return false
       views.set(g, pages)
     }
+    if (shadow && selection) {
+      selection.update(mesh, this.light)
+      if (!selection.count) return true
+      if (selection.count === mesh.count) selection = undefined
+    }
     // A single stand crossing the fade boundary used to force every
     // foreground tree of the species through a shader with discard. Keep
     // dithered stands separate, so opaque crowns can use early depth tests.
@@ -499,7 +513,7 @@ export class SceneryDraws extends THREE.Group {
       draw.intersectsFrustum = view => view === this.light && draw.count > 0
       pages.push(page)
       this.add(draw)
-      return page.append(mesh, material)
+      return page.append(mesh, material, selection)
     }
     if (this.prefill && (g.hasAttribute('aPane') || (solid === material && g.hasAttribute('aLeaf') && m.userData.isFoliage)))
       sceneryDepth(page.draw, material, this.eye, this.sharedDepth(material, g))

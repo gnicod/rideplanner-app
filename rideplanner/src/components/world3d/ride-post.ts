@@ -237,6 +237,22 @@ export function groupGradeSamples(source: string) {
         float clCenL = dot(centre, LUMA);`)
 }
 
+// These smoothsteps never overlap. In the midtones both weights
+// are zero, so neither tint needs normalising. Match the entire block
+// to leave blends with different cutoffs or ordering alone.
+const splitTone = `vec3 st = shadowTint / max(dot(shadowTint, LUMA), 0.01);
+  vec3 ht = highlightTint / max(dot(highlightTint, LUMA), 0.01);
+  col = mix(col, l * st, (1.0 - smoothstep(0.02, 0.32, l)) * 0.12);
+  col = mix(col, l * ht, smoothstep(0.5, 1.0, l) * 0.12);`
+
+const activeTint = `if (l < 0.32) {
+    vec3 st = shadowTint / max(dot(shadowTint, LUMA), 0.01);
+    col = mix(col, l * st, (1.0 - smoothstep(0.02, 0.32, l)) * 0.12);
+  } else if (l > 0.5) {
+    vec3 ht = highlightTint / max(dot(highlightTint, LUMA), 0.01);
+    col = mix(col, l * ht, smoothstep(0.5, 1.0, l) * 0.12);
+  }`
+
 // The common combine shader contains eight art styles. The selected style
 // is stable for a ride. A literal lets the driver discard unreachable
 // branches (including their texture reads) on both desktop and mobile.
@@ -274,7 +290,7 @@ export function specializeGrade(material: THREE.ShaderMaterial, water?: StageWat
     if (mode === 6) {
       const ride = separateDistantAir(next)
       if (ride !== next) {
-        next = ride.replace(scalarChecks, parallelChecks)
+        next = ride.replace(scalarChecks, parallelChecks).replace(splitTone, activeTint)
         if (all) next = groupGradeSamples(next)
       }
     }

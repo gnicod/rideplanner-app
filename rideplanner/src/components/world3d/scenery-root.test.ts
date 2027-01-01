@@ -917,6 +917,54 @@ describe('Shared sun draws', () => {
     shadows.dispose()
   })
 
+  it('clips fixed stands to the sun map independently of the camera and keeps offscreen shadows', () => {
+    const { queue, light, camera } = stands()
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const material = new THREE.MeshLambertMaterial()
+    const row = new THREE.InstancedMesh(model, material, 6)
+    row.castShadow = row.userData.sharedScenery = row.userData.cameraInstances = true
+    row.intersectsFrustum = () => true
+    for (let i = 0; i < row.count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 20, 0, 0))
+      row.setColorAt(i, new THREE.Color('green'))
+    }
+    shadows.prepare(row)
+    queue.track(row)
+    const slice = (view: THREE.Frustum, x: number, radius = 4) =>
+      view.setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(x - radius, x + radius, 5, -5, -5, 5))
+    const draw = (x: number, radius = 4) => {
+      queue.begin()
+      expect(row.intersectsFrustum(slice(camera, 0))).toBe(false)
+      expect(row.intersectsFrustum(slice(light, x, radius))).toBe(false)
+      expect(row.count).toBe(6)
+      queue.end()
+      const [eye, sun] = queue.children as THREE.InstancedMesh[]
+      expect(eye.count).toBe(1)
+      expect(eye.instanceMatrix.array[12]).toBe(0)
+      return sun
+    }
+    const page = draw(80)
+    expect(page.count).toBe(1)
+    expect(page.instanceMatrix.array[12]).toBe(80)
+    const version = page.instanceMatrix.version
+    expect(draw(80).instanceMatrix.version).toBe(version)
+    expect(draw(60).instanceMatrix.array[12]).toBe(60)
+    expect(draw(50, 70).count).toBe(6)
+    expect(draw(180).visible).toBe(false)
+    expect(draw(20).instanceMatrix.array[12]).toBe(20)
+    row.onBeforeShadow = vi.fn()
+    queue.begin()
+    expect(row.intersectsFrustum(slice(light, 180))).toBe(true)
+    queue.end()
+    queue.dispose()
+    row.dispose()
+    model.dispose()
+    material.dispose()
+    shadows.dispose()
+  })
+
   it('updates a clipped shadow view when a camera cut leaves the number of casters unchanged', () => {
     const { queue, light } = stands()
     const shadows = new RideShadows()
