@@ -26,7 +26,7 @@ export interface GrandTour {
 // https://www.giroditalia.it/en/the-route/ and https://www.letour.fr/en/overall-route
 export const GRAND_TOURS: GrandTour[] = [
   {
-    id: 'giro-2027', name: 'Giro delle Terre 2027', cover: 'dolomites', via: 'Trieste · Aprica · Zoncolan · Roma',
+    id: 'giro-2027', name: 'Giro d’Italia 2027', cover: 'dolomites', via: 'Trieste · Aprica · Zoncolan · Roma',
     stages: [
       day('Trieste · Carso', 'garraf', 'atlantic', 'gt-miramare', 45.65, 13.77, 32, [1,4,5,-6,-3,2,6,-5,4,-4,-2,0]),
       day('Ljubljana → Koper', 'tossa', 'atlantic', 'gt-koper', 45.55, 13.73, 230, [3,-4,4,-3,5,-5,2,-3,3,-6,-2,0]),
@@ -52,7 +52,7 @@ export const GRAND_TOURS: GrandTour[] = [
     ],
   },
   {
-    id: 'regions-2027', name: 'Tour des Régions 2027', cover: 'alps', via: 'Édimbourg · Grand Colombier · Portet · Paris',
+    id: 'regions-2027', name: 'Tour de France 2027', cover: 'alps', via: 'Édimbourg · Grand Colombier · Portet · Paris',
     stages: [
       day('Scottish Borders · Carlisle', 'dales', 'scotland', 'gt-carlisle', 55.02, -2.94, 150, [1,2,3,-3,-2,1,-1,0,-1,0,0]),
       day('Lake District · Liverpool', 'dales', 'dales', 'gt-mersey', 54.59, -3.13, 110, [4,7,-6,3,-4,5,-5,-2,0,1,-1,0]),

@@ -10,7 +10,7 @@ const en = {
   confirm: 'Simulate', cancel: 'Cancel', until: 'Advance to', history: 'Results', jump: 'Advance to date',
   local: 'Saved on this device', blocked: 'Could not load or save your season. Check storage and reload this page.',
   clash: 'You already rode today. Your second squad can take this start.', podium: 'Final standings',
-  advice: 'Ride any stage or send your team. The calendar waits for you.', seasonEnd: 'View final standings',
+  advice: 'Ride or send your team. Courses are unofficial, shortened adaptations.', seasonEnd: 'View final standings',
 }
 const fr: typeof en = {
   season: 'Saison', event: 'Course', stage: 'Étape', flat: 'Plat', tt: 'Contre-la-montre', hilly: 'Vallonné', mountain: 'Montagne',
@@ -24,7 +24,7 @@ const fr: typeof en = {
   confirm: 'Simuler', cancel: 'Annuler', until: 'Avancer au', history: 'Résultats', jump: 'Avancer à cette date',
   local: 'Sur cet appareil', blocked: 'Saison indisponible. Vérifiez le stockage et rechargez la page.',
   clash: 'Vous avez déjà couru ce jour-là. Votre deuxième équipe peut prendre le départ.', podium: 'Classement final',
-  advice: 'Courez les étapes de votre choix et confiez les autres à votre équipe.', seasonEnd: 'Voir le classement final',
+  advice: 'Courez ou envoyez votre équipe. Les parcours sont raccourcis et non officiels.', seasonEnd: 'Voir le classement final',
 }
 const es: typeof en = {
   season: 'Temporada', event: 'Carrera', stage: 'Etapa', flat: 'Llano', tt: 'Contrarreloj', hilly: 'Media montaña', mountain: 'Montaña',
@@ -38,7 +38,7 @@ const es: typeof en = {
   confirm: 'Simular', cancel: 'Cancelar', until: 'Avanzar al', history: 'Resultados', jump: 'Avanzar a esta fecha',
   local: 'En este dispositivo', blocked: 'No se pudo acceder a la temporada. Comprueba el almacenamiento y recarga la página.',
   clash: 'Ya has corrido hoy. Tu segundo equipo puede tomar la salida.', podium: 'Clasificación final',
-  advice: 'Corre las etapas que quieras y deja el resto a tu equipo.', seasonEnd: 'Ver clasificación final',
+  advice: 'Corre o envía a tu equipo. Los recorridos son versiones abreviadas no oficiales.', seasonEnd: 'Ver clasificación final',
 }
 export function seasonWords(language: string) {
   return language.startsWith('fr') ? fr : language.startsWith('es') ? es : en

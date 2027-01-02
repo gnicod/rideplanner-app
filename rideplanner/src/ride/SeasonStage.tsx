@@ -7,7 +7,7 @@ import { effortHours, nextStageRef } from '../lib/race/stage-race'
 import { useRouteStore } from '../store/route-store'
 import { BUTTON_SECONDARY, PAGE } from './ride-ui'
 import { finishRide } from './season'
-import { fixtures } from './season-calendar'
+import { seasonFixtures } from './season-calendar'
 import { seasonCourse, seasonRoute } from './season-course'
 import { readSeason, storeSeason } from './season-save'
 import { seasonWords } from './season-words'
@@ -26,7 +26,7 @@ export default function SeasonStage() {
   const setup = useMemo(() => {
     if (!save?.season.ride) return
     const s = save.season
-    const f = fixtures[s.scores.length]
+    const f = seasonFixtures(s)[s.scores.length]
     const state = s.active[f.slug]
     const user = state.config.user!
     const course = seasonCourse(f, s.minutes, user.weightKg, user.ftpW, s.ride)

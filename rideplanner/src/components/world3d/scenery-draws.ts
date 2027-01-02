@@ -157,7 +157,10 @@ function sceneryDepth(
   const crowd = !!surface.userData.crowdDepth
   const canopy = shared && !house && !crowd
   const depth = shared ?? depthMaterial(surface)
-  const cover = new THREE.InstancedMesh(geo, depth, 0)
+  // Windows can change colour but never move. Reuse the sun's exact
+  // position index across their glass, timber and plaster seams.
+  const layout = house && surface.userData.fixedFacade ? stageDepth(geo) : geo
+  const cover = new THREE.InstancedMesh(layout, depth, 0)
   // Shader preparation runs before the first sector has been clipped.
   // Advertise the RGB instance layout even before the draw has a buffer.
   cover.instanceColor = draw.instanceColor ?? new THREE.InstancedBufferAttribute(new Float32Array(0), 3)
@@ -183,9 +186,11 @@ function sceneryDepth(
       const x = eye.x - m[12], z = eye.z - m[14]
       const a = draw.instanceMatrix.array
       if (house) {
-        let i = 12
-        while (i < count * 16 && distanceXZ2(a, i, x, z, basis) >= 45 * 45) i += 16
-        if (i >= count * 16) return false
+        // The extra depth draw only pays for nearby walls. Houses can
+        // loop back towards us, so keep through the last close one.
+        // Leave the colour and sun draws and their buffers untouched.
+        while (count && distanceXZ2(a, (count - 1) * 16 + 12, x, z, basis) >= 45 * 45) count--
+        if (!count) return false
       } else {
         // Even a lone tree close to the lens can cover most of a hillside.
         // Track the last tree inside each reach as we count them. A bend
@@ -497,8 +502,8 @@ export class SceneryDraws extends THREE.Group {
     // give all plain pages one uncoloured layout of their own so the
     // direct, coloured casters never have to switch programs.
     const caster = shadow && depth?.userData.sharedDepth ? this.sunDepth : depth
-    // Only the plain sun material can discard the source colour seams.
-    // Keep the original geometry for every camera and animated draw.
+    // Camera pages always draw the original colours. The optional
+    // facade depth pass chooses its own layout in sceneryDepth.
     const g = shadow && caster === this.sunDepth ? stageDepth(source) : source
     const views = shadow ? this.sunViews : this.views
     const groups = shadow ? this.sunPages : this.pages

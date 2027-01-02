@@ -5,7 +5,7 @@ import { riderSeasonalForm, seasonRoster, SEASON_TEAM_DEFS, USER_TEAM_ID } from 
 import { applyStageResults, createStageRace, nextStageSeed, standings, type StageRaceState } from '../lib/race/stage'
 import { stageGcMultiplier, UCR_ONEDAY_POINTS, UCR_STAGE_POINTS } from '../lib/race/ucr-points'
 import { terrainRating } from '../lib/race/world-calendar'
-import { fixtures, rounds, type Fixture } from './season-calendar'
+import { seasonFixtures, rounds, type Fixture } from './season-calendar'
 import type { StageRaceDuration } from './world-stage-races'
 
 export const squadIds = [USER_TEAM_ID, ...SEASON_TEAM_DEFS.map(t => t.id)]
@@ -21,7 +21,8 @@ interface StageScore {
 }
 
 export interface Season {
-  version: 1
+  version: 2
+  compactThrough?: number
   seed: number
   number: number
   minutes: StageRaceDuration
@@ -33,7 +34,7 @@ export interface Season {
 }
 
 export function newSeason(seed: number, number = 1): Season {
-  return { version: 1, seed, number, minutes: 30, scores: [], active: {}, review: false }
+  return { version: 2, seed, number, minutes: 30, scores: [], active: {}, review: false }
 }
 
 export function fixtureKey(f: Fixture) {
@@ -48,6 +49,7 @@ export function teamTable(scores: StageScore[]) {
 }
 
 export function canRide(s: Season) {
+  const fixtures = seasonFixtures(s)
   const i = s.scores.length
   return !!fixtures[i] && !s.review && !s.ride && !(i && fixtures[i - 1].date === fixtures[i].date && s.scores[i - 1].played)
 }
@@ -75,7 +77,7 @@ function start(s: Season, f: Fixture, user: UserSetup, learned: boolean) {
 
 export function enter(s: Season, course: string, user: UserSetup, learned: boolean): Season {
   if (!canRide(s)) throw Error('Season start unavailable')
-  const f = fixtures[s.scores.length]
+  const f = seasonFixtures(s)[s.scores.length]
   const race = s.active[f.slug] ?? start(s, f, user, learned)
   return { ...s, active: { ...s.active, [f.slug]: race }, ride: course }
 }
@@ -117,7 +119,7 @@ function simulate(state: StageRaceState, f: Fixture, minutes: number): RaceResul
 }
 
 function score(s: Season, race: StageRaceState, res: RaceResults, effort?: Record<number, number>): Season {
-  const f = fixtures[s.scores.length]
+  const f = seasonFixtures(s)[s.scores.length]
   if (race.done + 1 !== f.stage || res.rows.length !== race.field.riders.length) throw Error('Invalid season finish')
   const state = applyStageResults(race, res, effort)
   const roster = seasonRoster(2027)
@@ -146,18 +148,19 @@ function score(s: Season, race: StageRaceState, res: RaceResults, effort?: Recor
     winner: finish.length ? riders[finish[0].id].name : '',
     gc: gc && gc.findIndex(row => row.id === 0) + 1,
   }
-  const reserved = fixtures[s.scores.length + 1]?.date === f.date
+  const reserved = seasonFixtures(s)[s.scores.length + 1]?.date === f.date
     ? { date: f.date, ids: riders.filter(r => !r.isUserMate).map(r => r.rosterId) } : undefined
   return { ...s, reserved, scores: [...s.scores, result], active, ride: undefined, review: true }
 }
 
 export function finishRide(s: Season, res: RaceResults, effort: Record<number, number>) {
   if (!s.ride || s.review) throw Error('No season ride')
-  return score(s, s.active[fixtures[s.scores.length].slug], res, effort)
+  return score(s, s.active[seasonFixtures(s)[s.scores.length].slug], res, effort)
 }
 
 // No activity, FTP, UCR history or training writes for a delegated day.
 export function sendTeam(s: Season, stop: number, user: UserSetup, learned: boolean) {
+  const fixtures = seasonFixtures(s)
   if (s.ride || s.review || !Number.isInteger(stop) || stop <= s.scores.length || stop > fixtures.length) throw Error('Invalid advance')
   let next = s
   for (const f of fixtures.slice(s.scores.length, stop)) {

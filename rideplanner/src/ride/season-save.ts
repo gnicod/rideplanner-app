@@ -1,5 +1,5 @@
 import { currentOwner } from '../lib/access'
-import { fixtures } from './season-calendar'
+import { rounds, seasonFixtures } from './season-calendar'
 import { fixtureKey, newSeason, squadIds, type Season } from './season'
 
 export function seasonKey() {
@@ -18,8 +18,21 @@ export function readSeason(): SeasonSave | null {
   try {
     const key = seasonKey()
     const raw = localStorage.getItem(key)
-    const season: Season = raw === null ? newSeason(Date.now() & 0x7fffffff) : JSON.parse(raw)
-    if (season.version !== 1 || !Number.isInteger(season.seed) || !Number.isInteger(season.number)
+    const data = raw === null ? newSeason(Date.now() & 0x7fffffff) : JSON.parse(raw)
+    // Keep the storage key and raw snapshot for the existing stale-write
+    // guard. Never invent results or insert races ahead of an active ride.
+    if (data.version === 1 && Array.isArray(data.scores)) {
+      const previous = seasonFixtures({ compactThrough: rounds.length - 1 })
+      const entered = data.scores.length + (data.ride ? 1 : 0)
+      if (entered > previous.length) return null
+      data.version = 2
+      data.compactThrough = entered ? Math.max(...previous.slice(0, entered).map(f => f.round)) : undefined
+    }
+    const season: Season = data
+    const last = season.compactThrough
+    if (last !== undefined && (!Number.isInteger(last) || last < 0 || last >= rounds.length)) return null
+    const fixtures = seasonFixtures(season)
+    if (season.version !== 2 || !Number.isInteger(season.seed) || !Number.isInteger(season.number)
       || ![20, 30, 45].includes(season.minutes) || !Array.isArray(season.scores) || !season.active
       || season.scores.length > fixtures.length || typeof season.review !== 'boolean'
       || (season.review && !season.scores.length)) return null
