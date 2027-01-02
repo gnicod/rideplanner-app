@@ -22,7 +22,8 @@ it('resolves both Ardennes classics to different playable Ardennes roads', () =>
   const stages = ['liege-peaks', 'ardenne-arrow'].map(slug => {
     const event = CALENDAR_TEMPLATES.find(t => t.slug === slug)!
     const [stage] = calendarEventStages(event)
-    expect(stage.world?.id).toBe('ardennes')
+    expect(stage.world?.id).toBe('ardennaise')
+    expect(stage.name).toContain(slug === 'liege-peaks' ? 'Côte de La Redoute' : 'Mur de Huy')
     expect(stage.format).toBe('road')
     const preview = previewStage(stage)
     expect(preview.durationMin).toBeGreaterThan(0)

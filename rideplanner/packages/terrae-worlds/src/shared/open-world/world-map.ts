@@ -345,6 +345,49 @@ export function compileWorld(def: WorldDef): CompiledWorld {
     const len=Math.hypot(dx,dz)
     decks.set(id,{x:t.x[i],z:t.z[i],dx:dx/len,dz:dz/len,half:halfSpan})
   }
+  // On steep massifs, grade limiting can put the road hundreds of metres
+  // below the raw surface. Ease those deep cuts out into the surrounding
+  // slopes, beyond the precise road bed. Bake the affected cells once,
+  // only when the world is rendered. The rider's profile stays untouched.
+  const banks = new Map<number, number>()
+  let prepared = false
+  function prepareBanks() {
+    prepared = true
+    for (const { track: t, def: road } of roads.values()) {
+      for (let k = 0; k < t.n; k += 12) {
+        if (road.bridge && Math.abs(t.s[k] - road.bridge.span) < road.bridge.halfSpan) continue
+        const x = t.x[k], z = t.z[k], y = t.y[k]
+        const cut = def.terrain(x, z) + (def.hillside?.(x, z) ?? 0) - y
+        if (cut < 90) continue
+        const radius = Math.min(15, 5 + Math.ceil(Math.sqrt(cut) / 3))
+        const cx = Math.round(x / CELL), cz = Math.round(z / CELL)
+        for (let i = cx - radius; i <= cx + radius; i++) {
+          const dx = i * CELL - x
+          for (let j = cz - radius; j <= cz + radius; j++) {
+            const dz = j * CELL - z
+            const d2 = dx * dx + dz * dz
+            const ceiling = y + 34 + .29 * Math.sqrt(d2) + .0027 * d2
+            const id = key(i, j)
+            if (ceiling < (banks.get(id) ?? Infinity)) banks.set(id, ceiling)
+          }
+        }
+      }
+    }
+  }
+  function valley(x: number, z: number, raw: number) {
+    if (!prepared) prepareBanks()
+    if (!banks.size) return raw
+    const i = Math.floor(x / CELL), j = Math.floor(z / CELL)
+    const u = x / CELL - i, v = z / CELL - j, id = key(i, j)
+    // Interpolate the excess, so a hillside that clears the ceiling
+    // retains its own shape, including on the perimeter of the grid.
+    const excess = (k: number) => Math.max(0, raw - (banks.get(k) ?? Infinity))
+    const lower = (1 - v) * ((1 - u) * excess(id) + u * excess(id + 65536)) +
+      v * ((1 - u) * excess(id + 1) + u * excess(id + 65537))
+    if (!lower) return raw
+    const fold = Math.sin(.035 * x + .012 * z) + .7 * Math.sin(.059 * z - .018 * x)
+    return raw - lower + Math.min(lower * .05, 7) * fold
+  }
   const BED = 9
   const BLEND = 40
   const REACH = 130
@@ -394,6 +437,12 @@ export function compileWorld(def: WorldDef): CompiledWorld {
       const gully = Math.abs(Math.sin(0.013 * z - 0.005 * x + 0.52 * ridge))
       raw +=
         falloff * falloff * (3 - 2 * falloff) * Math.min(53, (raw - 140) * 0.15) * (0.48 * ridge + 0.92 * gully - 0.74)
+    }
+    if (raw > 45 && keep < 1) {
+      const relief = valley(x, z, raw)
+      // Preserve higher roads and the ends of viaducts at switchbacks.
+      const floor = b.d < REACH ? b.y + 35 - Math.max(0, b.d - 55) ** 2 * .12 : -Infinity
+      raw -= (1 - keep) * Math.max(0, raw - Math.max(floor, relief))
     }
     if (!(b.d < REACH)) return raw
     const bed = b.y - 0.25

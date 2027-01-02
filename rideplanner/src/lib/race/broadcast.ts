@@ -1,3 +1,4 @@
+import { gradeAt } from './course'
 import { timeGapToFront, type GroupLabel, type Race } from './race'
 import { JERSEYS, type Jersey } from './jerseys'
 
@@ -5,6 +6,8 @@ export interface BroadcastGroup {
   id: number
   label: GroupLabel
   riderName?: string
+  /** Smoothed simulation gradient at the front of this group, in percent. */
+  gradePct?: number
   size: number
   /** Seconds behind the front group. */
   gapToLeadS: number
@@ -111,6 +114,7 @@ export function raceBroadcast(race: Race, includeNames = true): RaceBroadcast | 
       label: labels[i],
       ...(names[i] ? { riderName: names[i] } : {}),
       size: v.riders.length,
+      gradePct: race.course.grade?.length ? Math.round(gradeAt(race.course, v.headD) * 1000) / 10 : undefined,
       gapToLeadS: Math.max(0, v.gapS),
       gapToPlayerS: v.gapS - userGapS,
       isPlayer: v.riders.includes(user.id),

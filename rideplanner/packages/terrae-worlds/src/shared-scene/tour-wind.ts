@@ -49,6 +49,10 @@ export function flyingCloth(staff: Staff, station: number, dir: number, size: nu
   )
   const reach = (taper ? 1.4 : 1.62) - 0.23 * slack
   const skew = 0.24 + 0.35 * Math.cos(phase)
+  // Pull the first few rows into folds radiating from the two ties.
+  // Bake both the relief and the shadow into the shared mesh. The hoist
+  // stays pinned and the free end is left to the travelling wave.
+  const tension = 0.78 + 0.16 * Math.cos(phase) - 0.22 * slack
   const gust = (station * 0.064) % (2 * Math.PI)
   return (u: number, v: number) => {
     // Collapse the rows at the pennant tip, including their wind phases.
@@ -56,7 +60,11 @@ export function flyingCloth(staff: Staff, station: number, dir: number, size: nu
     const p = at(height - inset - seam * size)
     const fold = 9.2 * u + phase + 1.8 * seam
     const d = dir * size * u * (reach - slack * seam * 0.21 - 0.053 * Math.sin(fold))
-    const a = size * u * (skew + 0.105 * Math.sin(fold + 0.4 * seam))
+    const root = Math.max(0, 1 - u * 1.65)
+    const pleat = 11 * u * root * root * tension
+    const fan = 12 * u - 8 * Math.min(seam, 1 - seam) + 0.42 * Math.sin(phase)
+    const a = size * (u * (skew + 0.105 * Math.sin(fold + 0.4 * seam)) + .074 * pleat * Math.sin(fan))
+    const shade = 1 - pleat * (.18 - .16 * Math.cos(fan))
     const drop = u * (0.115 + 0.48 * slack + 0.13 * (1 - u) + 0.063 * Math.sin(fold))
     return [
       p.x + tx * a - tz * d,
@@ -70,6 +78,7 @@ export function flyingCloth(staff: Staff, station: number, dir: number, size: nu
       dir,
       slack,
       gust,
+      shade,
     ]
   }
 }

@@ -1,3 +1,4 @@
+import { cascadeSite } from './cascade-site'
 import { crossingSight } from './crossing-kit'
 import { isCrossing } from '../shared/open-world/worlds/crossings'
 import { isHorizon } from '../shared/open-world/worlds/horizons'
@@ -226,11 +227,7 @@ export function buildSight(sight: Sight, { w, H, prop }: SiteApi) {
       const p = at(0, edge * 53)
       if (!clear(p, 46) || p.y < centre.y - 29) continue
       const a = p.yaw + (edge > 0 ? Math.PI : 0)
-      const base = H(p.x + Math.sin(a)*17, p.z + Math.cos(a)*17) - .85
-      if (base < water - 2 || base > p.y + 13) continue
-      for (const shape of ['sapins-cirque', 'sapins-falls'] as const) {
-        prop(shape, p.x, base, p.z, .48, 1.34, .48, WHITE, a)
-      }
+      if (!cascadeSite({ w, H, prop }, p.x, p.z, .48, 1.34, a)) continue
       found = true
       break
     }

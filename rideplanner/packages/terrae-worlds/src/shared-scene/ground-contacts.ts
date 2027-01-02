@@ -1,3 +1,4 @@
+import { shoeLighting, shoePair, soleShade, type ShoePrint } from './sole-shade'
 import * as THREE from 'three'
 
 // The world grid is 12.5 m across, so a trunk can fall between every
@@ -84,19 +85,19 @@ const rock = new Set([
   'gorse',
   'dwarf-pine',
 ])
-export type GroundFoot = {
+export type GroundFoot = ShoePrint & {
   x: number
   z: number
   a: number
   b: number
-  cos: number
-  sin: number
   strength: number
   square: boolean
+  unlit?: boolean
   lantern: boolean
 }
 
 export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting = true } = {}) {
+  const soles = soleShade()
   const pixels = new Uint8Array(SIZE * SIZE)
   const map = new THREE.DataTexture(pixels, SIZE, SIZE, THREE.RedFormat)
   map.magFilter = map.minFilter = THREE.LinearFilter
@@ -124,6 +125,11 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
   }
   let dirty = true
   let paintLights = false
+  let wideFeet = 0
+
+  // A footprint reaching outside the block margin could enter or leave
+  // the retained area when the set of indexed blocks changes.
+  const wide = (f: GroundFoot) => f.a * f.a + f.b * f.b > PAD * PAD
 
   // Use the terrain's local coordinates, like the matrices of the scenery
   // under the same root. Moving the world origin must not move the shade.
@@ -131,6 +137,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
   const cache = land.customProgramCacheKey()
   land.onBeforeCompile = (sh, r) => {
     prev.call(land, sh, r)
+    shoeLighting(sh, soles, SPAN)
     sh.uniforms.soilShade = { value: map }
     sh.uniforms.villageGlow = { value: glow }
     sh.uniforms.villageDusk = night
@@ -150,6 +157,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
         `#include <lights_fragment_end>
       float foot = texture2D(soilShade, vSoil.xy + .5).r *
         (1. - smoothstep(1936., 4900., dot(vSoil.zw, vSoil.zw)));
+      foot = max(foot, shoeShade(vSoil.xy));
       reflectedLight.indirectDiffuse *= 1. - vec3(.91,.83,.69) * foot;
       reflectedLight.directDiffuse *= 1. - vec3(.68,.62,.48) * foot;
       if (villageDusk > .001) {
@@ -169,10 +177,12 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
       mesh.name === 'wild-bank' || mesh.name === 'dry-bank'
     const fence = mesh.name === 'rail' || mesh.name === 'field-gate'
     const vine = mesh.name === 'savagnin'
+    const vehicle = mesh.name === 'car' || mesh.name === 'van'
     const person = mesh.geometry.userData.crowd === true
+    const stance = person && mesh.geometry.userData.stance
     const furniture = mesh.name === 'cafe-tables' || mesh.name === 'lamp' ||
       mesh.name === 'stall' || mesh.name === 'pot'
-    if (!fence && !verge && !furniture && !person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
+    if (!vehicle && !fence && !verge && !furniture && !person && !tree && !square && !grazing && !vine && !rock.has(mesh.name)) return
     const geo = mesh.geometry
     if (!geo.boundingBox) geo.computeBoundingBox()
     const { min, max } = geo.boundingBox!
@@ -184,9 +194,9 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
       const sx = Math.hypot(m[i], m[i + 2])
       const sz = Math.hypot(m[i + 8], m[i + 10])
       if (sx < 0.001 || sz < 0.001) continue
-      const scale = furniture ? .89 : tree ? 1.19 : square ? 0.88 : 1.08
-      const tail = fence ? .91 : verge ? .98 : furniture ? .43 : square ? 2.4 : grazing ? 0.49 : 0.76
-      const foot = {
+      const scale = vehicle ? .83 : furniture ? .89 : tree ? 1.19 : square ? 0.88 : 1.08
+      const tail = vehicle ? .35 : fence ? .91 : verge ? .98 : furniture ? .43 : square ? 2.4 : grazing ? 0.49 : 0.76
+      const foot: GroundFoot = {
         x: m[i + 12],
         z: m[i + 14],
         a: person ? 0.78 * sx + 0.14 : Math.min(12, width * sx * scale + tail),
@@ -194,9 +204,11 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
         cos: m[i] / sx,
         sin: m[i + 2] / sx,
         lantern,
-        strength: lantern ? 0 : fence ? 108 : verge ? 152 : furniture ? 174 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
-        square,
+        strength: lantern ? 0 : vehicle ? 174 : fence ? 108 : verge ? 152 : furniture ? 174 : person ? 134 : vine ? 168 : square ? 138 : tree ? 116 : grazing ? 125 : 94,
+        square: square || vehicle,
+        unlit: vehicle,
       }
+      if (stance) foot.shoes = shoePair(stance, m, i)
       owned.push(foot)
     }
     registerFeet(mesh, owned)
@@ -210,6 +222,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
       const k = changedCell(foot)
       let bucket = blocks.get(k)
       if (!bucket) blocks.set(k, (bucket = new Set()))
+      if (wide(foot)) wideFeet++
       bucket.add(foot)
     }
     owners.set(mesh, owned)
@@ -221,21 +234,23 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
     for (const f of list) {
       const k = changedCell(f)
       const bucket = blocks.get(k)!
+      if (wide(f)) wideFeet--
       bucket.delete(f)
       if (!bucket.size) blocks.delete(k)
     }
     owners.delete(mesh)
   }
 
-  function paint(f: GroundFoot) {
+  function paint(f: GroundFoot, left: number, top: number, right: number, bottom: number) {
     const x = (f.x - centre.x) / TEXEL + SIZE / 2 - 0.5
     const z = (f.z - centre.y) / TEXEL + SIZE / 2 - 0.5
     if (f.lantern && !paintLights) return
     const radius = (f.lantern ? 9 : f.square ? Math.hypot(f.a, f.b) + (paintLights ? 8 : 0) : Math.max(f.a, f.b)) / TEXEL
-    const x0 = Math.max(0, Math.ceil(x - radius)),
-      x1 = Math.min(SIZE - 1, x + radius)
-    const z0 = Math.max(0, Math.ceil(z - radius)),
-      z1 = Math.min(SIZE - 1, z + radius)
+    const x0 = Math.max(left, Math.ceil(x - radius)),
+      x1 = Math.min(right, x + radius)
+    const z0 = Math.max(top, Math.ceil(z - radius)),
+      z1 = Math.min(bottom, z + radius)
+    if (x0 > x1 || z0 > z1) return
     const a = TEXEL / f.a,
       b = TEXEL / f.b
     for (let j = z0; j <= z1; j++) {
@@ -243,7 +258,7 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
         const u = ((i - x) * f.cos + (j - z) * f.sin) * a
         const v = ((j - z) * f.cos - (i - x) * f.sin) * b
         const d = f.square ? Math.max(u * u, v * v) : u * u + v * v
-        if (f.square && paintLights) {
+        if (f.square && paintLights && !f.unlit) {
           const wall = Math.max(0, Math.sqrt(d) - 0.98)
           const light = f.lantern
             ? 242 * Math.max(0, 1 - ((i - x) ** 2 + (j - z) ** 2) * (TEXEL / 9) ** 2) ** 3
@@ -260,6 +275,16 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
     }
   }
 
+  function nearby(x: number, z: number, reach: number, stamp: (f: ShoePrint) => void) {
+    const right = block(x + reach), bottom = block(z + reach)
+    for (let i = block(x - reach); i <= right; i++) {
+      for (let j = block(z - reach); j <= bottom; j++) {
+        const bucket = blocks.get(key(i, j))
+        if (bucket) for (const f of bucket) if (f.shoes) stamp(f)
+      }
+    }
+  }
+
   function update(x: number, z: number, elevation = 45) {
     night.value = 1 - THREE.MathUtils.smoothstep(elevation, -4, 7)
     const cx = Math.round(x / STEP) * STEP,
@@ -267,15 +292,40 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
     // Daytime races only sample contact shade. The night ride's headlamp
     // also reads window pools, even if the sun is currently up.
     const lights = roadLighting || night.value > .001
-    if (!dirty && cx === centre.x && cz === centre.y && lights === paintLights) return
+    if (!dirty && cx === centre.x && cz === centre.y && lights === paintLights) {
+      soles.update(x, z, false, centre, nearby)
+      return
+    }
+    let left = 0, top = 0, right = SIZE - 1, bottom = SIZE - 1
+    const dx = cx - centre.x, dz = cz - centre.y
+    // A normal daylight step advances exactly 32 texels. Keep the
+    // overlap in place, clearing the exposed edge (including row wrap)
+    // before stamping only the footprints touching that strip.
+    if (!dirty && !lights && !paintLights && !wideFeet && Math.abs(dx) + Math.abs(dz) === STEP) {
+      const shift = (dx + dz * SIZE) / TEXEL
+      pixels.copyWithin(Math.max(0, -shift), Math.max(0, shift))
+      if (dx) {
+        if (dx > 0) left = SIZE - STEP / TEXEL
+        else right = STEP / TEXEL - 1
+        for (let row = 0; row < pixels.length; row += SIZE) pixels.fill(0, row + left, row + right + 1)
+      } else {
+        if (dz > 0) top = SIZE - STEP / TEXEL
+        else bottom = STEP / TEXEL - 1
+        pixels.fill(0, top * SIZE, (bottom + 1) * SIZE)
+      }
+    } else {
+      pixels.fill(0)
+    }
     paintLights = lights
     centre.set(cx, cz)
-    pixels.fill(0)
+    soles.update(x, z, dirty, centre, nearby)
     if (paintLights) pools.fill(0)
-    for (let i = block(cx - extent); i <= block(cx + extent); i++) {
-      for (let j = block(cz - extent); j <= block(cz + extent); j++) {
+    const xEnd = block(cx + extent - (SIZE - 1 - right) * TEXEL)
+    const zEnd = block(cz + extent - (SIZE - 1 - bottom) * TEXEL)
+    for (let i = block(cx - extent + left * TEXEL); i <= xEnd; i++) {
+      for (let j = block(cz - extent + top * TEXEL); j <= zEnd; j++) {
         const bucket = blocks.get(key(i, j))
-        if (bucket) for (const f of bucket) paint(f)
+        if (bucket) for (const f of bucket) paint(f, left, top, right, bottom)
       }
     }
     map.needsUpdate = true
@@ -287,13 +337,14 @@ export function groundContacts(land: THREE.MeshLambertMaterial, { roadLighting =
     registerFeet,
     retire,
     update,
-    footprint: { texture: map, centre, span: SPAN },
+    footprint: { texture: map, centre, span: SPAN, soles },
     roadLight: { texture: glow, centre, span: SPAN },
     dispose() {
       blocks.clear()
       owners.clear()
       map.dispose()
       glow.dispose()
+      soles.texture.dispose()
     },
   }
 }

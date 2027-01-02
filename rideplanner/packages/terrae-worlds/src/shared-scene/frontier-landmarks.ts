@@ -1,3 +1,4 @@
+import { cascadeSite } from './cascade-site'
 import type { OpenWorldApi } from './open-world-landscape'
 import { STEP_M } from '../shared/open-world/world-map'
 import { tangentAt, trackAt } from '@terrae/engine/simulation'
@@ -142,10 +143,7 @@ export function frontierTile(x0: number, z0: number, size: number, { w, H, prop,
       }
       for (const [x, z, yaw] of [[-2910, 1640, -0.5], [1370, 1780, .35], [-1530, -1740, .2]]) {
         if (!owns(x, z)) continue
-        const base = Math.min(H(x, z), H(x + 36 * Math.sin(yaw), z + 36 * Math.cos(yaw))) - 2
-        for (const shape of ['sapins-cirque', 'sapins-falls'] as const) {
-          prop(shape, x, base, z, 1.65, 2.45, 1.65, '#ffffff', yaw)
-        }
+        cascadeSite({ w, H, prop }, x, z, 1.65, 2.45, yaw)
       }
     }
   }

@@ -1,3 +1,6 @@
+import { readRideSize, rideViewport, writeRideSize, type RideSize } from '../../lib/world3d/ride-viewport'
+import { TvGrade } from './TvGrade'
+import './tv-display.css'
 import { readRideFrameRate, writeRideFrameRate, type RideFrameRate } from '../../lib/world3d/frame-pacer'
 import { RIDE_THEME } from './ride-theme'
 import { nationalChampionships } from '../../lib/race/nationals'
@@ -206,7 +209,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
   scenic?: WorldOptions['scenic']
   /** The open world this route rides through (scenic-tours.ts world stages) */
   worldStart?: Heading
-  openWorld?: { id: string; route: string; free?: boolean }
+  openWorld?: { id: string; route: string; free?: boolean; raceRoad?: boolean }
   /**
    * Free ride turns (the Ride app's #/free): Left / Right before a
    * junction re-walk the road ahead. Optional, never waits: no press is straight on
@@ -304,9 +307,9 @@ export default function World3dView({ initialRace, points, around, onCross, init
   // at a junction and ride on free from there (deviate.ts); dark behind ?ff=freeturns
   const useV2 = realRoadV2Enabled(!!(scenic || scenicWorld || openWorld), !!freeRide)
   const plannedTurns = useMemo(() => (!freeRide && !raceStage && !scenic && !scenicWorld && flagOn('freeturns') && points.length > 1 ? new PlannedRideTurns(points, roadsFetcher()) : null), [freeRide, raceStage, scenic, scenicWorld, points])
-  const navigation = useMemo(() => openWorld?.free && !raceStage ? new WorldRide(compiledWorld(openWorld.id), undefined, worldStart) : null, [openWorld, raceStage, worldStart])
+  const navigation = useMemo(() => openWorld?.free && !raceStage ? new WorldRide(compiledWorld(openWorld.id, openWorld.route), undefined, worldStart) : null, [openWorld, raceStage, worldStart])
   const worldPath = useMemo(() => !openWorld || raceStage ? null
-    : around?.path ?? navigation ?? new WorldRide(compiledWorld(openWorld.id), openWorld.route), [around,navigation,openWorld,raceStage])
+    : around?.path ?? navigation ?? new WorldRide(compiledWorld(openWorld.id, openWorld.route), openWorld.route), [around,navigation,openWorld,raceStage])
   const rare = useMemo(() => worldPath && encounter(worldPath.graph.w, i18n.language), [worldPath, i18n.language])
   const discovery = useMemo(() => worldPath && new WorldExploration(worldPath, safeStorage()), [worldPath])
   const [notices] = useState(() => new LiveNotices())
@@ -398,7 +401,8 @@ export default function World3dView({ initialRace, points, around, onCross, init
   const sampleHud = useCallback((frame: HudState) => {
     // Race physics combines wind and drafting. Only the latter should soften the wind sound.
     const race = raceRef.current
-    const draft = race.active ? race.hud?.draft ?? 1 : draftRef.current
+    const sample = race.sampleHud(frame.distanceM)
+    const draft = race.active ? (sample ?? race.hud)?.draft ?? 1 : draftRef.current
     setHud({ ...frame, draft })
   }, [])
   const viewSize = useViewSize()
@@ -527,6 +531,14 @@ export default function World3dView({ initialRace, points, around, onCross, init
   // Review aids: ?stats shows the frame budget, ?w3dkm=12 starts at km 12
   const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const showStats = !!query?.has('stats')
+  // During a ride only a post-quality change feeds telemetry. Preserve
+  // every sample in the review panel and during the Auto preview probe.
+  const reportFrames = useRef(true)
+  useEffect(() => { reportFrames.current = showStats || !riding }, [showStats, riding])
+  const reportStats = useCallback((next: RenderStats) => {
+    const all = reportFrames.current
+    setStats(prev => all || next.quality !== prev?.quality ? next : prev)
+  }, [])
   const startKm = Number(query?.get('w3dkm') ?? 0)
   // ?w3dmaxkm=3 rides only the first 3 km (tests and reviews: a small world builds in seconds)
   const maxKm = around ? 0 : Number(query?.get('w3dmaxkm') ?? 0)
@@ -549,7 +561,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
   const worldSurface = useMemo(() => {
     if (!openWorld) return null
     if (worldPath) return worldPath.surfaces()
-    const world = compiledWorld(openWorld.id)
+    const world = compiledWorld(openWorld.id, openWorld.route)
     return world.def.roads.some(r => r.cobblesFromM !== undefined) ? new WorldRide(world, openWorld.route).surfaces() : []
   }, [openWorld, worldPath, routeVersion])
   // Review tool only: stretches from a BRouter route's way tags (w3d-shots --surface; the review build has no backend)
@@ -632,6 +644,9 @@ export default function World3dView({ initialRace, points, around, onCross, init
   const [tvPick, setTvPick] = useState<TvPick>(() => readTvPick(typeof window !== 'undefined' ? safeStorage() : null))
   const tvRef = useRef(tvPick)
   const [frameRate, setFrameRate] = useState(() => readRideFrameRate(safeStorage(), query?.get('w3dfps')))
+  const [rideSize, setRideSize] = useState(() => readRideSize(safeStorage()))
+  const sizeRef = useRef(rideSize)
+  const [viewport] = useState(() => rideViewport(() => stageRef.current, () => sizeRef.current))
   const frameRateRef = useRef(frameRate)
   const pickFrameRate = (rate: RideFrameRate) => {
     frameRateRef.current = rate
@@ -649,17 +664,18 @@ export default function World3dView({ initialRace, points, around, onCross, init
     }
   }
   // Road-race display: TV graphics or the previous data HUD, remembered per device.
-  const pickRaceViewMode = (mode: RaceViewMode) => {
+  const pickRaceViewMode = useCallback((mode: RaceViewMode) => {
     setRaceViewMode(mode)
     writeRaceViewMode(safeStorage(), mode)
     if (mode === 'data') {
       raceFocusRef.current = null
-      race.focusGroup(null)
+      raceRef.current.focusGroup(null)
     }
-  }
-  const focusRaceGroup = (id: number | null) => {
+  }, [])
+  const closeBroadcast = useCallback(() => pickRaceViewMode('data'), [pickRaceViewMode])
+  const focusRaceGroup = useCallback((id: number | null) => {
     raceFocusRef.current = id
-    race.focusGroup(id)
+    raceRef.current.focusGroup(id)
     if (id === null || tvPick === 'off') return
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       if (raceFocusRef.current !== id) return
@@ -667,11 +683,11 @@ export default function World3dView({ initialRace, points, around, onCross, init
       if (!world) return
       if (!world.tvNow()) {
         raceFocusRef.current = null
-        race.focusGroup(null)
+        raceRef.current.focusGroup(null)
         useRouteStore.getState().addToast(t('raceMode.broadcastCameraBusy'), 'info')
       }
     }))
-  }
+  }, [t, tvPick])
   // The live sky now (the Live choice's icon and label), null until known
   const [liveSky, setLiveSky] = useState<SkyKind | null>(null)
   const [sunSample, setSunSample] = useState(() => ({ clock: Date.now(), m: 0, elapsed: 0 }))
@@ -943,7 +959,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
             gpuRenderer: gpu.renderer,
             debug: readW3dQuery(),
             onHud: sampleHud,
-            onStats: setStats,
+            onStats: reportStats,
             onLoad: (p) => { if (!ctrl.signal.aborted) setStatus({ kind: 'loading', progress: p }) },
             onIntroDone: () => { if (!ctrl.signal.aborted) setOpening(false) },
             onReady: (h) => {
@@ -959,8 +975,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
             light: lightRef.current as LightSpec,
             theme: RIDE_THEME,
             season: seasonRef.current,
-            quality: qualityParam,
-            detail: DETAIL_LEVELS[geoTier],
+            ...viewport.options(DETAIL_LEVELS[geoTier], qualityParam),
             surface: surfaceRef.current,
             tv: engineTvPick(tvRef.current), tvAlways: () => tvRef.current === 'always',
           }
@@ -1024,7 +1039,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
           endpoints: ENDPOINTS,
           gpuRenderer: gpu.renderer,
           scenic,
-          openWorld: openWorld ? { world: compiledWorld(openWorld.id), origin: worldPath?.origin ?? routeOrigin(compiledWorld(openWorld.id), openWorld.route) } : undefined,
+          openWorld: openWorld ? { world: compiledWorld(openWorld.id, openWorld.route), origin: worldPath?.origin ?? routeOrigin(compiledWorld(openWorld.id, openWorld.route), openWorld.route) } : undefined,
           debug: readW3dQuery(),
           landcover,
           extras,
@@ -1033,7 +1048,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
           forest,
           builtUp,
           onHud: sampleHud,
-          onStats: setStats,
+          onStats: reportStats,
           onLoad: (p) => { if (!ctrl.signal.aborted) setStatus({ kind: 'loading', progress: p }) },
           onIntroDone: () => { if (!ctrl.signal.aborted) setOpening(false) },
           onReady: (h) => {
@@ -1051,8 +1066,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
           light: lightRef.current as LightSpec,
           theme: RIDE_THEME,
           season: seasonRef.current,
-          quality: qualityParam,
-          detail: enhancedVegetation ? { ...DETAIL_LEVELS.epic, enhancedVegetation: true } : DETAIL_LEVELS[geoTier],
+          ...viewport.options(enhancedVegetation ? { ...DETAIL_LEVELS.epic, enhancedVegetation: true } : DETAIL_LEVELS[geoTier], qualityParam),
           surface: surfaceRef.current,
           tv: engineTvPick(tvRef.current), tvAlways: () => tvRef.current === 'always',
         }
@@ -1095,7 +1109,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
       releaseModels?.()
       worldRef.current = null
     }
-  }, [around, points, t, startKm, maxKm, pendingReady, qualityParam, geoTier, enhancedVegetation, biggestClimb, scenicWorld, startMParam, scenic, openWorld, navigation, worldPath, gpu.renderer, useV2, freeRide, publishClimbs, sampleHud, ride.coachOwner])
+  }, [around, points, t, startKm, maxKm, pendingReady, qualityParam, viewport, geoTier, enhancedVegetation, biggestClimb, scenicWorld, startMParam, scenic, openWorld, navigation, worldPath, gpu.renderer, useV2, freeRide, publishClimbs, sampleHud, reportStats, ride.coachOwner])
   useEffect(() => {
     surfaceRef.current = surfaceStretches
     worldRef.current?.setSurface(surfaceStretches)
@@ -1185,9 +1199,20 @@ export default function World3dView({ initialRace, points, around, onCross, init
       delete w.__w3dSunAhead
     }
   }, [qualityHook])
+  const pickRideSize = (size: RideSize) => {
+    if (size === sizeRef.current) return
+    sizeRef.current = size
+    setRideSize(size)
+    writeRideSize(safeStorage(), size)
+    // All three renderers remeasure the stage on a quality change.
+    worldRef.current?.setQuality(viewport.quality(detail, qualityParam))
+  }
   useEffect(() => {
-    worldRef.current?.setDetail(detail)
-  }, [detail, status.kind])
+    const world = worldRef.current
+    if (!world) return
+    world.setDetail(viewport.detail(detail))
+    if (sizeRef.current === '1080p') world.setQuality(viewport.quality(detail, qualityParam))
+  }, [detail, status.kind, viewport, qualityParam])
   useEffect(() => {
     tvRef.current = tvPick
     worldRef.current?.setTv(engineTvPick(tvPick))
@@ -1228,16 +1253,16 @@ export default function World3dView({ initialRace, points, around, onCross, init
     if (!raceWanted || r.active || !route) return
     const startM = Math.max(0, Math.min(route.track.total - 1, lastDistRef.current ?? 0))
     // The race rides in the world's weather: its wind along the road's headings, its wet road
-    const profile = profileFromTrack(route.track, startM)
+    const profile = profileFromTrack(route.track, startM, openWorld?.raceRoad ? 0 : undefined)
     const m = moodRef.current
     const length = profile[profile.length - 1]?.distance ?? 0
     // Every rider rolls on the world's surface (gravel and cobbles roll harder for the AI too)
     const surfaceK = (d: number) => (worldRef.current?.crrAt(startM + d) ?? ASPHALT_CRR) / ASPHALT_CRR
     const grandSprint = typeof scenic === 'object' ? grandSprintPlan(scenic.landmark, route.track.total, startM) : undefined
-    r.start(profile, startM, { grandSprint, headingDeg: headingsFromTrack(route.track, startM, length), curvature: curvatureFromTrack(route.track, startM, length), weather: raceWeatherOf(m), surfaceK })
+    r.start(profile, startM, { grandSprint, raceRoad: openWorld?.raceRoad, headingDeg: headingsFromTrack(route.track, startM, length), curvature: curvatureFromTrack(route.track, startM, length), weather: raceWeatherOf(m), surfaceK })
     // A race replaces the ghosts: the field is the race (and the trainer HUD's chip row goes to the race panel)
     ride.session.setGhosts([])
-  }, [riding, raceWanted, route, ride.session, scenic])
+  }, [riding, raceWanted, route, ride.session, scenic, openWorld?.raceRoad])
   const showField = raceActive || (!!race.results && !sequence.podium)
   // Use the shared peloton provider in both renderers, including scenic
   // stages. Read the current track each frame so a turn keeps our pacer.
@@ -1575,7 +1600,7 @@ export default function World3dView({ initialRace, points, around, onCross, init
   return (
     <div role="dialog" aria-modal="true" aria-label={t('world3d.title')} data-testid="world3d-view" data-race-air={onAir} data-camera={hud?.looking ? 'look' : cam} data-hud={hudHidden ? 'hidden' : 'shown'} data-look-pitch={hud?.looking ? hud.lookPitch.toFixed(2) : undefined} data-tv={tvShot ? tvShot.kind : undefined} onPointerDownCapture={tvShot ? (event) => {
       if (tvPick !== 'always' || stageRef.current?.contains(event.target as Node)) worldRef.current?.tvInterrupt()
-    } : undefined} onClickCapture={hudHidden ? () => setHudHidden(false) : undefined} className={`fixed inset-0 z-[60] bg-scrim overflow-hidden select-none [&>*:not([data-keep])]:transition-opacity [&>*:not([data-keep])]:duration-700 ${opening ? '[&>*:not([data-keep])]:opacity-0 [&>*:not([data-keep])]:pointer-events-none' : ''}`} data-opening={opening ? 'true' : 'false'} data-sound={!sound.started ? 'off' : soundSettings.muted ? 'muted' : 'on'} data-sound-layers={sound.started ? sound.layers : undefined}>
+    } : undefined} onClickCapture={hudHidden ? () => setHudHidden(false) : undefined} className={`ride-viewport fixed inset-0 z-[60] bg-scrim overflow-hidden select-none [&>*:not([data-keep])]:transition-opacity [&>*:not([data-keep])]:duration-700 ${opening ? '[&>*:not([data-keep])]:opacity-0 [&>*:not([data-keep])]:pointer-events-none' : ''}`} data-opening={opening ? 'true' : 'false'} data-sound={!sound.started ? 'off' : soundSettings.muted ? 'muted' : 'on'} data-sound-layers={sound.started ? sound.layers : undefined}>
       {ready && (raceWanted || (openWorld?.free && !around) || (around && ride.pick)) && !riding && !ride.done && !race.results && !ride.pending && (!ride.pick || (!raceWanted && ride.pick === initialWorkout)) && ride.coachOwner && ride.coachOwner !== DEVICE && (
         <Suspense fallback={null}><CompanionRideStart race={raceWanted} ride={ride} name={routeName || raceStage?.raceName || 'Race'} /></Suspense>
       )}
@@ -1598,9 +1623,10 @@ export default function World3dView({ initialRace, points, around, onCross, init
       {status.kind === 'ready' && tvShot && !tvStatusHidden && (
         // The shot's name like a broadcast bug, and the way back (a tap anywhere)
         <div className={`absolute ${tvStatusTop} inset-x-0 flex justify-center pointer-events-none`} data-testid="world3d-tv-bug">
-          <p role="status" className="rounded-full bg-[rgba(14,17,23,0.78)] shadow-[0_1px_6px_rgba(0,0,0,0.35)] text-[#f6f7fa] px-3 py-1 text-[13px] font-semibold">
-            {tvShot.gap ? t('world3d.tvBreak', { gap: tvShot.gap }) : t(SHOT_LABEL[tvShot.kind])}
-            <span className="font-normal text-white/80"> · {t('world3d.tvBack')}</span>
+          <p role="status" className="ride-tv-shot">
+            <span>{tvShot.gap ? t('world3d.tvBreak', { gap: tvShot.gap }) : t(SHOT_LABEL[tvShot.kind])}</span>
+            {hud && !tvShot.gap && <TvGrade percent={Math.round(hud.grade * 10) / 10} />}
+            <small>{t('world3d.tvBack')}</small>
           </p>
         </div>
       )}
@@ -1696,12 +1722,12 @@ export default function World3dView({ initialRace, points, around, onCross, init
       )}
       {broadcastShown && race.hud?.broadcast && (
         <div className="absolute inset-0 pointer-events-none" data-testid="race-tv-stack">
-          <RaceBroadcastOverlay broadcast={race.hud.broadcast} raceName={routeName || raceStage?.raceName || t('raceMode.broadcastTitle')}
+          <RaceBroadcastOverlay stage={raceStage ?? undefined} palette={raceStage?.config.jerseyPalette} broadcast={race.hud.broadcast} raceName={routeName || raceStage?.raceName || t('raceMode.broadcastTitle')}
             focusedGroup={race.focusedGroup} onFocusGroup={tvPick === 'off' ? undefined : focusRaceGroup}
-            onClose={() => pickRaceViewMode('data')} card={race.hud.card} />
+            onClose={closeBroadcast} card={race.hud.card} />
           {(race.hud.blown || (race.hud.hop && (race.hud.hop.left || race.hud.hop.right))) && (
             <div className="absolute right-3 top-28 sm:top-16">
-              <RaceHud hud={race.hud} onHop={race.hopWheel} roomy={broadcastRoomy} folded onExpand={() => pickRaceViewMode('data')} />
+              <RaceHud hud={race.hud} onHop={race.hopWheel} roomy={broadcastRoomy} folded onExpand={closeBroadcast} />
             </div>
           )}
         </div>
@@ -1926,17 +1952,17 @@ export default function World3dView({ initialRace, points, around, onCross, init
         </div>
       )}
       {broadcastShown && (
-        <div className="absolute bottom-3 left-3 pointer-events-none" data-testid="race-tv-credits">
-          <CreditLine open={sourcesOpen} onOpen={() => { setLightOpen(false); setSourcesOpen(true) }} onDark />
-        </div>
-      )}
-      {broadcastShown && (
-        <div className="absolute bottom-3 right-3 flex items-center gap-2 pointer-events-auto" data-testid="race-tv-scene">
-          <button type="button" aria-label="RidePlanner Companion" title="RidePlanner Companion" data-testid="race-tv-companion"
-            className={STRIP_BTN + (companion === 'paired' ? ' text-accent' : '')} onClick={() => setCompanion('open')}>
-            <Smartphone size={22} />
-          </button>
-          <LightButton open={lightOpen} onToggle={() => setLightOpen((o) => !o)} season={season} time={timeShown} weather={weatherPick} liveSky={liveSky} />
+        <div className="tv-ground">
+          <div className="tv-credits" data-testid="race-tv-credits">
+            <CreditLine open={sourcesOpen} onOpen={() => { setLightOpen(false); setSourcesOpen(true) }} onDark />
+          </div>
+          <div className="tv-scene" data-testid="race-tv-scene">
+            <LightButton broadcast open={lightOpen} onToggle={() => setLightOpen((o) => !o)} season={season} time={timeShown} weather={weatherPick} liveSky={liveSky} />
+            <button type="button" aria-label="RidePlanner Companion" title="RidePlanner Companion" data-testid="race-tv-companion"
+              className="tv-companion" data-paired={companion === 'paired'} onClick={() => setCompanion('open')}>
+              <Smartphone size={20} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
       {status.kind === 'ready' && sourcesOpen && <DataSourcesSheet onClose={closeSources} />}
@@ -1967,6 +1993,8 @@ export default function World3dView({ initialRace, points, around, onCross, init
           onDetail={pickDetail}
           frameRate={useV2 ? undefined : frameRate}
           onFrameRate={pickFrameRate}
+          rideSize={rideSize}
+          onRideSize={pickRideSize}
           autoDetail={autoDetail}
           vegetation={useV2 ? {
             checked: vegetation,

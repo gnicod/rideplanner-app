@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { RaceGoals } from './RaceGoals'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -64,7 +64,7 @@ function readOpen(roomy: boolean): boolean {
  * the details: group and km to go, the next sprint or KOM, the draft, the whole slate and the
  * riders near you. Open by default on a TV or laptop (`roomy`); the rider's last choice is kept on the device
  */
-export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
+export const RaceHud = memo(function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = false, onExpand }: { hud: Hud; finishCamera?: { armed: boolean; toggle: () => void }; onHop?: (dir: -1 | 1) => void; roomy?: boolean; folded?: boolean; onExpand?: () => void }) {
   const { t } = useTranslation()
   const [pick, setPick] = useState<{ roomy: boolean; open: boolean } | null>(null)
   // A resize across the TV threshold reads that screen's own choice. The broadcast overlay folds this panel.
@@ -190,4 +190,4 @@ export function RaceHud({ hud, finishCamera, onHop, roomy = false, folded = fals
       </div>
     </section>
   )
-}
+})

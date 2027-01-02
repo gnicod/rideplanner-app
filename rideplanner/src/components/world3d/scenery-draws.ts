@@ -1,8 +1,9 @@
+import type { ShadowBounds } from './shadow-bounds'
 import { CameraInstances, crownTips, stageDepth } from '../../../packages/terrae-worlds/scenery'
 import { StageBox } from '../../../packages/terrae-worlds/stage-box'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import * as THREE from 'three'
-import { useFacingInstances as attachFacingInstances } from './facing-instances'
+import { prepareFacingIndices, useFacingInstances as attachFacingInstances } from './facing-instances'
 
 // World tiles and course sectors own their own animation, LOD and culling.
 // Once Three has accepted a stand, submit it together with the other visible
@@ -117,6 +118,16 @@ function drawTips(draw: Mesh, detail: Geometry, eye: THREE.Vector3) {
   draw.addEventListener('dispose', () => tips.dispose())
 }
 
+// The presence of vertex normals changes Three's program key, even
+// for a depth-only draw. Use the same attributes at startup and when
+// the first front-row sector appears on the road.
+function frontRowLayout(source: Geometry) {
+  const view = new THREE.BufferGeometry()
+  view.setAttribute('position', source.attributes.position)
+  view.setAttribute('aPart', source.attributes.aPart)
+  return view
+}
+
 // Only the index differs. Borrow the original buffers and keep every
 // visible triangle in its camera sector, including the animated face.
 // The sun uses its own silhouette and never passes through this path.
@@ -125,10 +136,11 @@ function frontRowDepth(sector: Geometry, model?: Geometry) {
   if (!(corners instanceof Uint16Array) || !sector.index ||
     model?.attributes.position !== sector.attributes.position ||
     model?.attributes.aPart !== sector.attributes.aPart) return sector
-  const view = new THREE.BufferGeometry()
-  view.setAttribute('position', sector.attributes.position)
-  view.setAttribute('aPart', sector.attributes.aPart)
-  view.setIndex(new THREE.BufferAttribute(sector.index.array.map(i => corners[i]), 1))
+  const view = frontRowLayout(sector)
+  const src = sector.index.array
+  const compact = new Uint16Array(src.length)
+  for (let i = 0; i < src.length; i++) compact[i] = corners[src[i]]
+  view.setIndex(new THREE.BufferAttribute(compact, 1))
   // Growing an instance buffer disposes the mesh but keeps its sector.
   sector.addEventListener('dispose', () => view.dispose())
   return view
@@ -213,6 +225,7 @@ class DrawPage {
   private readonly material: Mesh['material']
   private readonly fade?: THREE.InstancedBufferAttribute
   private readonly slots: Slot[] = []
+  invalidateFacing?: (first: number) => void
   private used = 0
   private reusable = 0
 
@@ -278,6 +291,7 @@ class DrawPage {
       if (selection) selection.copy(mat, draw.instanceMatrix, offset)
       else draw.instanceMatrix.array.set(mat.count === count ? mat.array : mat.array.subarray(0, count * 16), offset * 16)
       dirtyInstances(draw.instanceMatrix, offset, count)
+      this.invalidateFacing?.(offset)
       slot.matrices = mat.version
     }
     if (color && draw.instanceColor && (moved || color.version !== slot.colors)) {
@@ -312,12 +326,14 @@ export class SceneryDraws extends THREE.Group {
   private readonly sunPages = new Map<Geometry['attributes'][string], DrawPage[]>()
   private readonly sunViews = new WeakMap<Geometry, DrawPage[]>()
   private readonly tracked = new WeakSet<Mesh>()
+  private readonly facing = new WeakMap<Geometry, ReturnType<typeof prepareFacingIndices>>()
   private readonly views = new WeakMap<Geometry, DrawPage[]>()
   private active = false
   private readonly projection = new THREE.Vector4(0, 0, 0, 0)
   private readonly eye = new THREE.Vector3(NaN, 0, 0)
 
   private readonly light: THREE.Frustum
+  private readonly casters?: ShadowBounds
 
   private readonly prefill: boolean
   private readonly depthSamples = new Map<
@@ -325,9 +341,10 @@ export class SceneryDraws extends THREE.Group {
     THREE.InstancedMesh<Geometry, THREE.MeshLambertMaterial>
   >()
 
-  constructor(light: THREE.Frustum, prefill = false) {
+  constructor(light: THREE.Frustum, prefill = false, casters?: ShadowBounds) {
     super()
     this.light = light
+    this.casters = casters
     this.prefill = prefill
     this.visible = false
   }
@@ -359,7 +376,11 @@ export class SceneryDraws extends THREE.Group {
   private sharedDepth(surface: THREE.MeshLambertMaterial, geometry: Geometry) {
     let sample = this.depthSamples.get(surface)
     if (!sample) {
-      sample = new THREE.InstancedMesh(geometry, depthMaterial(surface), 0)
+      const compact = surface.userData.crowdDepth && geometry.userData.depthCorners instanceof Uint16Array
+        && geometry.index && geometry.hasAttribute('aPart')
+      const layout = compact ? frontRowLayout(geometry) : geometry
+      sample = new THREE.InstancedMesh(layout, depthMaterial(surface), 0)
+      if (compact) sample.addEventListener('dispose', () => layout.dispose())
       sample.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(0), 3)
       this.depthSamples.set(surface, sample)
     }
@@ -381,6 +402,11 @@ export class SceneryDraws extends THREE.Group {
       return
     this.tracked.add(mesh)
     const leaves = mesh.material
+    const g = mesh.geometry
+    if (cameraPage && leaves instanceof THREE.MeshLambertMaterial && leaves.userData.rigidParts &&
+      g.userData.crowd && g.hasAttribute('aPart') && !g.hasAttribute('aFade') && !this.facing.has(g)) {
+      this.facing.set(g, prepareFacingIndices(g, g.userData.frontRow, g.userData.backRow))
+    }
     if (
       this.prefill &&
       leaves instanceof THREE.MeshLambertMaterial &&
@@ -494,7 +520,7 @@ export class SceneryDraws extends THREE.Group {
       views.set(g, pages)
     }
     if (shadow && selection) {
-      selection.update(mesh, this.light)
+      selection.update(mesh, this.light, this.casters)
       if (!selection.count) return true
       if (selection.count === mesh.count) selection = undefined
     }
@@ -542,7 +568,7 @@ export class SceneryDraws extends THREE.Group {
       // Use the exact animated camera mesh and pose. The sun's crowdDepth
       // material is for a different silhouette and stays on the caster.
       const depth = m.userData.crowdDepth && this.depthSamples.get(material)
-      attachFacingInstances(
+      page.invalidateFacing = attachFacingInstances(
         page.draw,
         this.eye,
         g.userData.frontRow,
@@ -550,6 +576,7 @@ export class SceneryDraws extends THREE.Group {
         this.projection,
         depth ? (draw) => sceneryDepth(draw, material, this.eye, depth.material,
           frontRowDepth(draw.geometry, g.userData.frontRow)) : undefined,
+        this.facing.get(g),
       )
     }
     pages.push(page)

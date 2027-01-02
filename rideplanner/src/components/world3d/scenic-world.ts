@@ -360,7 +360,7 @@ export function createScenicWorld(
       outLook = lookTarget
     }
 
-    const shot = raceProps.camera(state.s, R, outPos, outLook, look, camera.aspect, reducedMotion)
+    const shot = raceProps.camera(state.s, R, outPos, outLook, look, camera.aspect, reducedMotion, fov)
     if (shot) {
       outPos = lookPos.set(shot.pos.x, shot.pos.y, shot.pos.z)
       outLook = lookTarget.set(shot.look.x, shot.look.y, shot.look.z)
@@ -502,17 +502,18 @@ export function createScenicWorld(
       }
     }
 
-    placeRider(dt)
+    const racersNow = racerProvider ? racerProvider(state.s, simDt) : null
     const props = racePropsProvider?.() ?? null
+    raceProps.prepareShot(props)
+    placeRider(dt)
     rider.setTT(!!props?.tt)
     rider.setJersey(props?.userJersey ?? null, props?.userKit, props)
     racers.setTT(!!props?.tt)
     updateCamera(dt, !!props?.tt)
 
     ghosts.update(!roadClosed() && ghostProvider ? ghostProvider(state.s) : null, state.s, simDt, reducedMotion)
-    const racersNow = racerProvider ? racerProvider(state.s, simDt) : null
     racers.update(racersNow, state.s, simDt, reducedMotion)
-    raceProps.update(props, simDt, camera.position, reducedMotion)
+    raceProps.updateRoad(props, simDt, camera.position, reducedMotion)
 
     const t0 = performance.now()
     if (!tv.duelActive() || !drawDuel(racersNow, state.s)) atelier.render(camera)

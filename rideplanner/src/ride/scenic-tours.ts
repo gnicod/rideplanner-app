@@ -1,3 +1,4 @@
+import { proCourse } from './pro-courses'
 import type { StageRaceDuration } from './world-stage-races'
 import type { Rider } from '../lib/ride-time'
 import { regionalCourse, regionalStages } from './regional-stages'
@@ -18,7 +19,7 @@ export interface TourCourse extends ScenicCourse {
   climbGrade?: number
   peakGrade?: number
   /** A route through an open world: its roads, its places, shared with the other stages of that world */
-  world?: { id: string; route: string; free?: boolean }
+  world?: { id: string; route: string; free?: boolean; raceRoad?: boolean }
 }
 
 // Heights in metres at each kilometre. Each stage has its own curvature
@@ -158,6 +159,7 @@ export const WORLD_RIDES = WORLD_TOURS.map((tour): TourCourse => {
 
 export function tourCourse(id: string | null) {
   if (id?.startsWith('tour-') && id.includes('-2027-')) return grandCourse(id)
+  if (id?.startsWith('world-') && id.includes('-cup-')) return proCourse(WORLD_TOURS, id)
   if (id?.includes('-path.')) {
     const region = WORLD_TOURS.find(tour => id.startsWith(tour.id + '-day'))
     return region && regionalCourse(region, id)

@@ -1,4 +1,4 @@
-import { paintCrown } from './canopy-light'
+import { paintCrown, shadeBark } from './canopy-light'
 import { BufferGeometry, Float32BufferAttribute, Color, Vector3 } from 'three'
 import { models } from './world-model'
 
@@ -37,10 +37,23 @@ function indexedGrove(name: keyof typeof models) {
   return geo
 }
 
-export function groveModel(name: keyof typeof models) {
+export function groveModel(name: keyof typeof models, rooted = false) {
   const geo = indexedGrove(name)
+  const { position, color, aCrown: crown } = geo.attributes
+  if (rooted) {
+    // Stretch just the buried rim. The long, single-segment conifer
+    // stems need less spread than a broadleaf with a low first fork.
+    const tall = /fir|spruce|larch|pine|arolla|far/.test(name)
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i)
+      if (crown.getX(i) || y >= 0) continue
+      const x = position.getX(i), z = position.getZ(i)
+      const ridge = Math.cos(2 * Math.atan2(z, x) + .7)
+      const flare = tall ? 1.19 + .11 * ridge : 1.48 + .28 * ridge
+      position.setXYZ(i, x * flare, y, z * flare)
+    }
+  }
   geo.computeVertexNormals()
-  const crown = geo.attributes.aCrown
   const n = geo.attributes.normal,
     v = new Vector3()
   const evergreen = /fir|spruce|larch|pine|arolla/.test(name)
@@ -50,6 +63,7 @@ export function groveModel(name: keyof typeof models) {
     if (v.lengthSq() < 1e-10) v.set(0, 1, 0)
     v.normalize()
     n.setXYZ(i, v.x, v.y, v.z)
+    if (rooted && !crown.getX(i)) shadeBark(color.array, i, position.getY(i), v.x, v.z)
   }
   return geo
 }

@@ -1,3 +1,4 @@
+import { cascadeSite } from './cascade-site'
 import type { OpenWorldApi, OpenWorldShape as Shape } from './open-world-landscape'
 import { tangentAt, trackAt } from '@terrae/engine/simulation'
 import { seeded } from '@terrae/engine/scene-kit'
@@ -324,8 +325,7 @@ export function latitudeSight(site:Sight,{w,H,prop}:Scene) {
       break
     case 'falls': {
       const p=station(0,side*53)
-      for(const shape of ['sapins-cirque','sapins-falls'] as const)
-        prop(shape,p.x,p.y-1,p.z,.48,1.78,.48,WHITE,p.yaw+(side>0 ? Math.PI : 0))
+      cascadeSite({ w, H, prop }, p.x, p.z, .48, 1.78, p.yaw + (side > 0 ? Math.PI : 0))
       grove(-side)
       break
     }

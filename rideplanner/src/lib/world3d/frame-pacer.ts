@@ -63,6 +63,7 @@ export class RideFramePacer {
     return true
   }
 
+  get nextFrame() { return this.deadline }
   get limited() { return this.deadline !== 0 }
 
   reset() {

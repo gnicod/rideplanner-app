@@ -1,3 +1,4 @@
+import { approachDistrict } from './stage-districts'
 import * as THREE from 'three'
 import { expect, it } from 'vitest'
 import { groundContacts } from './ground-contacts'
@@ -60,10 +61,17 @@ it('keeps the kerb at local +Z, reuses ground shade and releases the shared tile
     vertexShader: '#include <begin_vertex>', fragmentShader: '#include <color_fragment>' }
   m.onBeforeCompile(sh as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer)
   expect(sh.uniforms.walkShade.value).toBe(contacts.footprint.texture)
+  expect(sh.uniforms.soleMask.value).toBe(contacts.footprint.soles.texture)
+  expect(sh.fragmentShader).toContain('shoeShade(vWalk.zw)')
   expect(sh.vertexShader).toContain('instanceMatrix * slab')
   const tile = sh.uniforms.stoneTile.value
   expect(tile.generateMipmaps).toBe(true)
   expect(tile.format).toBe(THREE.RedFormat)
+  const { width, height, data } = tile.image as { width: number; height: number; data: Uint8Array }
+  expect(height).toBe(2 * width)
+  const plain = width * width
+  expect(data[47 * width + 140]).toBeLessThan(data[plain + 47 * width + 140])
+  expect(data[7 * width + 140]).toBe(data[plain + 7 * width + 140])
   let released = 0
   tile.addEventListener('dispose', () => released++)
   m.dispose()
@@ -129,4 +137,39 @@ it('grounds the roadside fence and skips texture uploads for distant tiles until
   beam.dispose()
   rail.dispose()
   land.dispose()
+})
+
+it.each([true, false])('faces both district kerbs toward the road and follows the hill, mirrored %s', mirror => {
+  const s = Float64Array.from({ length: 501 }, (_, i) => i * 6)
+  const track = { s, x: s, z: s.map(() => 0), y: s.map(m => m * .12), n: s.length,
+    total: 3000, routeTotal: 3000, baseAlt: 0, truncated: false }
+  const banks = new Set<number>()
+  let crossings = 0
+  const district = approachDistrict('gt-mende', track, 3000, 2700, mirror,
+    (shape, x, y, z, length, height, width, ink, yaw = 0, pitch = 0) => {
+      if (shape === 'box' && ink === '#737578') crossings++
+      if (shape !== 'village-paving') return
+      banks.add(Math.sign(z))
+      expect(Math.cos(yaw) * z).toBeLessThan(0)
+      const top = pavementSection({ x, y, z, length, height, width, yaw, pitch })
+      expect(top(x + 2, z)! - top(x - 2, z)!).toBeCloseTo(.48)
+    })
+  district!.render(840, 1032)
+  expect([...banks].sort()).toEqual([-1, 1])
+  expect(crossings).toBeGreaterThan(0)
+})
+
+it('grounds parked cars without projecting window light from them at night', () => {
+  const contacts = groundContacts(new THREE.MeshLambertMaterial())
+  const car = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 1.4, 4), new THREE.MeshLambertMaterial(), 1)
+  car.name = 'car'
+  contacts.register(car, false)
+  contacts.update(0, 0, -12)
+  const shade = contacts.footprint.texture.image.data!
+  expect(shade[128 * 256 + 128]).toBeGreaterThan(140)
+  expect(contacts.roadLight.texture.image.data!.some(v => v > 0)).toBe(false)
+  contacts.dispose()
+  car.geometry.dispose()
+  car.material.dispose()
+  car.dispose()
 })

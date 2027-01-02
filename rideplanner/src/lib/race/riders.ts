@@ -128,6 +128,8 @@ export interface FieldConfig {
   user: UserSetup | null
   /** AI team-mates riding for the user (0–4) */
   teammates?: number
+  /** Reserve a different group of teammates for simultaneous season races. */
+  teammateOffset?: number
   playerTeam?: PlayerTeam
   /** Started without an FTP: opponents adapt to the user's pace and FTP is calculated at finish */
   adaptive?: boolean
@@ -137,6 +139,8 @@ export interface FieldConfig {
   /** Timestamp (ms) used to evaluate deterministic seasonal form in buildSeasonField */
   raceDateMs?: number
   previousOpponents?: string[]
+  /** Calendar races reserve a place for each season team before filling support roles. */
+  fullTeamField?: boolean
 }
 
 export type Role = 'leader' | 'domestique' | 'free'

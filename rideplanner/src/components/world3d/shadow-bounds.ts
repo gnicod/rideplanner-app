@@ -10,11 +10,36 @@ export class ShadowBounds {
   private readonly speed = new Float64Array(6)
   private ready = false
 
-  update(camera: THREE.Camera, toSun: THREE.Vector3) {
+  update(camera: THREE.Camera | null, toSun: THREE.Vector3) {
+    // Reusable maps and multi-camera renders can have receivers outside
+    // this lens. Clear the last lens even when no new bounds are needed.
+    if (!camera || camera instanceof THREE.ArrayCamera) {
+      this.ready = false
+      return
+    }
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     this.camera.setFromProjectionMatrix(this.matrix, camera.coordinateSystem, camera.reversedDepth)
     for (let i = 0; i < 6; i++) this.speed[i] = this.camera.planes[i].normal.dot(toSun)
     this.ready = true
+  }
+
+  // Sweep the sphere away from the light. Each plane either limits
+  // how far the shadow can travel, or how far it must travel before
+  // it could enter the picture. The same 2 m margin covers bias and PCF.
+  intersectsSphere({ center, radius }: THREE.Sphere) {
+    if (!this.ready) return true
+    let enter = 0, exit = Infinity
+    for (let i = 0; i < 6; i++) {
+      const d = this.camera.planes[i].distanceToPoint(center) + radius + 2
+      const rate = this.speed[i]
+      if (rate > 0) exit = Math.min(exit, d / rate)
+      else if (d < 0) {
+        if (rate === 0) return false
+        enter = Math.max(enter, d / rate)
+      }
+      if (enter > exit) return false
+    }
+    return true
   }
 
   intersectsBox(box: THREE.Box3) {

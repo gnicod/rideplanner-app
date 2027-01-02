@@ -155,3 +155,60 @@ export function worldVerge(
     }
   }
 }
+
+// When the authored town, forest and vista passes left an open shoulder,
+// add a small group of native plants along the contour. Keep high country
+// and deserts open. The rocks and shrubs follow the same regional palette
+// as the near verge. Never consume a kit's random stream.
+export function roadsideGaps(
+  x0: number, z0: number, size: number, { w, H, prop }: Tile,
+  blocked: (x: number, z: number) => boolean,
+  occupied: (x: number, z: number) => boolean,
+) {
+  const region = w.def.id
+  for (const { track: t, def } of w.roads.values()) {
+    // All roads are sampled every four metres. Stagger the spacing by road.
+    for (let i = 12 + def.id.charCodeAt(0) % 13; i < t.n - 12; i += 29) {
+      const px = t.x[i], pz = t.z[i], s = t.s[i]
+      if (px < x0 || pz < z0 || px >= x0 + size || pz >= z0 + size) continue
+      if (def.bridge && Math.abs(s - def.bridge.span) < def.bridge.halfSpan + 30) continue
+      if (region === 'jura' && revermontSite(px, pz)) continue
+      const id = isCrossing(region) ? passes[region][s < t.total / 2 ? 0 : 1] : region
+      const [rock, primary, , tree, leaves] = regions[id] ?? meadow
+      const snow = id === 'lapland' || t.y[i] > (id === 'norway' ? 1170 : id === 'rockies' ? 2240 : id === 'iceland' ? 898 : 3050)
+      const dry = arid.has(id)
+      const [dx, dz] = tangentAt(t, s)
+      const random = seeded(i * 1931 + def.id.charCodeAt(0) * 673 + region.charCodeAt(1))
+      const sign = random() < .5 ? 1 : -1
+      for (const side of [sign, -sign]) {
+        const d = (18 + random() * 14) * side
+        const cx = px - dz * d, cz = pz + dx * d
+        if (cx < x0 + 14 || cz < z0 + 14 || cx > x0 + size - 14 || cz > z0 + size - 14) continue
+        if (blocked(cx, cz) || occupied(cx, cz)) continue
+        if (w.def.stops.some(p => (p.x - cx) ** 2 + (p.z - cz) ** 2 < 72 ** 2)) continue
+        const count = 3 + Math.floor(random() * 4)
+        const grove = tree && leaves && (!snow || id === 'lapland') && (!dry || random() > .53)
+        let planted = false
+        for (let j = 0; j < count; j++) {
+          const u = (j - count * .5) * 3.6 + random() * 1.8, v = random() * 8 - 4
+          const x = cx + dx * u - dz * v, z = cz + dz * u + dx * v
+          if (blocked(x, z) || w.roadNear(x, z).d < 11) continue
+          if ((id === 'alps' && inTorrent(x, z)) || (id === 'dales' && inBeck(x, z))) continue
+          const y = H(x, z)
+          if (Math.abs(t.y[i] - y) > 10 || y < districtWaterAt(w.def, x, z) + .8) continue
+          const slope = Math.max(Math.abs(H(x + 2, z) - H(x - 2, z)), Math.abs(H(x, z + 2) - H(x, z - 2)))
+          if (slope > 2.4) continue
+          const yaw = random() * Math.PI * 2, k = .74 + random() * .49
+          if (grove && j % 3 !== 2 && slope < 1.35) {
+            prop(tree, x, y - .41, z, k, k * (.83 + random() * .31), k, leaves, yaw)
+          } else if (snow || dry || !primary || j % 2 === 0 || slope > 1) {
+            prop(snow ? 'snow-drift' : 'split-rock', x, y - .54, z, k * 2, k * (1.7 + random() * 1.9),
+              k * 2.3, snow ? '#e1efff' : rock, yaw)
+          } else prop('flower-bush', x, y - .28, z, k * 1.4, k, k * 1.4, primary, yaw)
+          planted = true
+        }
+        if (planted) break
+      }
+    }
+  }
+}

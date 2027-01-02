@@ -89,7 +89,7 @@ export function RaceSequence({ race, ride, title, stage, km, gain, sequence, onC
   onContinue?: () => void
 }) {
   const { t } = useTranslation()
-  const { phase, medal, skip } = sequence
+  const { phase, skip } = sequence
   const { countdown, results } = race
   const { snap } = ride
   const trainer = ride.mode === 'trainer'
@@ -128,17 +128,16 @@ export function RaceSequence({ race, ride, title, stage, km, gain, sequence, onC
         {sequence.best !== null && me.rawSeconds !== undefined && me.rawSeconds < sequence.best && <p className="font-bold text-amber-200">{t('raceMode.bestRide')}</p>}
         <p className="tabular-nums text-2xl">{me.elapsed}{me.gap && me.gap !== 's.t.' && '  ·  ' + me.gap}</p>
       </div>}
-      {phase === 'podium' && <>
-        {medal && <div aria-hidden className="race-confetti">{Array.from({ length: 64 }, (_, i) =>
-          <i key={i} style={{ left: (i * 37 % 100) + '%', animationDelay: (i * 17 % 31) / 10 + 's', background: ['#ffda78', '#fff', '#fa6452', '#72d6cf'][i % 4] }} />)}</div>}
-        <ol className="race-head flex justify-center gap-3 sm:gap-8" aria-live="polite">
+      {/* Lay out the names during the fade. Reveal them only with the podium camera. */}
+      {(phase === 'fade' || phase === 'podium') && (
+        <ol className="race-head race-podium" aria-hidden={phase === 'fade'} aria-live="polite">
           {results.filter(r => r.finished).slice(0, 3).map(r =>
-            <li key={r.id} className="min-w-0 max-w-[31%] font-semibold sm:text-xl">
-              <div className="font-display text-2xl font-bold">{r.position}</div>
-              <div className="truncate border-b-4 pb-1" style={{ borderColor: r.colour }}>{r.isUser ? t('raceMode.you') : r.name}</div>
+            <li key={r.id} data-rank={r.position} style={{ borderColor: r.colour }}>
+              <b className="font-display">{r.position}</b>
+              <span className="truncate">{r.isUser ? t('raceMode.you') : r.name}</span>
             </li>)}
         </ol>
-      </>}
+      )}
       <div className="race-foot flex flex-wrap justify-center gap-2">
         {onContinue && <button type="button" className={button} onClick={onContinue}>{t('raceMode.continueRide')}</button>}
         <button type="button" className={button} onClick={skip} data-testid="race-skip">{t('raceMode.skipCeremony')}</button>

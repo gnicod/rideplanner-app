@@ -55,6 +55,8 @@ export interface Course {
 }
 
 export interface CourseOptions {
+  /** A profiled calendar road, already sampled at riding resolution. */
+  raceRoad?: boolean
   /** Intermediate sprint lines, metres. Default: one near half-way, off the climbs */
   sprintsAt?: number[]
   /** Climbs from the planner's climb table instead of detecting them here */
@@ -125,7 +127,17 @@ export function buildCourse(profile: ElevationSample[], options: CourseOptions =
   const hint = { i: 0 }
   for (let c = 0; c <= cells; c++) elev[c] = elevationAt(profile, start + Math.min(length, c * CELL_M), hint)
   const grade = new Float32Array(cells)
+  const left = { i: 0 }, right = { i: 0 }
   for (let c = 0; c < cells; c++) {
+    if (options.raceRoad) {
+      // Use the rider's centred 25 m window. Averaging over 70 m and
+      // clipping at 20% hides real short ramps such as the Koppenberg.
+      const at = Math.min(length, (c + .5) * CELL_M)
+      const a = Math.max(0, at - 12.5), b = Math.min(length, at + 12.5)
+      const rise = elevationAt(profile, start + b, right) - elevationAt(profile, start + a, left)
+      grade[c] = b > a ? Math.max(-.25, Math.min(.25, rise / (b - a))) : 0
+      continue
+    }
     const lo = Math.max(0, c - GRADE_HALF)
     const hi = Math.min(cells, c + 1 + GRADE_HALF)
     const g = (elev[hi] - elev[lo]) / ((hi - lo) * CELL_M)

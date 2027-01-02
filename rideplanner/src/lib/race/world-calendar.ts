@@ -1,3 +1,4 @@
+import { PRO_SERIES } from './pro-series'
 // Playable series and deterministic parallel fields for riders outside the player's race.
 import type { LocalRace } from './race-local'
 import { raceDifficulty } from './difficulty'
@@ -21,25 +22,14 @@ export interface CalendarTemplate {
 }
 
 export const CALENDAR_TEMPLATES: readonly CalendarTemplate[] = [
-  { slug: 'riviera-opener', name: 'GP della Riviera', kind: 'one-day', terrain: 'flat' },
+  ...PRO_SERIES,
   { slug: 'valencia-classic', name: 'Clásica de Levante', kind: 'one-day', terrain: 'hilly' },
   { slug: 'tour-du-jura', name: 'Tour du Jura', kind: 'stage', terrain: 'hilly', stages: ['tt', 'hilly', 'mountain'] },
-  { slug: 'strade-rosse', name: 'Strade Rosse', kind: 'one-day', terrain: 'hilly' },
-  { slug: 'costa-brava', name: 'Vuelta a la Costa Brava', kind: 'stage', terrain: 'mountain', stages: ['flat', 'hilly', 'mountain', 'flat'] },
-  { slug: 'flandria-classic', name: 'Omloop van Flandria', kind: 'one-day', terrain: 'flat' },
-  { slug: 'hell-of-brabant', name: 'Brabant Pavé', kind: 'one-day', terrain: 'flat' },
-  { slug: 'ardenne-arrow', name: 'Flèche Ardennaise', kind: 'one-day', terrain: 'hilly' },
-  { slug: 'liege-peaks', name: 'Classique des Ardennes', kind: 'one-day', terrain: 'hilly' },
   { slug: 'vosges-tour', name: 'Tour des Vosges', kind: 'stage', terrain: 'hilly', stages: ['flat', 'hilly', 'tt', 'mountain'] },
   { slug: 'dolomiti-tour', name: 'Giro delle Dolomiti', kind: 'stage', terrain: 'mountain', stages: ['flat', 'hilly', 'mountain', 'tt', 'mountain'] },
-  { slug: 'dauphine-peaks', name: 'Critérium des Cimes', kind: 'stage', terrain: 'mountain', stages: ['hilly', 'tt', 'mountain', 'mountain'] },
   { slug: 'summit-challenge', name: 'Mont Ventoux Challenge', kind: 'one-day', terrain: 'mountain' },
   { slug: 'grande-boucle', name: 'Tour des Régions', kind: 'stage', terrain: 'mountain', stages: ['flat', 'flat', 'hilly', 'tt', 'mountain', 'mountain', 'flat'] },
-  { slug: 'basque-classic', name: 'Clásica Cantábrica', kind: 'one-day', terrain: 'mountain' },
-  { slug: 'north-sea-gp', name: 'Grand Prix du Nord', kind: 'one-day', terrain: 'flat' },
-  { slug: 'bretagne-classic', name: 'Classique d’Arvor', kind: 'one-day', terrain: 'hilly' },
   { slug: 'asturias-tour', name: 'GP de Asturias', kind: 'one-day', terrain: 'mountain' },
-  { slug: 'autumn-leaves', name: 'Giro delle Foglie', kind: 'one-day', terrain: 'mountain' },
   { slug: 'paris-autumn', name: 'Grand Prix d’Automne', kind: 'one-day', terrain: 'flat' },
 ]
 
@@ -65,7 +55,7 @@ export interface CalendarRaceResult {
   entries: CalendarRiderEntry[]
 }
 
-function terrainRating(rider: SeasonRider, terrain: CalendarTerrain): number {
+export function terrainRating(rider: SeasonRider, terrain: CalendarTerrain): number {
   const { ratings } = rider
   switch (terrain) {
     case 'flat':

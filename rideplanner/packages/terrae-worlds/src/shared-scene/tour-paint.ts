@@ -136,6 +136,24 @@ function artwork(key: Stage, signs: ReturnType<typeof climbPaint>['signs']) {
       c.fillStyle = 'rgba(255,244,218,.26)'
       c.fillRect(6, 0, 15, w)
       line('rgba(42,19,45,.28)', 3, 21, 0, 21, w)
+      // Double fabric and brass eyelets at the two attachment points.
+      // Panel seven also serves the large Paris drapes with a top rail.
+      if (i !== 7) for (const dir of [-1, 1]) {
+        const y = dir > 0 ? 18 : w - 18
+        c.beginPath()
+        c.moveTo(6, y - dir * 11)
+        c.lineTo(66, y - dir * 11)
+        c.lineTo(6, y + dir * 72)
+        c.fillStyle = 'rgba(255,244,218,.25)'
+        c.fill()
+        line('rgba(42,19,45,.24)', 2, 8, y + dir * 64, 59, y - dir * 7)
+        for (const ring of [8, 6, 3]) {
+          c.beginPath()
+          c.ellipse(16, y + dir * 3, ring * .62, ring, 0, 0, Math.PI * 2)
+          c.fillStyle = ring === 6 ? '#efce83' : '#654836'
+          c.fill()
+        }
+      }
       line('rgba(49,25,48,.22)', 3, 0, 15, 369, 15, 369, 369, 0, 369)
       for (let j = 0; j < w; j += 5) line('rgba(70,23,55,.048)', 1, 0, j, w, j)
       c.setLineDash([4, 3])
@@ -261,15 +279,19 @@ export function fanArt(key: Stage, track: Track, floor: Floor, climbs: ReturnTyp
           const u = i / n,
             v = j / m,
             k = xyz.length / 3
-          const [x, y, z, phase, tx, tz, free = u, seam = u, dir = 0, slack = .4, gust = phase] = point(u, v)
+          const [x, y, z, phase, tx, tz, free = u, seam = u, dir = 0, slack = .4, gust = phase, shade = 1] = point(u, v)
           xyz.push(x, y, z)
           if (material === cloth) {
             fly.push(free, phase, tx, tz)
             cut.push(seam, dir, slack, gust)
+            const value = 255 * shade
             if (inks) {
               const c = inks[i === 2 || i === 3 ? 1 : 0]
-              dye.push(Math.round(255 * c.r), Math.round(255 * c.g), Math.round(255 * c.b))
-            } else dye.push(255, 255, 255)
+              dye.push(Math.round(value * c.r), Math.round(value * c.g), Math.round(value * c.b))
+            } else {
+              const white = Math.round(value)
+              dye.push(white, white, white)
+            }
           }
           // Tint the plain linen in the centre of panel 7 for local pennants.
           const across = inks ? .41 + .18 * u : .018 + .964 * u

@@ -149,13 +149,16 @@ export function tourClimbs(road: Roadside) {
       const colour = pick([accent, ...regional, '#2c7ca4', '#f67539'])
       // Stone-faced pad under the wheels, pitched along the climbing road.
       place('box', p.x, p.y - 0.51, p.z, 7.3, 1.02, 3.83, '#a39c83', p.yaw, grade)
-      vehicles.push(model(p, p.yaw, colour, 1, grade))
+      const van = model(p, p.yaw, colour, 1, grade)
+      vehicles.push(van)
       post(s + 2.7, side, 6.27, 5.63, 1.44, pick(flags))
       if (rand() < 0.68) {
         for (const x of [-0.6, 0.46]) {
           audience.add(s + x - start, side)
-          const u = at(s + x, side * 7.55)
-          place('fan', u.x, u.y + 3.13, u.z, 0.96, 0.96, 0.96, pick(palette), p.yaw + (side < 0 ? Math.PI : 0))
+          // The roof is rigid across a bend. Stand on the uphill
+          // and downhill ends of its clear strip beside the skylight.
+          const u = new THREE.Vector3(x, 3.13, -side * .74).applyMatrix4(van.matrix)
+          place('fan', u.x, u.y, u.z, 0.96, 0.96, 0.96, pick(palette), p.yaw + (side < 0 ? Math.PI : 0))
         }
       }
     }

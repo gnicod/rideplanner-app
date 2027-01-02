@@ -611,8 +611,8 @@ const FR: typeof EN = {
   radio: {
     ttBest_0: 'Intermédiaire {{n}} : meilleur temps, {{ahead}} d\'avance !',
     ttBest_1: 'Le plus rapide au pointage {{n}}, de {{ahead}}.',
-    ttBehind_0: 'Intermédiaire {{n}} : +{{gap}} sur le meilleur temps, {{place}}e pour l\'instant.',
-    ttBehind_1: '+{{gap}} au pointage {{n}} : vous êtes {{place}}e pour l\'instant.',
+    ttBehind_0: 'Intermédiaire {{n}} : +{{gap}} sur le meilleur temps, {{place, rangcourse}} pour l\'instant.',
+    ttBehind_1: '+{{gap}} au pointage {{n}} : vous êtes {{place, rangcourse}} pour l\'instant.',
     ttCatch_0: 'Vous reprenez {{name}} !',
     ttCatch_1: '{{name}} en ligne de mire, et repris.',
     ttCaught_0: '{{name}} vous reprend.',
@@ -638,8 +638,8 @@ const FR: typeof EN = {
     blownYou_1: 'Vous avez explosé. Tournez les jambes jusqu\'à ce que la batterie revienne.',
     flammeRouge_0: 'Flamme rouge : dernier kilomètre !',
     flammeRouge_1: 'Sous la flamme rouge : plus qu\'un kilomètre !',
-    finish_0: 'Vous finissez {{position}}e.',
-    finish_1: 'Ligne franchie en {{position}}e position.',
+    finish_0: 'Vous finissez {{position, rangcourse}}.',
+    finish_1: 'Ligne franchie en {{position, rangposition}} position.',
     mark_0: '{{name}} vous marque.',
     mark_1: '{{name}} est dans votre roue et ne vous lâche pas.',
     mark_2: 'Votre rival {{name}} vous suit !',
@@ -647,10 +647,10 @@ const FR: typeof EN = {
     sprint_1: 'Sprint intermédiaire, km {{km}} : {{names}} prennent les points.',
     kom_0: 'Sommet au km {{km}} : {{names}}.',
     kom_1: 'Points du meilleur grimpeur au km {{km}} : {{names}}.',
-    sprintYou_0: 'Vous prenez des points au sprint du km {{km}} : {{position}}e.',
-    sprintYou_1: 'Sprint intermédiaire : vous êtes {{position}}e au km {{km}}.',
-    komYou_0: 'Points de la montagne pour vous au km {{km}} : {{position}}e.',
-    komYou_1: 'Au sommet en {{position}}e position au km {{km}}.',
+    sprintYou_0: 'Vous prenez des points au sprint du km {{km}} : {{position, rangcourse}}.',
+    sprintYou_1: 'Sprint intermédiaire : vous êtes {{position, rangcourse}} au km {{km}}.',
+    komYou_0: 'Points de la montagne pour vous au km {{km}} : {{position, rangcourse}}.',
+    komYou_1: 'Au sommet en {{position, rangposition}} position au km {{km}}.',
   },
   slate: 'Ardoise',
   breakGroup: 'Échappée',
@@ -752,7 +752,7 @@ const FR: typeof EN = {
   ttNext: 'Intermédiaire {{n}} dans {{km}} km',
   ttFinishNext: 'Arrivée dans {{km}} km',
   ttLastBest: 'Intermédiaire {{n}} : meilleur temps',
-  ttLast: 'Intermédiaire {{n}} : {{place}}e, +{{gap}}',
+  ttLast: 'Intermédiaire {{n}} : {{place, rangcourse}}, +{{gap}}',
   ttVsPrev: 'Coureur précédent {{gap}}',
   ttGo: 'Partez !',
   bestRide: 'Nouveau record personnel',
@@ -769,7 +769,7 @@ const FR: typeof EN = {
   stageItt: 'Contre-la-montre',
   stageRoad: 'En ligne',
   results: 'Résultats de la course',
-  yourPlace: 'Vous finissez {{position}}e sur {{field}}.',
+  yourPlace: 'Vous finissez {{position, rangcourse}} sur {{field}}.',
   posCol: 'N°',
   riderCol: 'Coureur',
   gapCol: 'Écart',
@@ -795,7 +795,7 @@ const FR: typeof EN = {
   toJersey: 'À {{gap}} du maillot',
   noScore: 'Pas encore de points',
   stageWinner: 'Vainqueur : {{name}}',
-  stageYou: 'Votre place : {{position}}e',
+  stageYou: 'Votre place : {{position, rangcourse}}',
   notRidden: 'Pas encore courue',
   stageCarry: 'Le peloton, les maillots et vos classements continuent depuis les étapes précédentes.',
   finishSaving: 'Enregistrement…',
@@ -1386,6 +1386,10 @@ let registered = false
 export function registerRaceStrings(): void {
   if (registered) return
   registered = true
+  // In French, first place agrees with the noun in the caption.
+  const rank = (first: string) => (value: string | number) => Number(value) === 1 ? first : `${value}e`
+  i18n.services.formatter?.add('rangcourse', rank('1er'))
+  i18n.services.formatter?.add('rangposition', rank('1re'))
   i18n.addResourceBundle('en', 'translation', { raceMode: EN }, true, false)
   i18n.addResourceBundle('fr', 'translation', { raceMode: FR }, true, false)
   i18n.addResourceBundle('es', 'translation', { raceMode: ES }, true, false)

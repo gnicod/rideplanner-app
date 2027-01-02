@@ -1,4 +1,4 @@
-import { paintCrown, weatherSpruce } from './canopy-light'
+import { paintCrown, shadeBark, weatherSpruce } from './canopy-light'
 import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import { expandRideModel } from '@terrae/engine/scene-kit'
 import source from './tree-models.json'
@@ -70,14 +70,7 @@ export function treeModel(name: Tree) {
       a.y += 0.12
       a.normalize()
     } else {
-      // The lower stem sits in the shade of its own crown. Let a
-      // cooler, mossy wash collect on the sheltered side. Use the same
-      // height and direction in both tree models across a fade.
-      const shade = Math.min(1, Math.max(0, 1 - position.getY(k) / 2.4))
-      const shelter = shade * (.5 + .4 * a.x - .3 * a.z)
-      colour[k * 3] *= 1 - .27 * shade - .34 * shelter
-      colour[k * 3 + 1] *= 1 - .23 * shade + .26 * shelter
-      colour[k * 3 + 2] *= 1 - .14 * shade - .18 * shelter
+      shadeBark(colour, k, position.getY(k), a.x, a.z)
     }
     a.toArray(normal, k * 3)
   }

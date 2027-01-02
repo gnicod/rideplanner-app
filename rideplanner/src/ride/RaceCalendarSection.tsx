@@ -1,3 +1,4 @@
+import { seriesPreview } from './series-preview'
 import { GRAND_TOURS } from './grand-tours'
 import { NationalHonours, WorldsPanel } from './WorldChampionships'
 import { DurationLimit } from './DurationLimit'
@@ -9,7 +10,7 @@ import { registerRaceStrings } from '../components/race-mode/strings'
 import { KitDot } from '../components/race-mode/StandingsTable'
 import { loadUcrStandings, type UcrSeasonSummary } from '../lib/race/ucr'
 import { CALENDAR_TEMPLATES } from '../lib/race/world-calendar'
-import { RaceCard, RACE_GRID, SeriesCard, seriesPreview } from './RaceCard'
+import { RaceCard, RACE_GRID, SeriesCard } from './RaceCard'
 import { WORLD_TOURS } from './scenic-tours'
 import { STAGE_RACE_DURATIONS, WORLD_STAGE_RACES } from './world-stage-races'
 import { hrefFor } from './use-hash-route'
@@ -46,7 +47,7 @@ export default function RaceCalendarSection({ initialFilter }: { initialFilter: 
     const events = CALENDAR_TEMPLATES
       .filter(tpl => filter === 'all' || tpl.kind === (filter === 'classics' ? 'one-day' : 'stage'))
       .map(seriesPreview)
-      .filter(event => !limit || event.longest <= limit)
+      .filter(event => !limit || event.minimum <= limit)
     return events.sort((a, b) => Number(b.tpl.slug === FEATURED) - Number(a.tpl.slug === FEATURED) || a.longest - b.longest)
   }, [filter, limit])
 
@@ -102,7 +103,7 @@ export default function RaceCalendarSection({ initialFilter }: { initialFilter: 
           </div>
         </>
       )}
-      {/* Playable 20-event UCR Race Series */}
+      {/* Playable UCR Race Series */}
       {showCalendar && (
         <>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
@@ -117,7 +118,7 @@ export default function RaceCalendarSection({ initialFilter }: { initialFilter: 
               const featured = event.tpl.slug === FEATURED
               return (
                 <li key={event.tpl.slug} className="min-w-0">
-                  <SeriesCard event={event} featured={featured} playedId={ucr?.playedCalendarMap[event.tpl.slug]}>
+                  <SeriesCard event={event} minutes={limit === 20 || limit === 45 ? limit : 30} featured={featured} playedId={ucr?.playedCalendarMap[event.tpl.slug]}>
                     {featured && favourites.length > 0 && (
                       <p className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-text-muted">
                         {t('rideApp.raceHub.favourites')}

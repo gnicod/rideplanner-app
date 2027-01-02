@@ -1,3 +1,5 @@
+import type { RideSize } from '../../lib/world3d/ride-viewport'
+import { ResolutionPicker } from './ResolutionPicker'
 import type { RideFrameRate } from '../../lib/world3d/frame-pacer'
 import { SwitchIndicator } from '../ui/SwitchIndicator'
 import { useEffect, useRef } from 'react'
@@ -93,8 +95,24 @@ export function ThemeSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme }
 }
 
 /** The bar's one Light button: the weather's icon, "Light", the weather and (from tablet width) the season and time */
-export function LightButton({ open, onToggle, season, time, weather = 'live', liveSky = null }: { open: boolean; onToggle: () => void; season: Season; time: TimeOfDayV2; weather?: WeatherPick; liveSky?: SkyKind | null }) {
+export function LightButton({ open, onToggle, season, time, weather = 'live', liveSky = null, broadcast = false }: { broadcast?: boolean; open: boolean; onToggle: () => void; season: Season; time: TimeOfDayV2; weather?: WeatherPick; liveSky?: SkyKind | null }) {
   const { t } = useTranslation()
+  const sky = weather === 'live' ? liveSky ?? 'clear' : weather === 'showers' ? 'rain' : weather === 'fronts' ? 'storm' : weather
+  const summary = t('world3d.lightSummary', { season: t(`world3d.${season}`), time: t(`world3d.${time}`) })
+  const forecast = t(weatherKey(weather))
+  if (broadcast) {
+    const label = [t('world3d.light'), forecast, summary].join(' · ')
+    return (
+      <button type="button" className="tv-light" onClick={onToggle} data-testid="world3d-light"
+        aria-haspopup="dialog" aria-expanded={open} aria-label={label} title={label}>
+        <SkyIcon sky={sky} size={20} />
+        <span className="tv-conditions">
+          <span data-testid="world3d-light-weather">{forecast}</span>
+          <small data-testid="world3d-light-summary">{summary}</small>
+        </span>
+      </button>
+    )
+  }
   return (
     <button
       type="button"
@@ -104,11 +122,11 @@ export function LightButton({ open, onToggle, season, time, weather = 'live', li
       data-testid="world3d-light"
       className="min-h-11 px-3 inline-flex items-center gap-2 rounded-lg bg-white/10 border border-white/20 text-[14px] font-semibold hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
     >
-      <SkyIcon sky={weather === 'live' ? liveSky ?? 'clear' : weather === 'showers' ? 'rain' : weather === 'fronts' ? 'storm' : weather} size={18} />
+      <SkyIcon sky={sky} size={18} />
       <span>{t('world3d.light')}</span>
-      <span className="font-normal text-white/85" data-testid="world3d-light-weather">{t(weatherKey(weather))}</span>
+      <span className="font-normal text-white/85" data-testid="world3d-light-weather">{forecast}</span>
       <span className="hidden sm:inline font-normal text-white/75" data-testid="world3d-light-summary">
-        {t('world3d.lightSummary', { season: t(`world3d.${season}`), time: t(`world3d.${time}`) })}
+        {summary}
       </span>
     </button>
   )
@@ -118,7 +136,7 @@ export function LightButton({ open, onToggle, season, time, weather = 'live', li
  * Season and time of day in one place: a bottom sheet on phones (the HUD stays clear until it
  * is opened), a small panel over the bar from tablet width. A pick re-grades the world live
  */
-export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, weatherPick = 'live', onWeather, liveSky = null, seasonPick, onSeason, autoSeason, timePick, onTime, autoTime, timePicks = TIME_PICKS, daylight, onDaylight, solarMinutes = null, onSolarMinutes, detailPick, onDetail, frameRate, onFrameRate, autoDetail, vegetation, tvPick = 'sometimes', onTv, raceViewMode, onRaceViewMode, invert, onInvert }: {
+export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, weatherPick = 'live', onWeather, liveSky = null, seasonPick, onSeason, autoSeason, timePick, onTime, autoTime, timePicks = TIME_PICKS, daylight, onDaylight, solarMinutes = null, onSolarMinutes, detailPick, onDetail, frameRate, onFrameRate, rideSize, onRideSize, autoDetail, vegetation, tvPick = 'sometimes', onTv, raceViewMode, onRaceViewMode, invert, onInvert }: {
   onClose: () => void
   /** Visual art-direction theme (Painted Facets, Realistic, Aquarelle, Riviera Poster, Ukiyo-e or Impressionist Oil) */
   themePick?: WorldTheme
@@ -144,6 +162,8 @@ export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, 
   onDetail: (p: DetailPick) => void
   frameRate?: RideFrameRate
   onFrameRate?: (rate: RideFrameRate) => void
+  rideSize?: RideSize
+  onRideSize?: (size: RideSize) => void
   autoDetail: DetailTier
   vegetation?: { checked: boolean; onChange: (v: boolean) => void; pending: boolean }
   /** TV cameras while riding (lib/world3d/tv-director.ts): Off, Sometimes or Often */
@@ -247,6 +267,10 @@ export function LightSheet({ onClose, themePick = DEFAULT_WORLD_THEME, onTheme, 
             </div>
             <p className="mt-1.5 text-[13px] text-white/70">{t('world3d.rateHint')}</p>
           </fieldset>
+        )}
+        {rideSize && onRideSize && (
+          <ResolutionPicker value={rideSize} onChange={onRideSize} button={CHOICE}
+            label="text-[13px] uppercase tracking-[0.08em] text-white/70" hint="mt-1.5 mb-3 text-[13px] text-white/70" />
         )}
         <fieldset className="mb-3" data-testid="world3d-detail">
           <legend className="text-[13px] uppercase tracking-[0.08em] text-white/70 mb-1.5">{t('world3d.detail')}</legend>

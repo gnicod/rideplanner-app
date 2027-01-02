@@ -1,3 +1,5 @@
+import { PelotonSight } from '../../lib/world3d/peloton-sight'
+import { rideCounter, RidePresentation } from './ride-presentation'
 import { RideFramePacer, type RideFrameRate } from '../../lib/world3d/frame-pacer'
 import { raceRoadClosed } from './race-road'
 import { StageLighting } from './stage-lighting'
@@ -75,7 +77,7 @@ import {
   richBase, type DetailGeometry, type DetailLevel, scapeAtS, GROUND_CODE, ASPHALT_CRR, reviewSurface,
   routeSurface, type RouteSurface,
 } from '@terrae/engine/environment'
-import type { RacerPosition } from '../../lib/world3d/ghost-riders'
+import { racerPose, type RacerPosition } from '../../lib/world3d/ghost-riders'
 import { relativeCall } from '../../lib/audio/supporter-call'
 import { playerDossard } from './player-dossard'
 import { buildGhosts, buildRacers } from './ghost-scene'
@@ -142,6 +144,8 @@ export interface WorldOptions extends BaseOptions {
   onRideDraw?: (started: number) => void
   /** Benchmark only. Wall time of a refresh declined by the frame limiter. */
   onRideSkip?: (now: number) => void
+  /** One completed canvas submission. Preparation can precede this callback. */
+  onRidePresent?: (preparedAt: number, started: number) => void
   tvAlways?: () => boolean
   riderKit?: RiderKit
   scenic?: ScenicStyle
@@ -671,9 +675,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const lighting = new StageLighting(theme === RIDE_THEME)
   const cloudCoverage = new CloudCoverage()
   const shadows = new RideShadows()
-  const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated)
+  const casters = opts.scenic || opts.openWorld ? new ShadowBounds() : undefined
+  const draws = new SceneryDraws(sun.shadow.getFrustum(), resolution.integrated, casters)
   // Only for cameras that refresh the sun map on every render.
-  const casters = opts.scenic && !opts.openWorld ? new ShadowBounds() : undefined
   world.name = 'world'
   scene.add(world, draws)
   let shaderWarm: ShaderWarm | undefined
@@ -693,7 +697,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     coverage.camera = opts.openWorld && governor.auto ? null : activeCamera
     if (stageWater) stageWater.drawn = false
     farLayer?.prepareDraw?.(activeCamera)
-    casters?.update(activeCamera, sunDir)
+    casters?.update(coverage.camera, sunDir)
     if (landscape && 'ridgeCover' in landscape) landscape.ridgeCover?.begin(activeCamera)
     draws.begin(activeCamera, display.sceneHeight)
   }
@@ -926,7 +930,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const ghosts = buildGhosts(scene, track, sunDir, renderer.getPixelRatio())
   let ghostProvider: GhostProvider | null = null
   // Race mode: the peloton, instanced (ghost-scene.ts buildRacers)
-  const racers = buildRacers(scene, track, toon, 60, gd.hiPolyRiders, det.tier === 'low' ? 4 : undefined, opts.riderKit, landscape?.pavement)
+  const finishRoad = landscape && 'finishRoad' in landscape ? landscape.finishRoad : undefined
+  const racers = buildRacers(scene, track, toon, 60, gd.hiPolyRiders, det.tier === 'low' ? 4 : undefined, opts.riderKit, landscape?.pavement, sun.shadow.getFrustum(), camera, casters, finishRoad)
   let racerProvider: RacerProvider | null = null
   // ...and its props (race-props-scene.ts). Review: ?w3dprops=moto rides the moto with a sample slate
   const raceGround = landscape && 'groundY' in landscape ? landscape.groundY : groundY
@@ -940,10 +945,11 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       applyShadows(stand)
       stand.traverse(trackDraw)
     },
+    opts.riderKit,
   )
   let racePropsProvider: RacePropsProvider | null = null
   // A time trial (tt-scene.ts): the start ramp and house, the clock, the following car; the
-  // racers and our rider on TT bikes. `ttNow`: last frame's (our rider is placed before the props are read)
+  // racers and our rider on TT bikes.
   const ttScene = buildTT(scene, track, toon)
   let ttNow: TTProp | null = null
   const ttRacers: RacerPosition[] = []
@@ -1346,6 +1352,8 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     canvas,
   }, opts.tv ?? DEFAULT_TV_PICK, opts.tvAlways)
   let tvOn = false
+  const peloton = new PelotonSight()
+  let playerLane = RIDER_LANE_M
   let tvRacers: readonly RacerPosition[] | null = null
 
   // The side traffic keeps to (biomeAt's country), checked every few seconds as the rider goes
@@ -1369,11 +1377,20 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       if (h !== undefined && Math.abs(h - y) < .24) return h
     }
   }
+  const finishContact = landscape?.pavement && wheelContact.bind(null, landscape.pavement)
+  function coastOnRoad(travel: number) {
+    const lane = bendLane(track, state.s, RIDER_LANE_M * laneSide())
+    const at = racerPose(track, state.s + travel, lane * laneSide(), finishContact, finishRoad)
+    rider.group.position.set(at.x, at.y, at.z)
+    rider.group.rotation.set(rider.group.rotation.x, at.yaw, at.pitch, 'YZX')
+  }
+
   function placeRider(dt = 0) {
     const p = trackAt(track, state.s)
     const [tx, tz] = tangentAt(track, state.s, 4)
     // Ride on the right of the road (the left where traffic keeps left)
     const lane = bendLane(track, state.s, RIDER_LANE_M * laneSide())
+    playerLane = lane * laneSide()
     // A time trial: up on the start ramp's deck, then down its slope
     const lift = ttNow ? rampLift(state.s, ttNow.rampM) : 0
     const slope = ttNow ? rampSlope(state.s, ttNow.rampM) : 0
@@ -1397,7 +1414,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const riderY = tyres?.y ?? riderSurfaceY(track, state.s, pitch) + lift
     rider.group.position.set(x, riderY, z)
     rider.group.rotation.set(state.lean + sway, Math.atan2(-tz, tx), tyres?.pitch ?? pitch, 'YZX')
-    rider.pose(state.crank, state.wheel, state.standK, gestures, state.v, reducedMotion ? undefined : stroke, reducedMotion ? undefined : raceProps.coast)
+    rider.pose(state.crank, state.wheel, state.standK, gestures, state.v, reducedMotion ? undefined : stroke, reducedMotion ? undefined : raceProps.coast, finishRoad ? coastOnRoad : undefined)
     if (landscape && 'aimLamp' in landscape) landscape.aimLamp(aimLamp)
   }
 
@@ -1427,6 +1444,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
 
   function updateCamera(dt: number) {
     const R = rider.group.position
+    const chaseSlope = racePropsProvider && tvRacers && !ttNow && !state.finished
+      ? reducedMotion ? .34 : peloton.step(tvRacers, state.s, playerLane, dt)
+      : 0
     const inTunnel = stretchAt(stretches, state.s, 'tunnel', 8) !== null
     const framing = state.cam === 'chase' && !inTunnel && landscape && 'chaseFrame' in landscape
       ? landscape.chaseFrame(state.s) : undefined
@@ -1479,6 +1499,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     // the rider and the camera (after the smoothing, so the camera never drifts through one).
     // Chase only: the drone flies high over roofs and crowns
     if (!inTunnel && state.cam === 'chase') {
+      if (chaseSlope) {
+        const reach = Math.min(10, Math.hypot(camPos.x - R.x, camPos.z - R.z))
+        camPos.y = Math.max(camPos.y, R.y + 1.34 + (chaseSlope - grade) * reach)
+      }
       const hy = R.y + 1.2
       const f = clearFraction(R.x, hy, R.z, camPos.x, camPos.y, camPos.z)
       if (f < 1) camPos.set(R.x + (camPos.x - R.x) * f, hy + (camPos.y - hy) * f, R.z + (camPos.z - R.z) * f)
@@ -1575,14 +1599,14 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     if (rising.length) tickRise(performance.now())
     // A TV shot (tv-camera.ts) takes the camera: cut in, a short blend back, a tap cuts back at once
-    const shot = raceProps.camera(state.s, R, outPos, outLook, look, camera.aspect, reducedMotion)
+    const shot = raceProps.camera(state.s, R, outPos, outLook, look, camera.aspect, reducedMotion, fov)
     if (shot) {
       outPos = lookPos.set(shot.pos.x, shot.pos.y, shot.pos.z)
       outLook = lookTarget.set(shot.look.x, shot.look.y, shot.look.z)
     }
     const tvPose = tv.frame({
       dt, s: state.s, v: state.v, rider: R, riding: !state.paused && !state.finished && !waiting, held: isLooking(look) || !!shot || !!review.cam || swoopT0 !== null,
-      low: det.tier === 'low', still: reducedMotion, aspect: camera.aspect, racers: tvRacers, timeTrial: !!ttNow, powerW: state.power, riderPos: outPos, riderLook: outLook, riderFov: fov,
+      low: det.tier === 'low', still: reducedMotion, aspect: camera.aspect, racers: tvRacers, chaseSlope, timeTrial: !!ttNow, timeChecks: ttNow?.checkpoints, powerW: state.power, riderPos: outPos, riderLook: outLook, riderFov: fov,
     })
     if (tvPose && !shot) {
       camera.position.set(tvPose.pos.x, tvPose.pos.y, tvPose.pos.z)
@@ -1729,7 +1753,9 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   }
 
   const sceneBuffer = () => post.sceneTarget() ?? canvas
+  const screen = new RidePresentation(renderer)
   function resize() {
+    screen.reset()
     const parent = canvas.parentElement
     const w = parent?.clientWidth || canvas.clientWidth
     const h = parent?.clientHeight || canvas.clientHeight
@@ -1753,6 +1779,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     frames.reset()
     sampledDraw = lastDrawStalled = false
     pacer.reset()
+    screen.reset()
     visible = !document.hidden
     last = performance.now()
   }
@@ -1856,16 +1883,55 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
   const bodyMeter = new BodyMeter()
   const frameStats = { maxGapMs: 0, frames: 0, maxStreamMs: 0 }
   if (!landscape) stream.setRider(state.s, true)
+  let preparedAt = 0
+  const onPresent = rideCounter(canvas, new URLSearchParams(location.search).get('w3dmeasure') === '1', opts.onRidePresent)
+  // The results camera can orbit for several seconds after the last
+  // simulation step. Keep the ride deadline and GPU queue across that cut.
+  function finishView() {
+    return state.finished || (!!racePropsProvider && (!!raceProps.coast || !!raceProps.podiumFocus()))
+  }
+  function canPrepare() {
+    return !!landscape && resolution.integrated && det.tier === 'ultra' && quality === 'full'
+      && !gone && visible && readyOnce && !waiting && (!state.paused || finishView())
+      && pacer.limited && (opts.frameRate?.() ?? '30') === '30' && !captures.pending && !tv.duelActive()
+  }
+  function prepareNext() {
+    if (canPrepare()) draw(performance.now(), true)
+  }
   function frame() {
     raf = requestAnimationFrame(frame)
     // performance.now(), not the rAF timestamp: some engines hand rAF a different clock,
     // and a negative step froze the HUD. Clamped to [0, 50 ms]
     const now = performance.now()
     const riding = visible && readyOnce && !state.paused && !waiting && !state.finished
-    if (!pacer.due(now, riding)) {
+    // The race countdown holds the simulation while the grid is visible.
+    // Uncapped draws here can leave the first pedal strokes behind a
+    // second of work. Keep the pre-race detail probe and captures free.
+    const grid = state.paused && !!racePropsProvider && visible && readyOnce && !state.finished
+      && !!landscape && resolution.integrated && det.tier === 'ultra' && quality === 'full'
+      && !captures.pending && swoopT0 === null
+    // Keep the 30 Hz deadline intact while the GPU drains older scenes.
+    const queued = !screen.waiting && canPrepare() && screen.backlogged(now)
+    const finished = visible && readyOnce && !captures.pending && finishView()
+    if (queued || !pacer.due(now, riding || grid || finished)) {
+      screen.skipped(now, queued)
       opts.onRideSkip?.(now)
       return
     }
+    const prepare = canPrepare()
+    if (!prepare) screen.reset()
+    // A late slot can open on the presentation refresh itself. Track
+    // that draw too, then submit it immediately with the same final pass.
+    if (!screen.waiting) draw(now, prepare)
+    if (screen.present()) onPresent?.(preparedAt, last)
+    if (canPrepare()) screen.schedule(performance.now(), pacer.nextFrame, prepareNext, last, bodyMeter.last)
+  }
+  function drawScene(dt: number) {
+    if (!post.render(scene, camera, sunDir, camera.position.distanceTo(rider.group.position), dt)) {
+      direct.draw(camera)
+    } else direct.release()
+  }
+  function draw(now: number, early = false) {
     const rawMs = now - last
     const dt = Math.max(0, Math.min(0.05, rawMs / 1000))
     last = now
@@ -1926,11 +1992,15 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     }
     stepLight(Math.min(0.1, Math.max(0, rawMs / 1000)))
     step(dt)
-    placeRider(dt)
-    // The lens and the rendered pack must sample the same race tick.
+    // The provider advances the race. Read the classification afterwards so
+    // the rider, pack, podium and camera all use the same race tick.
     let racersNow = racerProvider ? racerProvider(state.s, lastSdt) : null
+    const propsNow = racePropsProvider ? racePropsProvider() : reviewMoto ? (reviewLinesAt !== null ? reviewProps(reviewLinesAt, undefined, false, true, reviewJersey) : reviewProps(state.s, reviewFinishM, reviewPropsParam === 'podium', false, reviewJersey, reviewPropsParam === 'moto-stopped')) : reviewTTOn ? reviewTTProps(state.s) : null
+    ttNow = propsNow?.tt ?? null
     if (ttNow) racersNow = ttRacersOf(racersNow, ttNow)
     tvRacers = racersNow
+    raceProps.prepareShot(propsNow)
+    placeRider(dt)
     updateCamera(dt)
     if (polar) clouds.visible = nightOfSpec(lightSpec) < .25 || (!!weather && weather.sky !== 'clear')
     clouds.setWindow(state.s)
@@ -2061,14 +2131,13 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     ghosts.update(!closed && ghostProvider ? ghostProvider(state.s) : null, state.s, dt, reducedMotion || state.paused || state.finished)
     if (canvas.dataset.ghosts !== ghosts.kinds()) canvas.dataset.ghosts = ghosts.kinds()
     racers.setTT(!!ttNow)
-    const propsNow = racePropsProvider ? racePropsProvider() : reviewMoto ? (reviewLinesAt !== null ? reviewProps(reviewLinesAt, undefined, false, true, reviewJersey) : reviewProps(state.s, reviewFinishM, reviewPropsParam === 'podium', false, reviewJersey, reviewPropsParam === 'moto-stopped')) : reviewTTOn ? reviewTTProps(state.s) : null
     if (stageSky) racers.setNumberPalette(propsNow?.jerseyPalette)
     racers.update(racersNow, state.s, dt, reducedMotion || state.paused || state.finished, !reducedMotion)
     if (canvas.dataset.racers !== String(racers.count())) canvas.dataset.racers = String(racers.count())
     const cyclists = traffic.cyclistsOn() ? 'on' : 'off'
     if (canvas.dataset.cyclists !== cyclists) canvas.dataset.cyclists = cyclists
-    raceProps.update(propsNow, dt, camera.position, reducedMotion || state.paused, racePropsProvider ? state.s : undefined)
-    ttNow = propsNow?.tt ?? null
+    // After crossing, physics pauses while the ceremony continues.
+    raceProps.updateRoad(propsNow, dt, camera.position, reducedMotion || (state.paused && !propsNow?.podium), racePropsProvider ? state.s : undefined)
     ttScene.update(ttNow, dt, camera.position)
     // Race mode: the leader's jersey we wear (none outside a race)
     rider.setJersey(propsNow?.userJersey ?? null, propsNow?.userKit, propsNow)
@@ -2077,9 +2146,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const measuring = governor.auto && readyOnce && !state.paused && (!!opts.openWorld || pacer.limited)
     const drawMs = measuring ? timer?.begin() : undefined
     const dual = tv.duelActive() && drawDuel(racersNow, state.s)
-    if (!dual && !post.render(scene, camera, sunDir, camera.position.distanceTo(R), dt)) {
-      direct.draw(camera)
-    } else if (!dual) direct.release()
+    if (!dual) {
+      if (early && canPrepare()) screen.prepare(() => drawScene(dt))
+      else drawScene(dt)
+    }
     if (measuring) {
       timer?.end()
       pacer.noteGpu(drawMs)
@@ -2098,6 +2168,10 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     const ms = landscape || waiting ? 0 : stream.tick(boost ? LOAD_BUDGET_MS : budget)
     frameStats.maxStreamMs = Math.max(frameStats.maxStreamMs, ms)
     display.submit(pacer.limited)
+    if (onPresent) {
+      preparedAt = performance.now()
+      if (!screen.waiting) onPresent(preparedAt, now)
+    }
     opts.onRideDraw?.(now)
     const sample = frames.draw(now)
     if (sample) {
@@ -2326,6 +2400,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     setTimeScale: (k) => { state.k = k },
     setSurface: (st) => { surface = routeSurface(st, surfaceScale, reviewSurface()) },
     setCamera: (m) => {
+      screen.reset()
       tv.interrupt()
       state.cam = m
       camInit = false
@@ -2336,14 +2411,22 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     tvNow: () => tv.now(),
     // Any camera input takes the camera back from a TV shot
     look: (dx, dy) => {
+      screen.reset()
       tv.interrupt()
       look = lookDrag(look, dx, dy, performance.now())
     },
     lookZoom: (f) => {
+      screen.reset()
       tv.interrupt()
       look = lookZoom(look, f, performance.now())
     },
-    setPaused: (p) => { state.paused = p },
+    setPaused: (p) => {
+      if (p !== state.paused) {
+        screen.reset()
+        pacer.reset()
+      }
+      state.paused = p
+    },
     setQuality: (q) => {
       governor.auto = q === 'auto'
       resize()
@@ -2371,6 +2454,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
       applyAniso()
     },
     restart: () => {
+      screen.reset()
       state.s = 0
       state.v = 4
       state.finished = false
@@ -2382,6 +2466,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     captureFrame: () => captures.request(),
     dispose: () => {
       gone = true
+      screen.reset()
       captures.clear()
       cancelAnimationFrame(raf)
       ro.disconnect()
@@ -2431,6 +2516,7 @@ export function createWorld(stage: HTMLElement, route: RouteWorld, points: reado
     },
     dev: () => ({
       seek: (m) => {
+        screen.reset()
         state.s = Math.max(0, Math.min(track.total - 1, m))
         state.finished = false
         camInit = false

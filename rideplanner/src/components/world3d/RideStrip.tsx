@@ -8,7 +8,7 @@ export function KeyFig({ label, extra, capped = false, children }: { label: stri
   return (
     <div className="relative shrink-0 whitespace-nowrap px-2.5 first:pl-1.5 sm:px-3.5 sm:first:pl-2">
       {capped && <span aria-hidden="true" className="absolute left-0 inset-y-0 w-1 rounded bg-[#f5b544]" />}
-      <div className="flex items-baseline gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] leading-tight text-white/60 whitespace-nowrap font-sans">
+      <div className="ride-key-label flex items-baseline gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] leading-tight text-white/60 whitespace-nowrap font-sans">
         <span>{label}</span>
         {extra && <span className="normal-case tracking-normal font-normal text-white/85">{extra}</span>}
       </div>
@@ -46,7 +46,7 @@ export function RideStrip({ layout, left, right, keys, secondary, credit, profil
   const inline = layout !== 'portrait'
   return (
     <div
-      className={`pointer-events-auto font-display tabular-nums text-[#f6f7fa] ${layout === 'tv' ? `w-full rounded-2xl px-3 py-2 ${GLASS}` : 'w-full bg-[rgba(14,17,23,0.88)] border-t border-white/10 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]'}`}
+      className={`pointer-events-auto font-display tabular-nums text-[#f6f7fa] ${layout === 'tv' ? 'ride-tv-strip w-full px-3 py-2' : 'w-full bg-[rgba(14,17,23,0.88)] border-t border-white/10 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]'}`}
       data-testid="ride-strip"
       data-layout={layout}
     >

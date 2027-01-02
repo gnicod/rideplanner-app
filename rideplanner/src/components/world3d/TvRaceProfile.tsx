@@ -6,7 +6,7 @@ import { slateGap } from '../../lib/race/props'
 import type { ProfileGroup, ProfileRacer } from '../../lib/race/race-view'
 import { PROFILE_H, PROFILE_W, profileMarkers, profileShape, profileYAt } from './ride-profile'
 import type { HudLayout } from './strip-style'
-import { layoutBroadcastPins } from './tv-race-profile'
+import { layoutBroadcastPins, tvDistance } from './tv-race-profile'
 
 const GROUP_KEY = {
   break: 'raceMode.breakGroup',
@@ -108,7 +108,7 @@ export function TvRaceProfile({
         </div>
         <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap font-display uppercase tabular-nums">
           <span className="flex items-baseline gap-1">
-            <span className="text-[16px] font-extrabold leading-none text-[#FFD200]">{(toGoM / 1000).toFixed(1)} km</span>
+            <span className="text-[16px] font-extrabold leading-none text-[#FFD200]">{tvDistance(toGoM)}</span>
             <span className="text-[11px] font-semibold tracking-[0.08em] text-white/65">{t('world3d.toGo')}</span>
           </span>
           <span className="text-[12px] font-bold text-white/75">▲ {Math.round(maxAlt).toLocaleString()} m</span>

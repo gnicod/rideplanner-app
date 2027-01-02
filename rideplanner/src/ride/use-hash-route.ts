@@ -10,11 +10,12 @@ export const menuPages = ['ride', 'train', 'rider', 'profile', 'devices', 'bike'
 export type MenuPage = typeof menuPages[number]
 
 export type RideRoute =
-  | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'raceCalendar' | 'raceTours' | 'ucr' | 'ucrTeams' | 'palmares' | 'rivals' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
+  | { name: 'home'; page?: MenuPage | 'worlds' | 'routes' | 'coach' | 'workouts' | 'races' | 'season' | 'raceCalendar' | 'raceTours' | 'ucr' | 'ucrTeams' | 'palmares' | 'rivals' | 'progress' | 'activities' | 'training' | 'recovery' | 'performance' }
   | { name: 'route'; id: string; fromRace?: string; start?: Heading }
   | { name: 'scenic'; id: string; race?: boolean }
   | { name: 'raceNew'; tour?: string; minutes?: StageRaceDuration; preset?: 'world-icons' | 'dreamscapes' | 'catalunya' | 'jura' | 'tdf'; scenic?: string; calendar?: string; calendarYear?: number }
   | { name: 'race'; id: string }
+  | { name: 'seasonStage' }
   | { name: 'stage'; id: string; n: number }
   | { name: 'ucrRider'; id: string }
   | { name: 'garage' }
@@ -25,6 +26,8 @@ export type RideRoute =
 
 export function parseHash(hash: string): RideRoute {
   const h = hash.replace(/^#/, '')
+  if (h === '/races/season' || h === '/races/season/') return { name: 'home', page: 'season' }
+  if (h === '/races/season/ride') return { name: 'seasonStage' }
   for (const page of menuPages) {
     if (h === '/' + page || h === '/' + page + '/') return { name: 'home', page }
   }
@@ -82,6 +85,7 @@ export function parseHash(hash: string): RideRoute {
     const preset = q?.get('preset')
     const scenic = q?.get('scenic')
     const calendar = q?.get('calendar')
+    const minutes = Number(q?.get('minutes'))
     const yearRaw = Number(q?.get('year'))
     const calendarYear = Number.isInteger(yearRaw) && yearRaw >= 2000 && yearRaw <= 2100 ? yearRaw : undefined
     return {
@@ -89,6 +93,7 @@ export function parseHash(hash: string): RideRoute {
       ...(preset === 'world-icons' || preset === 'dreamscapes' || preset === 'catalunya' || preset === 'jura' || preset === 'tdf' ? { preset } : {}),
       ...(scenic ? { scenic } : {}),
       ...(calendar ? { calendar } : {}),
+      ...(calendar && (minutes === 20 || minutes === 30 || minutes === 45) ? { minutes } : {}),
       ...(calendarYear !== undefined ? { calendarYear } : {}),
     }
   }
@@ -116,7 +121,8 @@ export function hrefFor(route: RideRoute): string {
       if (route.tour) return `#/tour/${route.tour}` + (route.minutes ? `?minutes=${route.minutes}` : '')
       if (route.calendar) {
         const y = route.calendarYear ? `&year=${route.calendarYear}` : ''
-        return `#/race/new?calendar=${encodeURIComponent(route.calendar)}${y}`
+        const length = route.minutes ? '&minutes=' + route.minutes : ''
+        return `#/race/new?calendar=${encodeURIComponent(route.calendar)}${y}${length}`
       }
       if (route.preset) return `#/race/new?preset=${route.preset}`
       if (route.scenic) return `#/race/new?scenic=${encodeURIComponent(route.scenic)}`
@@ -127,10 +133,12 @@ export function hrefFor(route: RideRoute): string {
     case 'strava': return '#/strava/' + route.id
     case 'free': return '#/free'
     case 'race': return `#/race/${encodeURIComponent(route.id)}`
+    case 'seasonStage': return '#/races/season/ride'
     case 'stage': return `#/race/${encodeURIComponent(route.id)}/stage/${route.n}`
     case 'ucrRider': return `#/ucr/rider/${encodeURIComponent(route.id)}`
     case 'home':
       if (route.page === 'raceTours') return '#/races/tours'
+      if (route.page === 'season') return '#/races/season'
       if (route.page === 'raceCalendar') return '#/races/calendar'
       if (route.page === 'ucrTeams') return '#/ucr/teams'
       if (route.page === 'palmares') return '#/ucr/palmares'

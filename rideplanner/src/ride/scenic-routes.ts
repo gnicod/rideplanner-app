@@ -31,7 +31,7 @@ export interface ScenicCourse {
 export function scenicRoute(route: ScenicCourse, start?: Heading): RouteData {
   const world = route.world
   if (world) {
-    const w = compiledWorld(world.id)
+    const w = compiledWorld(world.id, world.route)
     const elevationData = world.free ? new WorldRide(w, undefined, start).points() : routePoints(w, world.route)
     return {
       courseName: route.name,

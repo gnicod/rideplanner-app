@@ -32,14 +32,18 @@ window.snap = async (index, options = {}) => {
   document.body.style.height = viewport ? viewport.height + 'px' : options.high ? '720px' : ''
   const solo = typeof index === 'string' && options.benchmark
   const region = solo && SCENIC_ROUTES.find(r => r.id === index)
-  let openWorld
+  let openWorld, routeId
   if (solo && !region) {
     await prepareModels(index, false)
     const world = compiledWorld(index)
-    openWorld = { world, origin: routeOrigin(world, 'loop') }
+    // Some road networks, including Catalunya, have no generic loop.
+    const routes = world.def.routes
+    routeId = (routes.find(r => r.id === 'loop') ?? routes[0])?.id
+    if (!routeId) throw new Error('No review route for ' + index)
+    openWorld = { world, origin: routeOrigin(world, routeId) }
   }
   const stage = region ? { ...region, style: region.landscape }
-    : openWorld ? { id: index, name: index, world: { id: index, route: 'loop' } }
+    : openWorld ? { id: index, name: index, world: { id: index, route: routeId } }
     : stages(options.minutes ?? 20)[index]
   const points = scenicRoute(stage).elevationData
   const route = prepareRoute(points)
@@ -126,6 +130,8 @@ window.snap = async (index, options = {}) => {
   // Keep the game clock too, so missed refreshes remain visible in both series.
   const rate = options.benchmark?.frameRate
   const starts = [], submits = [], skippedAt = []
+  const presentationWait = [], startToCanvas = []
+  let presentations = 0
   let measuring = false
   let audioProbe
   const setupStart = performance.now()
@@ -143,6 +149,13 @@ window.snap = async (index, options = {}) => {
     detail,
     quality: post,
     frameRate: rate ? () => rate : undefined,
+    onRidePresent: (preparedAt, started) => {
+      presentations++
+      if (!measuring) return
+      const now = performance.now()
+      presentationWait.push(now - preparedAt)
+      startToCanvas.push(now - started)
+    },
     onRideSkip: rate ? now => {
       if (measuring) skippedAt.push(now)
     } : undefined,
@@ -263,7 +276,7 @@ window.snap = async (index, options = {}) => {
       const startM = dev.at(), start = await frame()
       // Include the effect in force at the end of warmup and every subsequent change.
       if (effects.length > 1) effects.splice(0, effects.length - 1)
-      let last = start, calls = 0, triangles = 0, frameId = renderer.info.render.frame
+      let last = start, calls = 0, triangles = 0, frameId = presentations
       const opponents = () => Number(renderer.domElement.dataset.racers ?? 0)
       const opponentsAtStart = opponents()
       audioProbe?.begin()
@@ -275,8 +288,8 @@ window.snap = async (index, options = {}) => {
         while (last - start < durationMs) {
           const now = await frame()
           if (lost) checkGraphics()
-          if (renderer.info.render.frame === frameId) continue
-          frameId = renderer.info.render.frame
+          if (presentations === frameId) continue
+          frameId = presentations
           intervals.push(now - last)
           last = now
           calls += renderer.info.render.calls
@@ -305,6 +318,7 @@ window.snap = async (index, options = {}) => {
       const gaps = times => times.slice(1).map((t, i) => t - times[i])
       const pacing = rate ? {
         rate, starts: gaps(starts), submits: gaps(submits),
+        presentationWait, startToCanvas,
         ...drawGaps(starts, submits, skippedAt),
       } : undefined
       return { photo, pacing, inventory, held, railFans, crowdBuffers, roadside, intervals, sizes: [...sizes], outputSizes: [...outputSizes], name: stage.name, key, startM, endM, profile,

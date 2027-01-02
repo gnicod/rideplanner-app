@@ -293,16 +293,15 @@ function ribbonMask(view: THREE.Frustum, bands: Bands, first: number, end: numbe
 export class CameraInstances {
   private runs: Run[] = []
   private bands?: Bands
-  private lastMask = -1
+  private masks: number[] = []
   private readonly world = new THREE.Matrix4()
   private geometry?: THREE.BufferGeometry
   private matrices?: THREE.InstancedBufferAttribute
   private version = -1
-  private order = new Uint16Array(0)
   count = 0
   revision = 0
 
-  update(mesh: THREE.InstancedMesh, view: THREE.Frustum) {
+  update(mesh: THREE.InstancedMesh, view: THREE.Frustum, casters?: Pick<THREE.Frustum, 'intersectsBox'>) {
     if (
       mesh.geometry !== this.geometry || this.matrices !== mesh.instanceMatrix ||
       mesh.instanceMatrix.version !== this.version || mesh.count !== this.runs.length ||
@@ -315,41 +314,49 @@ export class CameraInstances {
       this.runs = boundsFor(mesh, true)
       if (!isIdentity(this.world)) for (const run of this.runs) run.bounds.applyMatrix4(this.world)
       this.bands = groupBounds(this.runs, minStand)
-      this.lastMask = -1
-      if (this.order.length < mesh.count) this.order = new Uint16Array(mesh.count)
+      this.masks.length = 0
+      this.count = 0
       this.revision++
     }
-    const runs = this.runs, bands = this.bands
-    let size = 0, changed = false
-    for (let first = 0; first < runs.length; first += bandSize) {
+    const runs = this.runs, bands = this.bands, masks = this.masks
+    let changed = false
+    for (let first = 0, b = 0; first < runs.length; first += bandSize, b++) {
       const end = Math.min(first + bandSize, runs.length)
       let mask = (1 << (end - first)) - 1
-      if (bands) {
-        mask = ribbonMask(view, bands, first, end, mask)
-        // For a single band the mask describes the entire ordered selection.
-        if (bands.boxes.length === 1) {
-          if (mask === this.lastMask) return
-          this.lastMask = mask
+      if (bands) mask = ribbonMask(view, bands, first, end, mask)
+      // A cut can change the receivers even with an unchanged light.
+      // Compare only after both visibility tests, including tiny stands.
+      if (!bands || casters) {
+        for (let bits = mask; bits; bits &= bits - 1) {
+          const bit = bits & -bits
+          const bounds = runs[first + 31 - Math.clz32(bit)].bounds
+          if ((!bands && !view.intersectsBox(bounds)) || (casters && !casters.intersectsBox(bounds))) mask ^= bit
         }
       }
-      while (mask) {
-        const i = first + 31 - Math.clz32(mask & -mask)
-        mask &= mask - 1
-        if (!bands && !view.intersectsBox(runs[i].bounds)) continue
-        if (this.order[size] !== i) changed = true
-        this.order[size++] = i
+      if (mask !== masks[b]) {
+        masks[b] = mask
+        changed = true
       }
     }
-    if (changed || this.count !== size) this.revision++
-    this.count = size
+    if (!changed) return
+    this.revision++
+    // Store just the 16-bit selections. Most frames retain the same
+    // order, and a completely visible stand uses the source directly.
+    let count = 0
+    for (let b = 0; b < masks.length; b++) {
+      for (let bits = masks[b]; bits; bits &= bits - 1) count++
+    }
+    this.count = count
   }
 
   copy(source: THREE.InstancedBufferAttribute, target: THREE.InstancedBufferAttribute, offset: number) {
     const stride = source.itemSize
     let dest = offset * stride
-    for (let i = 0; i < this.count; i++) {
-      const start = this.order[i] * stride
-      for (let j = 0; j < stride; j++) target.array[dest++] = source.array[start + j]
+    for (let b = 0; b < this.masks.length; b++) {
+      for (let bits = this.masks[b]; bits; bits &= bits - 1) {
+        const start = (b * bandSize + 31 - Math.clz32(bits & -bits)) * stride
+        for (let j = 0; j < stride; j++) target.array[dest++] = source.array[start + j]
+      }
     }
   }
 }

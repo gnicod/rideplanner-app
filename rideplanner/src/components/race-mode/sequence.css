@@ -1,3 +1,9 @@
+/* Each full-screen broadcast layer is sized by the viewport. Changes to
+   the timing board never have to relayout the road or the hidden HUD. */
+.ride-viewport > :is(.race-air, .race-count, .race-results) {
+  contain: strict;
+}
+
 [data-race-air=true] > :not([data-keep], .race-air, .race-count, .race-results, [data-testid=world3d-close]) {
   visibility: hidden;
   opacity: 0;
@@ -19,16 +25,67 @@
 .race-count { display: grid; place-items: center; background: radial-gradient(closest-side, #06101a80, transparent); font-size: min(28vh, 30vw); }
 .race-veil { position: absolute; inset: 0; background: #070b10; opacity: 0; }
 [data-phase=fade] .race-veil { opacity: 1; }
-.race-confetti { position: absolute; inset: 0; overflow: hidden; }
-.race-confetti i { position: absolute; top: -2rem; width: 7px; height: 13px; }
 @media (prefers-reduced-motion: no-preference) {
   .race-count span { animation: race-pulse .48s ease-out both; }
   .race-place { animation: race-in .45s ease-out both; }
   .race-veil { transition: opacity .5s ease; }
-  .race-confetti i { animation: race-fall 2.8s linear both; }
-  .race-results > section { animation: race-sheet .46s cubic-bezier(.16,1,.3,1) both; }
+  .race-results > section { animation: results-rise .46s cubic-bezier(.16,1,.3,1) both; }
 }
 @keyframes race-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes race-pulse { from { opacity: .2; transform: scale(1.35); } }
-@keyframes race-sheet { from { transform: translateX(105%); } }
-@keyframes race-fall { to { transform: translate(6vw, 110vh) rotate(620deg) rotateY(540deg); } }
+/* Keep the table in the viewport as it appears so the browser can
+   rasterize all the rows in the first frame of the animation. */
+@keyframes results-rise { from { opacity: 0; transform: translateY(28px); } }
+@keyframes results-enter { from { opacity: 0; transform: translateX(-36px); } }
+@media (prefers-reduced-motion: no-preference) and (min-width: 640px), (prefers-reduced-motion: no-preference) and (max-height: 520px) {
+  .race-results > section { animation-name: results-enter; }
+}
+
+/* Keep the accessible results in rank order. Align the visual names with
+   the three physical steps, including races with only one or two arrivals. */
+.race-podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(90%, max(39rem, 63vh));
+  margin-inline: auto;
+  gap: clamp(4px, .75vw, 14px);
+}
+.race-podium[aria-hidden=true] { visibility: hidden; }
+.race-podium > li {
+  --medal: #e6edf6;
+  grid-row: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55em;
+  padding: .48em .6em;
+  border-radius: .4em;
+  background: linear-gradient(160deg, #162435f2, #060e1ede);
+  border-bottom: 3px solid;
+  box-shadow: 0 4px 16px #020e1a45;
+  /* Reuse the placing caption's font instance on laptop displays. */
+  font-size: clamp(14px, 3.2vw, 1.125rem);
+  font-weight: 600;
+}
+.race-podium > [data-rank="1"] { grid-column: 2; --medal: #ffda63; }
+.race-podium > [data-rank="2"] { grid-column: 1; }
+.race-podium > [data-rank="3"] { grid-column: 3; --medal: #edac80; }
+.race-podium b {
+  font-weight: 700;
+  color: #141d2a;
+  background: var(--medal);
+  text-shadow: none;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+  width: 1.65em;
+  flex: none;
+}
+@media (min-height: 1200px) and (min-width: 1280px) {
+  .race-podium > li { font-size: clamp(18px, 1.65vh, 23px); }
+}
+@media (max-width: 580px) {
+  .race-podium > li { flex-direction: column; gap: .22em; padding: .38em .2em; }
+  .race-podium span { max-width: 100%; }
+}

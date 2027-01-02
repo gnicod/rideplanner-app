@@ -49,7 +49,7 @@ export interface Passage {
 
 import * as THREE from 'three'
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
-import type { Place } from './tour-roadside'
+import { pavingIndex, type Place } from './tour-roadside'
 import { appiaCrossing, garigliano } from './garigliano'
 import { crestFraction } from '../../race-profiles'
 import { sequence } from './tour-sequence'
@@ -96,7 +96,7 @@ const smooth = THREE.MathUtils.smoothstep
 const chalk = '#ece0c1',
   slate = '#505362'
 export function tourCorridor(key: string, track: Track, offset: number, length: number, place: Place<'alloy'>,
-  circuit?: ReturnType<typeof import('./paris-circuit').parisCircuit>) {
+  circuit?: ReturnType<typeof import('./paris-circuit').parisCircuit>, walks = pavingIndex()) {
   const stops = sequence(key, length, circuit)
     .filter(p => !circuit || p.station < circuit.merge)
     .map((p) => ({ ...p, station: p.station + offset }))
@@ -639,8 +639,14 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
               box(u, sign * 5.3, 0.8, 4.42, 0.19, 0.72, chalk)
               if (scene === 'bridge' && Math.abs(u % 16) < 2) box(u, sign * 5.3, 0.87, 0.91, 0.44, 0.82, slate)
             } else {
-              box(u, sign * 7, -0.26, 4.48, 0.67, 6.94, '#b8b2a4')
-              box(u, sign * 3.59, 0.07, 4.42, 0.19, 0.21, chalk)
+              const s = station + u
+              const a = trackAt(track, s), [tx, tz] = tangentAt(track, s)
+              const pitch = Math.atan2(trackAt(track, s + 2).y - trackAt(track, s - 2).y, 4)
+              walks.lay(place, sign, '#b8b2a4', {
+                x: a.x - sign * 7 * tz, y: a.y - .26, z: a.z + sign * 7 * tx,
+                length: 4.48, height: .67, width: 6.94, yaw: -Math.atan2(tz, tx), pitch,
+              })
+              box(u, sign * 3.59, 0.07, 4.42, 0.19, 0.21, chalk, pitch)
             }
           }
         }
@@ -748,6 +754,7 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
               p.roof ?? (north || (!giro && day === 21) || (giro && alpine && n % 3 === 1) ? slate : '#a85d43')
             const front = d - 4,
               paint = ['#4a6156', '#8c4234', '#47545d', '#6d5440'][n % 4]
+            const parking = n % 7 !== 0 && n % 5 === 3
             if (n % 7 === 0) {
               box(u, sign * 14, -0.12, 11.86, 0.33, 19, '#777572')
               for (let k = -4; k <= 4; k++) box(u + k * 1.07, sign * 6.28, 0.102, 0.48, 0.07, 2.58, chalk)
@@ -796,13 +803,15 @@ export function tourCorridor(key: string, track: Track, offset: number, length: 
                   box(u + k * 0.65, sign * (front - 1.18), 4.09, 0.075, 0.79, 0.08, '#313b42')
               }
               if (n % 2) prop('lamp', u - 4, sign * 4.97, 1, '#ffffff')
-              if (n % 5 === 3) prop('car', u, sign * 5.66, 0.86, paint, Math.PI / 2)
+              if (parking) prop('car', u, sign * 5.66, 0.86, paint, Math.PI / 2, 0.075)
               if (n % 3 === 0) prop('pot', u + 2, sign * 6.91, 1.03)
             }
             for (let k = 0; k < 2 + (n % 3); k++)
               prop(
                 k === 0 ? 'fan' : 'walker',
-                u - 4 + k * 1.55,
+                // Keep the full group. Stand the last pair beyond the bonnet
+                // instead of putting their feet inside the parked car.
+                u - 4 + k * 1.55 + (parking && k >= 2 ? 3.32 : 0),
                 sign * (4.4 + 0.22 * k),
                 0.92,
                 [chalk, '#bc4a36', '#48918b', '#dfb74c'][k],

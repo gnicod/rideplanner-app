@@ -1,5 +1,5 @@
 import { tangentAt, trackAt, type Track } from '@terrae/engine/simulation'
-import type { Place } from './tour-roadside'
+import { pavingIndex, type Place } from './tour-roadside'
 import type { tourSites } from './tour-sites'
 
 type Site = keyof typeof tourSites
@@ -47,6 +47,7 @@ export function approachDistrict(
   mirror: boolean,
   place: Place,
   occupied?: (s: number) => boolean,
+  walks = pavingIndex(),
 ) {
   const palette = blocks[key]
   if (!palette) return
@@ -106,7 +107,12 @@ export function approachDistrict(
           )
         }
         const pavement = base - 3.49
-        box(0, 3.54 + pavement / 2, -0.26, 12.65, 0.69, pavement, cross ? '#737578' : '#bcb6a7', grade)
+        const d = 3.54 + pavement / 2
+        if (cross) box(0, d, -.26, 12.65, .69, pavement, '#737578', grade)
+        else walks.lay(place, sign, '#bcb6a7', {
+          x: p.x - d * sign * tz, y: p.y - .26, z: p.z + d * sign * tx,
+          length: 12.65, height: .69, width: pavement, yaw, pitch: grade,
+        })
         box(0, 3.67, 0.04, 12.35, 0.17, 0.21, stone, grade)
         // Keep the seafront and public gardens open, with a second
         // building line on the skyline beyond intersecting streets.

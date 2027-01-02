@@ -624,7 +624,7 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
 
   const mates = cfg.user ? Math.max(0, Math.min(4, Math.round(cfg.teammates ?? 0))) : 0
   for (let m = 0; m < mates && riders.length < size; m++) {
-    const sr = roster.userMates[m]
+    const sr = roster.userMates[(m + (cfg.teammateOffset ?? 0)) % roster.userMates.length]
     const profile = instantiateRider(sr, riders.length, 0, cfg, spec, r, evalDateMs)
     profile.role = 'domestique'
     riders.push(profile)
@@ -634,7 +634,9 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
   if (otherCount > 0) {
     const previous = new Set(cfg.previousOpponents?.map(normalizeRosterId))
     const availableTeams = roster.teams.slice()
-    const opposingTeamCount = Math.min(availableTeams.length, Math.max(3, Math.ceil(otherCount / 4)))
+    const allTeams = cfg.fullTeamField && otherCount >= availableTeams.length
+    const opposingTeamCount = allTeams ? availableTeams.length
+      : Math.min(availableTeams.length, Math.max(3, Math.ceil(otherCount / 4)))
     const invited: SeasonTeam[] = []
     const pool = availableTeams.slice()
     const freshSlots: number[] = []
@@ -651,8 +653,11 @@ export function buildSeasonField(cfg: FieldConfig, seed: number, seasonYear = cf
     }
 
     // Fill each team evenly, allowing repeats only once all fresh riders are assigned.
-    const slots = invited.map(() => 0)
-    for (let i = 0; i < otherCount; i++) {
+    // A team still fields a rider when everyone on its roster raced
+    // last time. Rotate the helpers before repeating any more starters.
+    const slots = invited.map(() => allTeams ? 1 : 0)
+    if (allTeams) capacity += freshSlots.filter(count => count === 0).length
+    for (let i = allTeams ? invited.length : 0; i < otherCount; i++) {
       let best = -1
       for (let j = 0; j < invited.length; j++) {
         const limit = i < capacity ? freshSlots[j] : invited[j].riderIds.length

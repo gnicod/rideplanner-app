@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProfileGroup } from '../../lib/race/race-view'
-import { allowTvProfile, layoutBroadcastPins, selectBroadcastGroups } from './tv-race-profile'
+import { allowTvProfile, layoutBroadcastPins, selectBroadcastGroups, tvDistance } from './tv-race-profile'
 
 const ys = Float32Array.from([90, 70, 50, 30, 10])
 
@@ -99,4 +99,8 @@ it('keeps the large TT profile off small screens and limits it to four seconds a
   expect(allowTvProfile({ lastCheck, elapsedS: 300 }, 1024, 480)).toBe(false)
   expect(allowTvProfile({ lastCheck, elapsedS: 303.9 }, 1280, 720)).toBe(true)
   expect(allowTvProfile({ lastCheck, elapsedS: 304 }, 1280, 720)).toBe(false)
+})
+
+it('counts down to the actual finish even within the last metre', () => {
+  expect([1300, 1000, 987.4, 25, .01, 0, -.1].map(tvDistance)).toEqual(['1.3 km', '1.0 km', '988 m', '25 m', '1 m', '0 m', '0 m'])
 })

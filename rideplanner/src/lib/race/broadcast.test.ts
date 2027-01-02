@@ -1,3 +1,4 @@
+import { CELL_M } from './course'
 import { describe, expect, it } from 'vitest'
 import { broadcastLineAlert, groupLabels, raceBroadcast } from './broadcast'
 import { racerPositions, raceGroupInCameraRange } from './race-view'
@@ -54,6 +55,15 @@ describe('raceBroadcast', () => {
       { id: 11, label: 'chase', size: 2, gapToLeadS: 20, gapToPlayerS: -30, isPlayer: false, jerseys: [], favorites: false },
       { id: 12, label: 'peloton', size: 3, gapToLeadS: 50, gapToPlayerS: 0, isPlayer: true, jerseys: [], favorites: false },
     ])
+  })
+
+  it('tracks the gradient under each group independently on both sides of a summit', () => {
+    const race = makeRace(views)
+    race.course.grade = new Float32Array(1001)
+    race.course.grade[6000 / CELL_M] = -.08342
+    race.course.grade[5900 / CELL_M] = .1242
+    race.course.grade[5800 / CELL_M] = .0678
+    expect(raceBroadcast(race)?.groups.map(group => group.gradePct)).toEqual([-8.3, 12.4, 6.8])
   })
 
   it('keeps each jersey with the simulated group that contains its wearer', () => {

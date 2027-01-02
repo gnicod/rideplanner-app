@@ -4,10 +4,30 @@ import { groundProfile, type REGIONAL_GROUND } from './regional-ground'
 
 type Pattern = (typeof REGIONAL_GROUND)[keyof typeof REGIONAL_GROUND]['pattern']
 
+// The dark facet is a sheltered gully. Break it into seams with the
+// existing mineral and tuft samples. A ledge catches light above the
+// steeper face. Keep all marks in terrain coordinates, before snow.
+const outcrops = `
+    float fold = .55*mass.g + .32*rock.g + .13*tuft.g;
+    float cleft = 1.-smoothstep(.29,.48,fold);
+    float ribs = smoothstep(.48,.73,fold+.14*ledge);
+    float bank = smoothstep(.022,.17,vField.w);
+    stone *= vec3(1.) + vec3(.54,.44,.30)*ribs - vec3(.68,.62,.44)*cleft;
+    m = mix(m,max(m,.44+.51*ribs),bank);
+    // Cooler turf follows the same sheltered folds as the mineral seams.
+    // Seed heads pick out the dry shoulders, breaking up broad yellow areas
+    // without an extra texture or a screen-space noise pattern.
+    float grass = smoothstep(.38,.66,.42*mass.r+.26*rock.r+.21*fold+.11*tuft.r);
+    vec3 meadow = mix(vec3(.43,.64,.84),vec3(1.05,1.02,.92),grass);
+    meadow += vec3(-.25,-.11,.12)*cleft + vec3(.12,.055,-.05)*ribs*(tuft.a-.35);
+    base *= mix(meadow,vec3(1.),bank);
+    turf *= meadow;`
+
 // The atlas replaces the generic land wash. All three samples are
 // independent, so the GPU can filter the three scales together.
 const patterns: Record<Pattern, string> = {
   alpine: `
+    ${outcrops}
     m = max(m, grade * (.35 + .57 * shale));
     turf = mix(turf, accent, .22 * ledge * grade);`,
   pasture: `
@@ -28,6 +48,7 @@ const patterns: Record<Pattern, string> = {
     turf*=mix(vec3(1.),parcel,plot*.8);
     m *= .28 + .72 * grade;`,
   chalk: `
+    ${outcrops}
     m = max(m, grade * (.56 + .4 * shale));
     turf = mix(turf, accent, .22 * drypatch);`,
   moor: `
@@ -76,6 +97,7 @@ const patterns: Record<Pattern, string> = {
     turf = mix(turf,accent,.61*smoothstep(.59,.71,tuft.r*.56+rock.r*.44));
     m = max(m,.67*grade*shale);`,
   glacier: `
+    ${outcrops}
     m = max(m,.85*grade);
     turf = mix(turf,accent,.38*ledge*(1.-grade));`,
   karst: `
@@ -126,6 +148,15 @@ export function paintHillsides(land: THREE.MeshLambertMaterial, id: string) {
         '#include <begin_vertex>',
         `#include <begin_vertex>
       vField=vec4(position,1.-normal.y);
+      ${profile.pattern === 'alpine' || profile.pattern === 'chalk' || profile.pattern === 'glacier' ? `
+      // The stage paint marks the grazed banks. Preserve them on steep
+      // approaches, letting stone take over again on near-vertical cuts.
+      // Adjust only the material blend, leaving the lighting normal alone.
+      #ifdef USE_COLOR
+        float pasture = smoothstep(.018,.145,color.g-max(color.r,color.b));
+        float shelf = 1.-smoothstep(.23,.42,vField.w);
+        vField.w *= 1.-.94*pasture*shelf;
+      #endif` : ''}
       vBrush.xy=mat2(.004,-.006,.005,.004)*(position.xz+vec2(-.21,.23)*position.y)*fieldScale;
       vBrush.zw=(position.xz*.107+vec2(.036,.018)*position.y)*fieldScale;`,
       )
@@ -174,4 +205,81 @@ export function paintHillsides(land: THREE.MeshLambertMaterial, id: string) {
       )
   }
   return tex
+}
+
+/**
+ * Scenic ribbons run along +X. When looking back down the road, overlapping
+ * hills are submitted far to near. Resolve their depth first so that only
+ * the visible surface pays for regional paint, light and ground contacts.
+ */
+export function backSlopeDepth(ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>) {
+  const land = ground.material
+  const depth = new THREE.Mesh(ground.geometry, new THREE.MeshBasicMaterial({
+    colorWrite: false, side: land.side, fog: false, toneMapped: false,
+  }))
+  depth.name = 'back-slope-depth'
+  depth.renderOrder = ground.renderOrder - 1 / 1024
+  depth.matrixAutoUpdate = false
+  // The parent clips the shared index buffer before Three visits this
+  // child. Don't repeat its tile scan or upload a second geometry.
+  depth.intersectsFrustum = view => {
+    if (!(view instanceof THREE.Frustum) || !ground.geometry.drawRange.count ||
+        !land.visible || !land.depthWrite || land.transparent || land.wireframe) return false
+    const forward = view.planes[5].normal
+    // Steep aerial views typically shade a single layer already.
+    return forward.x < -.15 && Math.abs(forward.y) < .38
+  }
+  ground.add(depth)
+  return () => {
+    depth.removeFromParent()
+    depth.material.dispose()
+  }
+}
+
+/** Bake diffuse shelter into the existing terrain colours at construction.
+ * Opposing elevation angles cancel on a plane, even though the columns
+ * spread out from metres at the shoulder to hundreds of metres on a ridge.
+ * Preserve the same shelter when the season repaints a grass vertex.
+ */
+export function shadeValleys(positions: Float64Array, colours: Float32Array, offsets: readonly number[], grass: [number, number][]) {
+  const columns = offsets.length
+  const stride = 3 * columns
+  function rise(a: number, b: number) {
+    const x = positions[b] - positions[a]
+    const y = positions[b + 1] - positions[a + 1]
+    const z = positions[b + 2] - positions[a + 2]
+    return y / Math.sqrt(Math.max(.0001, x * x + y * y + z * z))
+  }
+  // Sample along the hillside over 15 metres in each direction and
+  // across the slope at the two real neighbouring terrain vertices.
+  let repaint = 0
+  for (let row = stride * 3; row < positions.length - stride * 3; row += stride) {
+    for (let j = 1; j < columns - 1; j++) {
+      const d = Math.abs(offsets[j])
+      if (d < 7 || d > 600) continue
+      const k = row + 3 * j
+      const across = rise(k, k - 3) + rise(k, k + 3)
+      const along = rise(k, k - stride * 3) + rise(k, k + stride * 3)
+      // A broad valley floor can be locally flat. Look up to 60 m
+      // along the valley and one more column up each side for its rim.
+      // Keep local crests clear and take the stronger occlusion only,
+      // so a narrow gully isn't darkened twice.
+      const local = .56 * across + .44 * along
+      if (local < -.08) continue
+      let hollow = local
+      if (local < .8 && j > 1 && j < columns - 2 && row >= 12 * stride && row < positions.length - 12 * stride) {
+        const walls = rise(k, k - 6) + rise(k, k + 6)
+        const rim = rise(k, k - stride * 12) + rise(k, k + stride * 12)
+        hollow = Math.max(local, .38 * walls + .26 * rim)
+      }
+      if (hollow <= 0) continue
+      const shade = 1 - .34 * Math.min(1, hollow)
+      colours[k] *= shade
+      colours[k + 1] *= shade
+      colours[k + 2] *= shade
+      // Grass is recorded in vertex order by the ribbon builder.
+      while (repaint < grass.length && grass[repaint][0] * 3 < k) repaint++
+      if (repaint < grass.length && grass[repaint][0] * 3 === k) grass[repaint][1] *= shade
+    }
+  }
 }

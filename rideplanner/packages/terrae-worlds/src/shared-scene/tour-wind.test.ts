@@ -72,10 +72,18 @@ describe('race flags', () => {
     const mesh = group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
     const { position, fly, cut, color } = mesh.geometry.attributes
     for (const attr of [fly, cut, color]) expect(attr.count).toBe(position.count)
+    // The hoist and the fly edge keep their dye. Only tension near
+    // the ties darkens, without an extra texture or camera mesh.
+    for (let j = 0; j < 5; j++) {
+      expect(color.getX(j * 15)).toBe(1)
+      expect(color.getX(j * 15 + 14)).toBe(1)
+      expect(color.getX(j * 15 + 3)).toBeLessThan(1)
+    }
     // Paris hangs from the crossbar, leaving its lower hem free.
     for (let i = position.count - 70; i < position.count - 60; i++) {
       expect(fly.getX(i)).toBe(0)
       expect(position.getY(i)).toBe(6)
+      expect(color.getX(i)).toBe(1)
     }
     const compile = (m: THREE.Material) => {
       const sh = { uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <map_fragment>' }

@@ -1,10 +1,11 @@
+import { shoeLighting, type soleShade } from './sole-shade'
 import * as THREE from 'three'
 
-// One 144 KiB linear luminance tile for the entire stage. The first 30 cm
+// Two 144 KiB tiles share one texture. The first 30 cm
 // face the street. Instance colour supplies the local stone and its patina.
 export function pavingTile() {
   const size = 384
-  const pixels = new Uint8Array(size * size)
+  const pixels = new Uint8Array(size * size * 2)
   let seed = 2077
   function noise() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -28,6 +29,9 @@ export function pavingTile() {
       let level = stone + grain
       if (edge === 0) level *= .46 + .25 * noise()
       else if (edge === 1) level += u === 1 || v === 1 ? 25 : -21
+      // Keep plain stone in the second row of the atlas. The shorter
+      // four-metre slabs would otherwise repeat a drain at every joint.
+      pixels[size * size + y * size + x] = Math.min(255, level)
       // The iron cover sits behind the kerb, clear of the vertical face.
       if (x >= 128 && x < 166 && y >= 36 && y < 60) {
         const rim = Math.min(x - 128, 165 - x, y - 36, 59 - y)
@@ -37,7 +41,8 @@ export function pavingTile() {
       pixels[y * size + x] = Math.min(255, level)
     }
   }
-  const tile = new THREE.DataTexture(pixels, size, size, THREE.RedFormat)
+  const tile = new THREE.DataTexture(pixels, size, size * 2, THREE.RedFormat)
+  tile.wrapS = THREE.RepeatWrapping
   tile.generateMipmaps = true
   tile.magFilter = THREE.LinearFilter
   tile.minFilter = THREE.LinearMipmapLinearFilter
@@ -60,7 +65,7 @@ export function pavingModel() {
 
 export function pavingStones(
   material: THREE.MeshLambertMaterial,
-  contact: { texture: THREE.Texture; centre: THREE.Vector2; span: number },
+  contact: { texture: THREE.Texture; centre: THREE.Vector2; span: number; soles: ReturnType<typeof soleShade> },
 ) {
   const tile = pavingTile()
   const prev = material.onBeforeCompile
@@ -68,6 +73,7 @@ export function pavingStones(
   material.customProgramCacheKey = () => key + '|village-paving'
   material.onBeforeCompile = (sh, r) => {
     prev.call(material, sh, r)
+    shoeLighting(sh, contact.soles, contact.span)
     sh.uniforms.stoneTile = { value: tile }
     sh.uniforms.walkShade = { value: contact.texture }
     sh.uniforms.walkCentre = { value: contact.centre }
@@ -77,11 +83,21 @@ export function pavingStones(
       #ifdef USE_INSTANCING
         slab = instanceMatrix * slab;
       #endif
-      vWalk = vec4(uv, (slab.xz - walkCentre) / ${contact.span.toFixed(1)});`)
+      vec2 stoneUV = uv;
+      #ifdef USE_INSTANCING
+        // A 12.65 m city slab spans two ordinary village panels.
+        bool wide = length(instanceMatrix[0].xyz) > 10.;
+        float variant = fract(dot(instanceMatrix[3].xz, vec2(.7293,.4138)));
+        if (variant < .15 || variant > .67) stoneUV.x = 1. - stoneUV.x;
+        if (wide) stoneUV.x *= 2.;
+        stoneUV.y = (clamp(stoneUV.y, .00131, .99869) + ((wide || variant > .29) ? 1. : 0.)) * .5;
+      #endif
+      vWalk = vec4(stoneUV, (slab.xz - walkCentre) / ${contact.span.toFixed(1)});`)
     sh.fragmentShader = 'uniform sampler2D stoneTile, walkShade; varying vec4 vWalk;\n' +
       sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float occlusion = texture2D(walkShade, vWalk.zw + .5).r *
         (1. - smoothstep(.13, .24, dot(vWalk.zw, vWalk.zw)));
+      occlusion = max(occlusion, shoeShade(vWalk.zw));
       diffuseColor.rgb *= texture2D(stoneTile, vWalk.xy).r *
         (1. - occlusion * vec3(.91,.83,.69));`)
   }

@@ -200,6 +200,39 @@ describe('Grand Tour rendering', () => {
     }
   })
 
+  it('retains a multi-band selection until any caster changes, including in the last partial band', () => {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 35)
+    const colours = new THREE.InstancedBufferAttribute(new Float32Array(35 * 3), 3)
+    const target = new THREE.InstancedBufferAttribute(new Float32Array(36 * 3).fill(-1), 3)
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i / 10, 0, 0))
+      colours.setXYZ(i, i, 0, 0)
+    }
+    const page = new CameraInstances()
+    const view = look(0)
+    function read(skip: number) {
+      page.update(mesh, view, { intersectsBox: box => Math.round((box.min.x + box.max.x) * 5) !== skip })
+      page.copy(colours, target, 1)
+      expect(target.getX(0)).toBe(-1)
+      expect(Array.from({ length: page.count }, (_, i) => target.getX(i + 1)))
+        .toEqual(Array.from({ length: mesh.count }, (_, i) => i).filter(i => i !== skip))
+    }
+    read(33)
+    const revision = page.revision
+    read(33)
+    expect(page.revision).toBe(revision)
+    read(34)
+    expect(page.revision).toBeGreaterThan(revision)
+    read(15)
+    read(16)
+    mesh.count = 2
+    read(0)
+    mesh.count = 0
+    read(-1)
+    mesh.count = 35
+    read(-1)
+  })
+
   it('keeps free ride instance order on equal-size selections, transforms and tile changes', () => {
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 16)
     for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(3 * i, 0, 0))

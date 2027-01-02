@@ -82,7 +82,6 @@ function roadBikeChassisParts(): Array<[Tpl, string]> {
   const WF = v3(0.585, 0.34, 0)
   const frame = '#cfd4dc'
   const dark = '#24272d'
-  const rim = '#282b32'
   const parts: Array<[Tpl, string]> = [
     // Aero carbon frame with dropped seatstays, bladed fork, chainring & bidon
     [tube(ST, HT, 0.016, 1.35, 0.8, 0.019), frame], [tube(BB, HB, 0.025, 1.5, 0.76, 0.022), frame],
@@ -101,12 +100,8 @@ function roadBikeChassisParts(): Array<[Tpl, string]> {
     [tube(v3(-0.25, 0.964, 0), v3(-0.098, 0.966, 0), 0.045, 0.36, 0.95, 0.018), dark],
     [tube(HT, v3(0.545, 0.862, 0), 0.015, 1.25, 0.95), dark],
     [poseT(new THREE.CylinderGeometry(0.013, 0.013, 0.41, 5, 1, true), 0.545, 0.862, 0, Math.PI / 2, 0, 0, 1.45, 1, 0.8), dark],
-    // Deep-section carbon aero rims + tyres + silver disc brake rotors
-    [tpl(new THREE.TorusGeometry(0.325, 0.017, 3, 13), new THREE.Matrix4().makeTranslation(WR.x, WR.y, WR.z)), '#1d1f24'],
-    [poseT(new THREE.TorusGeometry(0.292, 0.026, 3, 13), WR.x, WR.y, WR.z, 0, 0, 0, 1, 1, 0.46), rim],
+    // Rotors. The tyre and rim share a continuous section below.
     [poseT(new THREE.CylinderGeometry(0.068, 0.068, 0.004, 6), WR.x, WR.y, -0.038, Math.PI / 2, 0, 0), '#c3c7cf'],
-    [tpl(new THREE.TorusGeometry(0.325, 0.017, 3, 13), new THREE.Matrix4().makeTranslation(WF.x, WF.y, WF.z)), '#1d1f24'],
-    [poseT(new THREE.TorusGeometry(0.292, 0.026, 3, 13), WF.x, WF.y, WF.z, 0, 0, 0, 1, 1, 0.46), rim],
     [poseT(new THREE.CylinderGeometry(0.068, 0.068, 0.004, 6), WF.x, WF.y, -0.038, Math.PI / 2, 0, 0), '#c3c7cf'],
   ]
   for (const z of [-1, 1]) {
@@ -121,83 +116,165 @@ function roadBikeChassisParts(): Array<[Tpl, string]> {
   return parts
 }
 
-function seatedHeadParts(): Array<[Tpl, string]> {
-  return [
-    [tpl(new THREE.IcosahedronGeometry(0.102, 0), at(0.464, 1.5, 0, 1.04, 1, 0.94)), '#e0ae8c'],
-    [poseT(new THREE.SphereGeometry(0.128, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.56), 0.452, 1.524, 0, 0, 0, -0.22, 1.44, 0.88, 1.03), '#ffffff'],
-    [poseT(new THREE.ConeGeometry(0.085, 0.14, 5, 1, true), 0.328, 1.545, 0, 0, 0, 1.42, 0.65, 1, 0.96), '#ffffff'],
-    [poseT(new THREE.BoxGeometry(0.042, 0.04, 0.196), 0.564, 1.502, 0, 0, 0, -0.14), '#1b2634'],
+// Sweep a section along the spine or helmet. Seated and standing riders
+// must emit the same corners in the same order for climbPose. White pieces
+// take the per-rider colour. All the trim stays inside the same draw.
+type Point = [number, number, number]
+function panels(rows: Point[][], paint: (row: number, panel: number) => string): Array<[Tpl, string]> {
+  const groups = new Map<string, number[]>()
+  for (let i = 1; i < rows.length; i++) {
+    for (let j = 1; j < rows[i].length; j++) {
+      const colour = paint(i - 1, j - 1)
+      let positions = groups.get(colour)
+      if (!positions) groups.set(colour, (positions = []))
+      const a = rows[i - 1][j - 1], b = rows[i - 1][j]
+      const c = rows[i][j], d = rows[i][j - 1]
+      positions.push(...a, ...b, ...d, ...b, ...c, ...d)
+    }
+  }
+  return Array.from(groups, ([colour, positions]) => [new Float32Array(positions), colour])
+}
+
+// Sweep one continuous rim and tyre section. Twenty stations put both
+// hubs exactly 34 cm above the contact patch. The seam closes on vertex
+// zero so indexing can share it in the colour and shadow passes.
+function wheel(x: number) {
+  const section = [[.268, -.006], [.316, -.014], [.34, 0], [.316, .014], [.268, .006], [.268, -.006]]
+  const rows = section.map(([r, z]) => Array.from({ length: 21 }, (_, j): Point => {
+    const angle = j % 20 * Math.PI / 10
+    return [x + r * Math.sin(angle), .34 - r * Math.cos(angle), z]
+  }))
+  return panels(rows, i => i === 1 || i === 2 ? '#1d1f24' : '#30343c')
+}
+
+function jersey(hip: THREE.Vector3, sh: THREE.Vector3) {
+  const axis = sh.clone().sub(hip)
+  const length = axis.length()
+  axis.normalize()
+  const point = (t: number, back: number, side: number): Point => [
+    hip.x + length * t * axis.x - back * axis.y,
+    hip.y + length * t * axis.y + back * axis.x,
+    side,
   ]
+  // Leave the number panel clear between the waist and shoulder blades.
+  const sections = [
+    [.045, .106, .132], [.145, .125, .148], [.168, .124, .148],
+    [.36, .104, .14], [.67, .134, .179], [.87, .125, .196],
+    [.975, .084, .175], [1.01, .046, .044],
+  ]
+  const rows = sections.map(([t, depth, width]) => Array.from({ length: 13 }, (_, j) => {
+    const angle = j % 12 * Math.PI / 6
+    return point(t, depth * Math.cos(angle), width * Math.sin(angle))
+  }))
+  const parts = panels(rows, i => i === 1 ? '#242939' : '#ffffff')
+  // Three rounded pockets. Their tops follow the curve of the waist,
+  // with a small reflective tab on the centre pocket.
+  for (const pocket of [-1, 0, 1]) {
+    const pockets = [[.175, .12], [.212, .14], [.304, .13], [.327, .13], [.341, .096]].map(([t,depth]) =>
+      [-1, 0, 1].map(edge => {
+        const angle = .62 * pocket + .30 * edge
+        return point(t, (depth - Math.abs(edge) * .007) * Math.cos(angle), .153 * Math.sin(angle))
+      }))
+    parts.push(...panels(pockets, i => i === 3 ? '#242939' : i === 2 && pocket === 0 ? '#e5ecee' : '#ffffff'))
+  }
+  return parts
+}
+
+function helmet(x: number, y: number, angle: number) {
+  const cs = Math.cos(angle), sn = Math.sin(angle)
+  // Tail lip, four exhaust ports, crown and brow. The narrow end rings
+  // close the shell around the head without a cone projecting through it.
+  const sections = [
+    [-.123, .012, .009, .077], [-.153, .033, .018, .087],
+    [-.124, .036, .064, .098], [-.062, .032, .102, .116],
+    [.025, .025, .112, .123], [.107, .026, .078, .094], [.138, .023, .017, .051],
+  ]
+  const ribs = [-1.86, -1.32, -1.06, -.68, -.42, -.16, .16, .42, .68, 1.06, 1.32, 1.86]
+  const rows = sections.map(([u, base, height, width]) => ribs.map((a): Point => {
+    const v = base + height * Math.cos(a)
+    return [x + cs * u - sn * v, y + sn * u + cs * v, width * Math.sin(a)]
+  }))
+  return panels(rows, (i, j) => {
+    if (!i) return '#262c39'
+    if (i < 5 && (j === 2 || j === 4 || j === 6 || j === 8)) return '#151c2a'
+    return '#ffffff'
+  })
+}
+
+function headParts(standing: boolean): Array<[Tpl, string]> {
+  const x = standing ? .585 : .464, y = standing ? 1.525 : 1.5
+  const tilt = standing ? -.24 : -.14
+  return [
+    [tpl(new THREE.SphereGeometry(.102, 8, 4), at(x, y, 0, 1.04, 1, .94)), '#e0ae8c'],
+    ...helmet(x, y, tilt),
+    [poseT(new THREE.BoxGeometry(.042, .04, .196), x + .1, y + .002, 0, 0, 0, tilt), '#1b2634'],
+  ]
+}
+
+// Smooth the rims, fabric, helmet and limbs. The material boundaries and
+// the rigid bicycle keep their creases. Matching normals let the existing
+// indexer reuse the shared corners without changing the morph order.
+function riderSurface(parts: Array<[Tpl, string]>, start = 0) {
+  const geometry = merged(parts)
+  const { position, normal, color } = geometry.attributes
+  const sums = new Map<string, THREE.Vector3>()
+  const corners: THREE.Vector3[] = []
+  const n = new THREE.Vector3()
+  for (let i = start; i < position.count; i++) {
+    const key = position.getX(i) + '/' + position.getY(i) + '/' + position.getZ(i) + '/' +
+      color.getX(i) + '/' + color.getY(i) + '/' + color.getZ(i)
+    let sum = sums.get(key)
+    if (!sum) sums.set(key, (sum = new THREE.Vector3()))
+    sum.add(n.fromBufferAttribute(normal, i))
+    corners.push(sum)
+  }
+  for (const v of sums.values()) v.normalize()
+  corners.forEach((v, i) => { if (v.lengthSq() > .5) normal.setXYZ(start + i, v.x, v.y, v.z) })
+  return geometry
 }
 
 export function seatedHeadGeometry(): THREE.BufferGeometry {
-  return merged(seatedHeadParts()).translate(-0.432, -1.452, 0)
+  return riderSurface(headParts(false)).translate(-.432, -1.452, 0)
 }
 
-/** A stylized low-poly rider and aero road bike (~750 triangles): pure white (#ffffff) parts take the team kit colour */
 export function lightRiderGeometry(separateHead = false): THREE.BufferGeometry {
-  const dark = '#24272d'
-  const waist = new THREE.Vector3().lerpVectors(HIP, SH, 0.38)
-  const parts: Array<[Tpl, string]> = [
-    ...roadBikeChassisParts(),
-    // Sculpted jersey (#ffffff: takes the team kit colour), 3-pocket back pouch, bib pelvis, head, aero helmet & shield glasses
-    [tpl(new THREE.CylinderGeometry(0.146, 0.132, 1, 6, 1, true), new THREE.Matrix4().compose(new THREE.Vector3().addVectors(HIP, waist).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3().subVectors(waist, HIP).normalize()), v3(0.76, HIP.distanceTo(waist), 1.12))), '#ffffff'],
-    [tpl(new THREE.CylinderGeometry(0.174, 0.146, 1, 6), new THREE.Matrix4().compose(new THREE.Vector3().addVectors(waist, SH).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3().subVectors(SH, waist).normalize()), v3(0.8, waist.distanceTo(SH), 1.22))), '#ffffff'],
-    [poseT(new THREE.BoxGeometry(0.145, 0.05, 0.205), HIP.x + 0.062, HIP.y + 0.145, 0, 0, 0, 0.67), '#ffffff'],
-    [tpl(new THREE.IcosahedronGeometry(0.142, 0), at(HIP.x, HIP.y, 0, 1.08, 0.91, 1.16)), '#1b1e24'],
-    [tube(SH, v3(0.432, 1.452, 0), 0.054, 1, 1, 0.048), '#e0ae8c'],
-    ...(separateHead ? [] : seatedHeadParts()),
-  ]
-  for (const z of [-1, 1]) {
-    const s = v3(SH.x, SH.y, 0.188 * z)
-    const hand = v3(0.642, 0.895, 0.205 * z)
-    const [ex, ey] = ik2(s.x, s.y, hand.x, hand.y, 0.3, 0.29, -1)
-    const el = v3(ex, ey, 0.226 * z)
-    const sleeveEnd = new THREE.Vector3().lerpVectors(s, el, 0.65)
-    parts.push(
-      [tpl(new THREE.IcosahedronGeometry(0.072, 0), at(SH.x, SH.y, 0.172 * z)), '#ffffff'],
-      [tube(s, sleeveEnd, 0.054, 1, 1, 0.047), '#ffffff'],
-      [tube(sleeveEnd, el, 0.045, 1, 1, 0.041), '#e0ae8c'],
-      [tube(el, hand, 0.04, 1, 1, 0.032), '#e0ae8c'],
-      [tpl(new THREE.IcosahedronGeometry(0.034, 0), at(hand.x + 0.01, hand.y, hand.z, 1.2, 0.85, 0.9)), dark],
-    )
-  }
-  return merged(parts)
+  return roadRider(false, separateHead)
 }
 
-/** Out-of-the-saddle rider and aero bike: hips forward/up, hands over the hoods */
 export function standingRiderGeometry(): THREE.BufferGeometry {
-  const dark = '#24272d'
-  const sh = v3(0.45, 1.42, 0)
-  const hip = STANDING_HIP
-  const waist = new THREE.Vector3().lerpVectors(hip, sh, 0.38)
-  const parts: Array<[Tpl, string]> = [
-    ...roadBikeChassisParts(),
-    [tpl(new THREE.CylinderGeometry(0.146, 0.132, 1, 6, 1, true), new THREE.Matrix4().compose(new THREE.Vector3().addVectors(hip, waist).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3().subVectors(waist, hip).normalize()), v3(0.76, hip.distanceTo(waist), 1.12))), '#ffffff'],
-    [tpl(new THREE.CylinderGeometry(0.174, 0.146, 1, 6), new THREE.Matrix4().compose(new THREE.Vector3().addVectors(waist, sh).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3().subVectors(sh, waist).normalize()), v3(0.8, waist.distanceTo(sh), 1.22))), '#ffffff'],
-    [poseT(new THREE.BoxGeometry(0.145, 0.05, 0.205), hip.x + 0.062, hip.y + 0.145, 0, 0, 0, 0.67), '#ffffff'],
-    [tpl(new THREE.IcosahedronGeometry(0.142, 0), at(hip.x + 0.01, hip.y, 0, 1.08, 0.82, 1.16)), '#1b1e24'],
-    [tube(sh, v3(0.548, 1.482, 0), 0.054, 1, 1, 0.048), '#e0ae8c'],
-    [tpl(new THREE.IcosahedronGeometry(0.102, 0), at(0.585, 1.525, 0, 1.04, 1, 0.94)), '#e0ae8c'],
-    [poseT(new THREE.SphereGeometry(0.128, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.56), 0.57, 1.55, 0, 0, 0, -0.32, 1.44, 0.88, 1.03), '#ffffff'],
-    [poseT(new THREE.ConeGeometry(0.085, 0.14, 5, 1, true), 0.448, 1.57, 0, 0, 0, 1.32, 0.65, 1, 0.96), '#ffffff'],
-    [poseT(new THREE.BoxGeometry(0.042, 0.04, 0.196), 0.684, 1.522, 0, 0, 0, -0.24), '#1b2634'],
-  ]
+  return roadRider(true, false)
+}
+
+function roadRider(standing: boolean, separateHead: boolean) {
+  const hip = standing ? STANDING_HIP : HIP
+  const sh = standing ? v3(.45, 1.42, 0) : SH
+  const neck = standing ? v3(.548, 1.482, 0) : v3(.432, 1.452, 0)
+  const parts = roadBikeChassisParts()
+  const start = parts.reduce((total, [p]) => total + p.length / 3, 0)
+  parts.push(
+    ...wheel(-.41), ...wheel(.585),
+    ...jersey(hip, sh),
+    [tpl(new THREE.IcosahedronGeometry(.142, 1), at(hip.x, hip.y, 0, 1.08, .82, 1.16)), '#1b1e24'],
+    [tube(sh, neck, .054, 1, 1, .048), '#e0ae8c'],
+  )
+  if (!separateHead) parts.push(...headParts(standing))
   for (const z of [-1, 1]) {
-    const s = v3(sh.x, sh.y, 0.188 * z)
-    const hand = v3(0.642, 0.895, 0.205 * z)
-    const [ex, ey] = ik2(s.x, s.y, hand.x, hand.y, 0.3, 0.29, -1)
-    const el = v3(ex, ey, 0.226 * z)
-    const sleeveEnd = new THREE.Vector3().lerpVectors(s, el, 0.65)
+    const s = v3(sh.x, sh.y, .188 * z)
+    const hand = v3(.642, .895, .205 * z)
+    const [ex, ey] = ik2(s.x, s.y, hand.x, hand.y, .3, .29, -1)
+    const el = v3(ex, ey, .226 * z)
+    const cuff = new THREE.Vector3().lerpVectors(s, el, .58)
+    const sleeveEnd = new THREE.Vector3().lerpVectors(s, el, .65)
     parts.push(
-      [tpl(new THREE.IcosahedronGeometry(0.072, 0), at(sh.x, sh.y, 0.172 * z)), '#ffffff'],
-      [tube(s, sleeveEnd, 0.054, 1, 1, 0.047), '#ffffff'],
-      [tube(sleeveEnd, el, 0.045, 1, 1, 0.041), '#e0ae8c'],
-      [tube(el, hand, 0.04, 1, 1, 0.032), '#e0ae8c'],
-      [tpl(new THREE.IcosahedronGeometry(0.034, 0), at(hand.x + 0.01, hand.y, hand.z, 1.2, 0.85, 0.9)), dark],
+      [tpl(new THREE.SphereGeometry(.068, 8, 4), at(sh.x - .008, sh.y - .008, .173 * z, 1, .95, .96)), '#ffffff'],
+      [tube(s, cuff, .056, 1, 1, .049), '#ffffff'],
+      [tube(cuff, sleeveEnd, .049, 1, 1, .047), '#e5ecee'],
+      [tube(sleeveEnd, el, .045, 1, 1, .041), '#e0ae8c'],
+      [tube(el, hand, .04, 1, 1, .032), '#e0ae8c'],
+      [tpl(new THREE.IcosahedronGeometry(.034, 0), at(hand.x + .01, hand.y, hand.z, 1.2, .85, .9)), '#24272d'],
     )
   }
-  return merged(parts)
+  return riderSurface(parts, start)
 }
 
 export interface Traffic {

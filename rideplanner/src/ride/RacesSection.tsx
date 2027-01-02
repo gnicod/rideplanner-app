@@ -1,5 +1,6 @@
+import { seriesPreview } from './series-preview'
 import { WorldsPanel } from './WorldChampionships'
-import { SeriesCard, seriesPreview } from './RaceCard'
+import { SeriesCard } from './RaceCard'
 import { DurationLimit } from './DurationLimit'
 import { segmentSpeed, riderFrom } from '../lib/ride-time'
 import { useEffect, useMemo, useState } from 'react'

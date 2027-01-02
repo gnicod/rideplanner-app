@@ -98,6 +98,7 @@ void main() {
  * world; `horizon` takes the scene's fog colour every frame, so the flats sit in whatever light the ride has.
  */
 export function paintedBackdrop(layers: BackdropLayer[], baseY: number, sunAz = -0.8): THREE.Group {
+  const ends: number[] = []
   const pos: number[] = []
   const col: number[] = []
   const fade: number[] = []
@@ -217,6 +218,8 @@ export function paintedBackdrop(layers: BackdropLayer[], baseY: number, sunAz = 
         fade.push(.57 * L.haze + (1 - .57 * L.haze) * .69 * low * low)
       }
     }
+    // Roughly eight degrees of arc, even on a partial ring.
+    const span = Math.max(1, Math.round(steps * (Math.PI * 2 / 45) / (a1 - a0)))
     for (let i = 0; i < steps; i++) {
       const A = rows[i]
       const B = rows[i + 1]
@@ -224,6 +227,7 @@ export function paintedBackdrop(layers: BackdropLayer[], baseY: number, sunAz = 
         tri(A[j - 1], B[j - 1], B[j])
         tri(A[j - 1], B[j], A[j])
       }
+      if ((i + 1) % span === 0 || i + 1 === steps) ends.push(fade.length)
     }
   }
   const geo = new THREE.BufferGeometry()
@@ -232,16 +236,71 @@ export function paintedBackdrop(layers: BackdropLayer[], baseY: number, sunAz = 
   geo.setAttribute('fade', new THREE.Float32BufferAttribute(fade, 1))
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...RANGE_WEATHER, horizon: { value: new THREE.Color('#a9cdf2') } }, side: THREE.DoubleSide })
   const mesh = new THREE.Mesh(geo, mat)
+  const clip = clipHorizon(geo, ends)
+  // Opaque hills, buildings and trees can hide most of the painted
+  // layers. Let them write depth first, before the sky at .25.
+  mesh.renderOrder = .21
   mesh.frustumCulled = false
   mesh.name = 'painted backdrop'
   mesh.userData.hide = 'backdrop'
   mesh.onBeforeRender = (_r, scene, camera) => {
     mesh.position.set(camera.position.x, baseY, camera.position.z)
     mesh.updateMatrixWorld()
+    clip(camera, mesh.matrixWorld)
     const fog = scene.fog as THREE.Fog | null
     if (fog) mat.uniforms.horizon.value.copy(fog.color)
   }
   const group = new THREE.Group()
   group.add(mesh)
   return group
+}
+
+// The horizon follows the camera, so its world bounds change even on a
+// straight road. Test short spans in *model* space, including every lower
+// row of each folded spur. Keep the original triangle order across layers
+// and the seam of the ring. A camera cut only changes the index list.
+function clipHorizon(geometry: THREE.BufferGeometry, ends: number[]) {
+  const position = geometry.getAttribute('position')
+  const ArrayType = position.count < 65536 ? Uint16Array : Uint32Array
+  const source = new ArrayType(position.count)
+  const index = new THREE.BufferAttribute(new ArrayType(position.count), 1).setUsage(THREE.DynamicDrawUsage)
+  index.onUpload(() => index.clearUpdateRanges())
+  geometry.setIndex(index)
+  const vertex = new THREE.Vector3()
+  let start = 0
+  const sections = ends.map(end => {
+    const bounds = new THREE.Box3()
+    for (let i = start; i < end; i++) {
+      source[i] = i
+      bounds.expandByPoint(vertex.fromBufferAttribute(position, i))
+    }
+    const indices = source.subarray(start, end)
+    start = end
+    return { bounds, indices, offset: -1 }
+  })
+  const matrix = new THREE.Matrix4()
+  const view = new THREE.Frustum()
+  return (camera: THREE.Camera, world: THREE.Matrix4) => {
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world)
+    view.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth)
+    let offset = 0, first = index.count, end = 0
+    for (const section of sections) {
+      if (!view.intersectsBox(section.bounds)) {
+        section.offset = -1
+        continue
+      }
+      if (section.offset !== offset) {
+        index.array.set(section.indices, offset)
+        section.offset = offset
+        first = Math.min(first, offset)
+        end = offset + section.indices.length
+      }
+      offset += section.indices.length
+    }
+    if (end > first) {
+      index.addUpdateRange(first, end - first)
+      index.needsUpdate = true
+    }
+    geometry.setDrawRange(0, offset)
+  }
 }

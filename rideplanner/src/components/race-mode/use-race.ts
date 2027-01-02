@@ -1,3 +1,6 @@
+import { PassingLanes } from '../../lib/race/passing-lanes'
+import { finishField } from '../../lib/race/finish-field'
+import { PlayerCamera } from '../../lib/race/player-camera'
 import type { SprintPlan } from '../../lib/race/grand-sprints'
 import { readNation } from '../../lib/race/nationality'
 import { nationalChampionships } from '../../lib/race/nationals'
@@ -20,7 +23,7 @@ import { createRace, estimatedRaceFtp, fastForwardToUserStart, hopWheel, runToEn
 import type { RaceWeather } from '../../lib/race/wind'
 import type { RaceFormat } from '../../lib/race/itt'
 import { raceProps, ttProp, type RaceProps } from '../../lib/race/props'
-import { pelotonAudioAt, raceGroupInCameraRange, raceHud, racerPositions, resultLines, type RaceHud, type ResultLine } from '../../lib/race/race-view'
+import { raceHudDeadline, pelotonAudioAt, raceGroupInCameraRange, raceHud, racerPositions, resultLines, type RaceHud, type ResultLine } from '../../lib/race/race-view'
 import type { RadioCueKind } from '../../lib/audio/ambient-synth'
 import { DEFAULT_DIFFICULTY, difficultyOf, type RaceDifficulty } from '../../lib/race/difficulty'
 import { MAX_FTP_W, MIN_FTP_W, scaleFieldToFtp } from '../../lib/race/adaptive-ftp'
@@ -41,8 +44,6 @@ export const FIELD_SIZES = [10, 20, 40] as const
 export const MIXES: PersonalityMix[] = ['balanced', 'climbers', 'sprinters', 'chaos']
 export const TEAMMATES = [0, 2, 4] as const
 
-/** HUD refresh, ms of wall time */
-const HUD_EVERY_MS = 250
 /** The world's rider and the trainer get a new draft factor when it moves this much */
 const DRAFT_EPS = 0.02
 
@@ -93,6 +94,7 @@ export interface RaceStageContext {
 
 /** What the world knows that the race needs: the road's headings, curvature and the weather */
 export interface RaceWorld {
+  raceRoad?: boolean
   grandSprint?: SprintPlan
   headingDeg?: number[]
   curvature?: number[]
@@ -135,6 +137,8 @@ export interface RaceMode {
   stop(): void
   /** For the world (WorldHandle.setRacers): steps the race and returns the racers; null without a race */
   provider: ((usS: number, simDt: number) => readonly RacerPosition[] | null) | null
+  /** Share the world telemetry update without advancing the simulation. */
+  sampleHud(distanceM: number): RaceHud | null
   /** The user's watts now (the power the world rides on) */
   setPower(w: number): void
   /** Hop onto the wheel on the left (-1) or right (1) */
@@ -206,22 +210,23 @@ export function useRace(
   const raceRef = useRef<Race | null>(null)
   const [focusedGroup, setFocusedGroup] = useState<number | null>(null)
   const [armed, setArmed] = useState(false)
+  const cameraControl = useMemo(() => ({ armed, toggle: () => setArmed(v => !v) }), [armed])
   const finishCamera = useRef(false)
   finishCamera.current = armed
   const focusGroupRef = useRef<number | null>(null)
   // The finished race, for the podium props and the results
-  const doneRef = useRef<Race | null>(null)
+  const doneRef = useRef<ReturnType<typeof raceProps> | null>(null)
   const offsetRef = useRef(0)
   const powerRef = useRef(0)
   const draftRef = useRef(1)
   // The world has been told a race is on (its speed cap), since the race started
   const racingSentRef = useRef(false)
   const vmaxRef = useRef(0)
-  const hudAt = useRef(0)
+  const nextHudAt = useRef(0)
   const radio = useRef<RadioPlan | null>(null)
   // The headless finish changes every rider's distance. Keep the last visible
   // bunch for the roll through the arch, independent of the final standings.
-  const roll = useRef<{ at: number; field: RacerPosition[]; winner: number; team: number; line: number } | null>(null)
+  const roll = useRef<{ at: number; sample: ReturnType<typeof finishField>; won: boolean; teamWin: boolean } | null>(null)
   const positions = useRef<RaceRacerPosition[]>([])
   const [countdown, setCountdown] = useState<StartSignal>(null)
   const countdownRef = useRef<StartSignal>(null)
@@ -245,13 +250,16 @@ export function useRace(
     // The user is over the line: the rest of the field rides in at once (headless, 1 s steps)
     const field = positions.current.slice()
     runToEnd(r, 0)
-    doneRef.current = r
+    // The classification is final. Audio, TV and the podium can sample
+    // this same result without sorting the entire field every frame.
+    doneRef.current = raceProps(r, offsetRef.current)
     const lines = resultLines(r)
     const me = lines.find(line => line.isUser)
     const winner = lines.find(line => line.finished && line.position === 1)?.id ?? -1
     const team = r.data.tt || winner < 0 ? -1 : r.data.field.riders[winner].team
-    roll.current = { at: performance.now(), field, winner, team, line: offsetRef.current + r.course.length }
     const teamWin = team >= 0 && team === r.data.field.riders[r.data.userId].team
+    const sample = finishField(field, offsetRef.current + r.course.length, winner, team, r.data.field.riders)
+    roll.current = { at: performance.now(), sample, won: winner === r.data.userId, teamWin }
     // A provisional first across the line can change in a time trial or photo finish.
     if (me?.finished && getSound().director !== 'off') onRadioRef.current?.('urgent', {
       key: me.position === 1 ? 'victory' : teamWin ? 'teamWin' : 'finish', variant: 0, language: i18n.language,
@@ -279,26 +287,21 @@ export function useRace(
 
   const provider = useMemo(() => {
     if (!race && !results) return null
+    const playerCamera = new PlayerCamera()
+    const passing = new PassingLanes()
     return (usS: number, simDt: number): readonly RacerPosition[] | null => {
       const r = raceRef.current
       if (!r) {
         const finish = roll.current
         if (!finish) return null
-        const elapsed = (performance.now() - finish.at) / 1000
-        return finish.field.map(p => {
-          const speed = p.speedMs ?? 0
-          const distanceM = p.distanceM + speed * (1 - Math.exp(-elapsed))
-          if (finish.team < 0 || distanceM < finish.line) return { ...p, distanceM }
-          const crossed = p.distanceM >= finish.line ? 0 : -Math.log1p(-(finish.line - p.distanceM) / speed)
-          const team = doneRef.current?.data.field.riders[p.id]?.team
-          return { ...p, distanceM, reaction: { seconds: elapsed - crossed, won: p.id === finish.winner, teamWin: team === finish.team } }
-        })
+        return finish.sample((performance.now() - finish.at) / 1000)
       }
       // On the start ramp: nobody moves until the go
       if (simDt > 0 && !countdownRef.current) {
         const rider = r.data.riders[r.data.userId]
         const before = r.course.length - rider.d
         const f = step(r, simDt, powerRef.current, usS - offsetRef.current)
+        playerCamera.update(r, f.events, before)
         if (tv.current && f.events.length) director.current?.push(f.events)
         transmit(radio.current?.update(r, f.events, before, getSound().director))
         // The user's air (draft × wind) and speed cap (a wet descent), for the world's physics
@@ -315,22 +318,6 @@ export function useRace(
           return positions.current
         }
       }
-      const now = Date.now()
-      if (now - hudAt.current >= HUD_EVERY_MS) {
-        hudAt.current = now
-        const nextHud = raceHud(r)
-        cameraCue.current = undefined
-        if (!tv.current) director.current = null
-        if (tv.current && nextHud?.broadcast) {
-          director.current ??= createTvDirector(r, stageRef.current?.standingsState)
-          nextHud.card = director.current.frame(nextHud.broadcast, now / 1000)
-          if (nextHud.card?.focus != null && !raceGroupInCameraRange(r, nextHud.card.focus, usS, offsetRef.current)) {
-            nextHud.card = { ...nextHud.card, focus: undefined }
-          }
-          if (nextHud.card) cameraCue.current = { title: nextHud.card.title, group: nextHud.card.focus, duel: nextHud.card.duel }
-        }
-        setHud(nextHud)
-      }
       const focused = focusGroupRef.current
       if (focused !== null) {
         const exists = r.views.some((v) => v.id === focused)
@@ -341,11 +328,18 @@ export function useRace(
         }
       }
       const stream = racerPositions(r, offsetRef.current, positions.current, focusGroupRef.current)
+      if (!r.data.tt) passing.place(stream, usS, simDt)
+      if (stream.length && !r.data.tt && countdownRef.current) stream[0].onGrid = true
       if (finishCamera.current && stream.length && !r.data.tt) stream[0].finishCameraM = offsetRef.current + r.course.length
-      if (tv.current && stream.length && focused === null) {
-        stream[0].cameraCue = approachingRaceLine(r.course.lines, usS - offsetRef.current)
-          ? { title: 'lineApproach' }
-          : cameraCue.current
+      // Leave an explicit group selection alone. During a personal
+      // effort keep the broadcast card but suppress its remote camera.
+      if (stream.length && focusGroupRef.current === null) {
+        if (playerCamera.active) stream[0].playerMoment = true
+        if (tv.current) {
+          stream[0].cameraCue = approachingRaceLine(r.course.lines, usS - offsetRef.current)
+            ? { title: 'lineApproach' }
+            : playerCamera.active ? { title: 'playerAction' } : cameraCue.current
+        }
       }
       return stream
     }
@@ -402,8 +396,8 @@ export function useRace(
         hierarchy: readHierarchy(c.seasonYear ?? currentSeasonYear()),
         worldKits: stageKits(titles.current, c.format ?? 'road', national.current),
         ...(sprint ? { jerseyPalette: sprint.palette } : {}),
-        ...(world?.headingDeg || world?.curvature || world?.grandSprint
-          ? { course: { ...c.course, ...(sprint ? { sprintsAt: sprint.sprintsAt } : {}), ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
+        ...(world?.headingDeg || world?.curvature || world?.grandSprint || world?.raceRoad
+          ? { course: { ...c.course, ...(world.raceRoad ? { raceRoad: true } : {}), ...(sprint ? { sprintsAt: sprint.sprintsAt } : {}), ...(world.headingDeg ? { headingDeg: world.headingDeg } : {}), ...(world.curvature ? { curvature: world.curvature } : {}) } }
           : {}),
         ...(world?.weather ? { weather: world.weather } : {}),
         ...(hasRanks ? { ucrRanks: ranks } : {}),
@@ -427,6 +421,7 @@ export function useRace(
     radio.current = new RadioPlan()
     transmit(radio.current?.order(r, getSound().director))
     raceRef.current = r
+    nextHudAt.current = 0
     doneRef.current = null
     focusGroupRef.current = null
     setFocusedGroup(null)
@@ -464,6 +459,11 @@ export function useRace(
   }, [])
 
   const ftpText = setup.ftpOverride
+  const changeWheel = useCallback((dir: -1 | 1) => {
+    const r = raceRef.current
+    if (r && hopWheel(r, dir)) setHud(raceHud(r))
+  }, [])
+
   const ftpN = Number(ftpText)
   const ftpOk = ftpText === '' || (Number.isInteger(ftpN) && ftpN >= MIN_FTP_W && ftpN <= MAX_FTP_W)
   const resolvedFtpW = ftpText === '' ? null : ftpOk ? ftpN : null
@@ -483,7 +483,7 @@ export function useRace(
     countdown,
     launch: () => setCountdown(c => c === 'grid' ? 3 : c),
     hud,
-    finishCamera: { armed, toggle: () => setArmed(v => !v) },
+    finishCamera: cameraControl,
     focusedGroup,
     focusGroup: (id) => {
       focusGroupRef.current = id
@@ -502,6 +502,28 @@ export function useRace(
     start,
     stop,
     provider,
+    // React can publish both panels in one commit. Keep radio, camera
+    // events and the race simulation on the per-frame provider above.
+    sampleHud: (usS) => {
+      const r = raceRef.current
+      if (!r) return null
+      const next = raceHudDeadline(nextHudAt.current, performance.now())
+      if (next === null) return null
+      nextHudAt.current = next
+      const nextHud = raceHud(r)
+      cameraCue.current = undefined
+      if (!tv.current) director.current = null
+      if (tv.current && nextHud?.broadcast) {
+        director.current ??= createTvDirector(r, stageRef.current?.standingsState)
+        nextHud.card = director.current.frame(nextHud.broadcast, Date.now() / 1000)
+        if (nextHud.card?.focus != null && !raceGroupInCameraRange(r, nextHud.card.focus, usS, offsetRef.current)) {
+          nextHud.card = { ...nextHud.card, focus: undefined }
+        }
+        if (nextHud.card) cameraCue.current = { title: nextHud.card.title, group: nextHud.card.focus, duel: nextHud.card.duel }
+      }
+      setHud(nextHud)
+      return nextHud
+    },
     setPower: (w) => { powerRef.current = w },
     setWeather: (weather) => {
       // (no weather known, a failed live fetch: the race keeps the weather it has)
@@ -515,23 +537,24 @@ export function useRace(
       transmit(radio.current?.order(r, getSound().director))
       setHud(raceHud(r))
     },
-    hopWheel: (dir) => {
-      const r = raceRef.current
-      if (r && hopWheel(r, dir)) setHud(raceHud(r))
-    },
+    hopWheel: changeWheel,
     props: () => {
-      const r = raceRef.current ?? doneRef.current
-      if (!r) return null
-      const p = raceProps(r, offsetRef.current)
-      const signal = countdownRef.current
-      if (r.data.tt) p.tt = ttProp(r, offsetRef.current, typeof signal === 'number' ? signal : null)
-      // The renderer polls between the finish callback and React's next commit.
-      if (doneRef.current && !results && roll.current) p.podium = null
-      if (roll.current && results) {
-        // Visual travel only. The route and recorder end at the timing line.
-        const t = (performance.now() - roll.current.at) / 1000
-        p.coast = { seconds: t, won: roll.current.winner === r.data.userId,
-          teamWin: roll.current.team >= 0 && roll.current.team === r.data.field.riders[r.data.userId].team }
+      const r = raceRef.current
+      if (r) {
+        const p = raceProps(r, offsetRef.current)
+        const signal = countdownRef.current
+        if (r.data.tt && typeof signal === 'number') p.tt = ttProp(r, offsetRef.current, signal)
+        return p
+      }
+      // The view sets shot and may hide the podium during the roll-out.
+      // Keep those changes local to the individual read.
+      const saved = doneRef.current
+      if (!saved) return null
+      const p = { ...saved }
+      const finish = roll.current
+      if (finish && !results) p.podium = null
+      if (finish && results) {
+        p.coast = { seconds: (performance.now() - finish.at) / 1000, won: finish.won, teamWin: finish.teamWin, podium: saved.podium }
       }
       return p
     },

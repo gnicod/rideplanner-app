@@ -213,7 +213,18 @@ export function pavingIndex() {
       m[i + 13] = Math.max((left ?? y) + half, (right ?? y) - half) + stance.toe * m[i + 9]
     }
   }
-  return { add, settle }
+  function lay(place: Place, bank: number, colour: string, slab: Sidewalk) {
+    // The stone lip (+Z) faces the road. Reversing the long axis also
+    // reverses the pitch. Register exactly the slab that we draw.
+    if (bank > 0) {
+      slab.yaw += Math.PI
+      slab.pitch = -slab.pitch
+    }
+    const { x, y, z, length, height, width, yaw, pitch } = slab
+    place('village-paving', x, y, z, length, height, width, colour, yaw, pitch)
+    add(slab)
+  }
+  return { add, settle, lay }
 }
 
 export function tourRoadside(
@@ -229,6 +240,7 @@ export function tourRoadside(
   place: Place,
   variation: () => number,
   district?: (s:number)=>boolean,
+  walks = pavingIndex(),
 ) {
   const gallery = finish + galleryShift(finish - startLine)
   const { biome, region } = day
@@ -291,7 +303,6 @@ export function tourRoadside(
   // Index only the pavements actually built. A designated town
   // sector may instead contain a bespoke plaza, a bridge or a turn.
   const space = new RoadsideSpace()
-  const walks = pavingIndex()
   function put(
     shape: RoadsideProp,
     s: number,

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { villageSite } from '../../packages/terrae-worlds/src/shared-scene/village-site'
-import { stageRange, distantRange, foothillRange } from '../../packages/terrae-worlds/src/shared-scene/stage-range'
+import { stageRange, distantRange, foothillRange, glacialRange } from '../../packages/terrae-worlds/src/shared-scene/stage-range'
 import { GRAND_TOURS, grandStages } from './grand-tours'
 import { riderFrom } from '../lib/ride-time'
 
@@ -20,7 +20,9 @@ describe('Mountain skylines', () => {
         if (far) {
           expect(foothillRange(key, 'summer')).toBeUndefined()
           const { position, color } = far.geometry.attributes
-          expect(position.count).toBeLessThanOrEqual(608 * 3)
+          expect(far.geometry.index?.count).toBe(576 * 3)
+          expect(position.count).toBeLessThan(576 * 1.5)
+          expect(far.geometry.index?.array.every(i => i < position.count)).toBe(true)
           divides.add(position.array.join(','))
           const summer = color.array.slice()
           far.repaint('winter')
@@ -32,7 +34,10 @@ describe('Mountain skylines', () => {
           expect(key).toBe('gt-portet')
         }
         const { position, normal, color } = range.geometry.attributes
-        expect(position.count).toBeLessThan(6000)
+        expect(range.geometry.index?.count).toBe(1728 * 3)
+        expect(position.count).toBeLessThan(1728 * 1.5)
+        expect(range.geometry.index?.array.every(i => i < position.count)).toBe(true)
+        expect(normal.count).toBe(position.count)
         expect(position.count).toBe(color.count)
         expect(position.array.every(Number.isFinite)).toBe(true)
         const signature = []
@@ -57,6 +62,7 @@ describe('Mountain skylines', () => {
     const { color, position } = geometry.attributes
     const base = color.array.slice()
     const vertices = position.array.slice()
+    const indices = geometry.index!.array.slice()
     repaint('winter')
     const brighter = color.array.filter((v, i) => v > base[i])
     expect(brighter.length).toBeGreaterThan(900)
@@ -64,6 +70,7 @@ describe('Mountain skylines', () => {
     repaint('summer')
     expect(color.array).toEqual(base)
     expect(position.array).toEqual(vertices)
+    expect(geometry.index!.array).toEqual(indices)
     geometry.dispose()
   })
 })
@@ -81,4 +88,41 @@ describe('Mountain villages', () => {
     expect(site.d).toBeGreaterThanOrEqual(250)
     expect(site.s).toBe(320)
   })
+})
+
+describe('Alpine glacier and divide', () => {
+  for (const [kind, width, maxHeight, budget] of [
+    ['aiguilles', 748, 816, 2752],
+    ['snowrange', 640, 781, 608],
+  ] as const) {
+    it(`keeps the ${kind} footprint and mass while sharing corners along each spur`, () => {
+      const { geometry, repaint } = glacialRange(kind, 'summer')
+      const { position, color, normal } = geometry.attributes
+      const triangles = geometry.index!.count / 3
+      expect(triangles).toBeLessThanOrEqual(budget)
+      expect(position.count).toBeLessThan(triangles * 1.4)
+      geometry.computeBoundingBox()
+      const box = geometry.boundingBox!
+      expect(box.min.toArray()).toEqual([-width, -40, -420])
+      expect(box.max.x).toBe(width)
+      expect(box.max.z).toBe(420)
+      expect(box.max.y).toBeCloseTo(maxHeight, 0)
+      let ice = 0, shortest = 1
+      for (let i = 0; i < position.count; i++) {
+        const height = position.getY(i)
+        if (height > 80 && height < 360 && position.getZ(i) > 0 && color.getZ(i) > .52 && color.getY(i) > 1.2 * color.getX(i)) ice++
+        shortest = Math.min(shortest, Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)))
+      }
+      expect(shortest).toBeGreaterThan(.999)
+      if (kind === 'aiguilles') expect(ice).toBeGreaterThan(6)
+      const summer = color.array.slice()
+      const points = position.array.slice()
+      repaint('winter')
+      expect(color.array.some((v, i) => v > summer[i])).toBe(true)
+      repaint('summer')
+      expect(color.array).toEqual(summer)
+      expect(position.array).toEqual(points)
+      geometry.dispose()
+    })
+  }
 })

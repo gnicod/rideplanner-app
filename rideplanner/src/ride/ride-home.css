@@ -1,16 +1,4 @@
-@font-face {
-  font-family: 'Ride Geist';
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('/ride/fonts/geist-latin-wght-normal.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Ride Barlow';
-  font-weight: 700;
-  font-display: swap;
-  src: url('/ride/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
-}
+@import './ride-fonts.css';
 
 .ride-home {
   font-family: 'Ride Geist', system-ui, sans-serif;

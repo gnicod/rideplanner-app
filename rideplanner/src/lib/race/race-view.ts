@@ -321,13 +321,24 @@ export function racerPositions(race: Race, offsetM: number, out: RaceRacerPositi
     const cadence = tt || r.finished ? undefined : freewheel ? 0
       : sprinting ? 113 : r.bat.blown ? 68 : jumping ? 102 : standing ? 96 : 82 + r.id % 11 - 14 * strain
     const group = groups.get(r.group)
+    // Only the visual field rolls past the timing line. Integrate a
+    // four-second ease from crossing speed to a gentle freewheel.
+    let distanceM = r.d + offsetM
+    let speedMs = r.v
+    if (r.finished && data.t > r.finishT) {
+      const t = data.t - r.finishT
+      const cruise = Math.min(speedMs, 3)
+      const lost = (speedMs - cruise) * (1 - Math.exp(-t / 4))
+      distanceM += cruise * t + 4 * lost
+      speedMs -= lost
+    }
     out.push({
       id: r.id,
-      distanceM: r.d + offsetM,
+      distanceM,
       lane,
       ...(!tt && !r.finished ? { glance, cadence, strain, jumping } : {}),
       ...racerAppearance(race, r.id),
-      speedMs: r.v,
+      speedMs,
       ...(standing ? { standing: true } : {}),
       ...(sprinting ? { sprinting: true } : {}),
       ...(group ? { raceGroup: group } : {}),
@@ -548,4 +559,13 @@ export interface ProfileGroup {
   colour: string
   /** Stage-race leader jerseys present in this group (priority: yellow, green, polka, white) */
   jerseys: Jersey[]
+}
+
+// The world emits telemetry about every 125 ms. Publish standings on the
+// nearest such sample, carrying fractional time across refreshes. A camera
+// cut can add an extra sample. Never catch up a backlog after a stall.
+export function raceHudDeadline(due: number, now: number): number | null {
+  const period = 250
+  if (now + period / 4 < due) return null
+  return (!due || now - due > period / 2 ? now : due) + period
 }
