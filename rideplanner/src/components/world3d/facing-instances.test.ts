@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { dirtyInstances } from '../../../packages/terrae-worlds/instance-updates'
 import { standMaterial, supporter } from '../../../packages/terrae-worlds/src/shared-scene/spectator'
-import { FrontRowView, useFacingInstances } from './facing-instances'
+import { cachePose, FrontRowView, useFacingInstances } from './facing-instances'
 import { SceneryDraws } from './scenery-draws'
 
 function stands(indexed = true, count = 192) {
@@ -616,6 +616,16 @@ describe('Opaque race crowd on integrated graphics', () => {
     expect(cover.material).not.toBe(material.userData.crowdDepth)
     expect(sample.material.colorWrite).toBe(false)
     const viewGeometry = cover.geometry
+    // A normal on the detached sample would compile a different
+    // program and leave the compact depth draw cold until race day.
+    expect(Object.keys(sample.geometry.attributes)).toEqual(Object.keys(viewGeometry.attributes))
+    expect(sample.geometry.hasAttribute('normal')).toBe(false)
+    expect(row.geometry.hasAttribute('normal')).toBe(true)
+    expect(sample.geometry.attributes.position).toBe(viewGeometry.attributes.position)
+    expect(sample.geometry.attributes.aPart).toBe(viewGeometry.attributes.aPart)
+    expect(sample.geometry.index).toBeNull()
+    let releasedLayout = 0
+    sample.geometry.addEventListener('dispose', () => releasedLayout++)
     const { position, aPart } = viewGeometry.attributes
     expect(position).toBe(row.geometry.attributes.position)
     expect(aPart).toBe(row.geometry.attributes.aPart)
@@ -666,6 +676,7 @@ describe('Opaque race crowd on integrated graphics', () => {
     expect(released).toBe(0)
     queue.dispose()
     expect(released).toBe(1)
+    expect(releasedLayout).toBe(1)
     expect(retired).toBe(1)
   })
 
@@ -803,4 +814,164 @@ it('matches individual clipping through camera cuts, growing runs and repainted 
   stand.dispose()
   shape.dispose()
   stand.material.dispose()
+})
+
+it.each([false, true])('prepares the crowd pose once before any camera sees a stand, clapping %s', (clap) => {
+  const shape = supporter(clap)
+  const front = shape.userData.frontRow as THREE.BufferGeometry
+  const pose = front.userData.crowdPose
+  let tests = 0
+  front.userData.crowdPose = (p: THREE.Vector3, joint: number, at: number) => {
+    tests++
+    pose(p, joint, at)
+  }
+  const queue = new SceneryDraws(new THREE.Frustum(), true)
+  const camera = new THREE.PerspectiveCamera()
+  const lens = new THREE.Frustum()
+  const groups = [0, 1].map(() => {
+    const m = standMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), clap, { value: 1 }, { value: 1 })
+    const stand = new THREE.InstancedMesh(shape, m, 1)
+    stand.userData.sharedScenery = true
+    stand.intersectsFrustum = () => true
+    stand.renderOrder = -.125
+    stand.setColorAt(0, new THREE.Color('red'))
+    return stand
+  })
+  queue.track(groups[0])
+  const prepared = tests
+  expect(prepared).toBeGreaterThan(0)
+  queue.track(groups[1])
+  expect(queue.children).toHaveLength(0)
+  for (const z of [-5, 12, 100, -5]) {
+    camera.position.z = z
+    camera.updateMatrixWorld()
+    queue.begin(camera)
+    for (const stand of groups) expect(stand.intersectsFrustum(lens)).toBe(false)
+    expect(queue.children).toHaveLength(2)
+    for (const page of queue.children as THREE.InstancedMesh[]) {
+      expect(page.intersectsFrustum(lens)).toBe(false)
+      expect(page.children.some(row => row.visible)).toBe(true)
+    }
+    queue.end()
+    expect(tests).toBe(prepared)
+  }
+  queue.dispose()
+  for (const stand of groups) {
+    stand.dispose()
+    stand.material.userData.crowdDepth.dispose()
+    stand.material.dispose()
+  }
+  shape.dispose()
+})
+
+it('keeps pose and colour uploads independent when the source stand moves or is repainted', () => {
+  const { stand, queue, project, camera } = stands()
+  camera.position.set(100, 5, 100)
+  camera.updateMatrixWorld()
+  const { parts } = project()
+  const versions = () => parts.map(p => [p.instanceMatrix.version, p.instanceColor!.version])
+  const first = versions()
+  stand.instanceMatrix.needsUpdate = stand.instanceColor!.needsUpdate = true
+  project()
+  expect(versions()).toEqual(first)
+  stand.setColorAt(0, new THREE.Color(0, 1, 0))
+  stand.instanceColor!.needsUpdate = true
+  project()
+  const tint = versions()
+  expect(tint.map(v => v[0])).toEqual(first.map(v => v[0]))
+  expect(tint.filter((v, i) => v[1] !== first[i][1])).toHaveLength(1)
+  const pose = new THREE.Matrix4()
+  stand.getMatrixAt(0, pose)
+  pose.elements[13] += .001
+  stand.setMatrixAt(0, pose)
+  stand.instanceMatrix.needsUpdate = true
+  project()
+  const moved = versions()
+  expect(moved.map(v => v[1])).toEqual(tint.map(v => v[1]))
+  expect(moved.filter((v, i) => v[0] !== tint[i][0])).toHaveLength(1)
+  queue.dispose()
+})
+
+it('reuses unchanged stands before a clipped row and recovers from missing range reports', () => {
+  const shape = supporter(true)
+  const material = new THREE.MeshLambertMaterial()
+  const stand = new THREE.InstancedMesh(shape, material, 68)
+  const view = new THREE.Frustum()
+  const eye = new THREE.Vector3()
+  const write = (i: number, x: number) => stand.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, -6))
+  for (let i = 0; i < stand.count; i++) {
+    write(i, 0)
+    stand.setColorAt(i, new THREE.Color(i, 0, 0))
+  }
+  const changed = useFacingInstances(stand, eye, shape.userData.frontRow, shape.userData.backRow, new THREE.Vector4())
+  const updated = vi.spyOn(FrontRowView.prototype, 'includeCentre')
+  function check(hidden: number[], work: number) {
+    updated.mockClear()
+    stand.intersectsFrustum(view)
+    expect(updated).toHaveBeenCalledTimes(work)
+    const seen: number[] = []
+    for (const part of stand.children as THREE.InstancedMesh[]) {
+      for (let i = 0; i < part.count; i++) seen.push(part.instanceColor!.getX(i))
+    }
+    expect(seen.sort((a, b) => a - b)).toEqual(Array.from({ length: stand.count }, (_, i) => i).filter(i => !hidden.includes(i)))
+  }
+  function change(i: number, report = true) {
+    write(i, -50)
+    stand.instanceMatrix.needsUpdate = true
+    if (report) changed(i)
+  }
+  try {
+    check([], 68)
+    change(67)
+    check([67], 4)
+    change(52)
+    change(65)
+    check([52, 65, 67], 20)
+    change(4, false)
+    change(66)
+    check([4, 52, 65, 66, 67], 68)
+    change(2, false)
+    check([2, 4, 52, 65, 66, 67], 68)
+    stand.count = 37
+    change(55)
+    check([2, 4], 0)
+    stand.count = 68
+    check([2, 4, 52, 55, 65, 66, 67], 20)
+  } finally {
+    updated.mockRestore()
+    stand.dispose()
+    shape.dispose()
+    material.dispose()
+  }
+})
+
+it('matches the full inverse for translated, rotated, sheared and exceptional spectator poses', () => {
+  const local = new Float64Array(32)
+  const input = new Float32Array(32)
+  const scratch = new THREE.Matrix4()
+  const check = (pose: THREE.Matrix4) => {
+    pose.toArray(input, 16)
+    const source = new THREE.Matrix4().fromArray(input, 16)
+    cachePose(input, 16, local, scratch)
+    if (source.determinant() <= 0) {
+      expect(local[31]).toBe(0)
+      return
+    }
+    const expected = source.invert().elements
+    for (const j of [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15]) {
+      expect(local[16 + j]).toBeCloseTo(expected[j], 9)
+    }
+  }
+  for (let i = 0; i < 128; i++) {
+    const pose = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(i * .05, i * .31, -.04 * i))
+    pose.multiply(new THREE.Matrix4().makeShear(.04, .1, -.1, .21, -.12, .02))
+    pose.scale(new THREE.Vector3(.5 + i / 80, 1.4 - i / 200, 1))
+    check(pose.setPosition(78 * i, i - 130, -95 * i))
+  }
+  check(new THREE.Matrix4().makeScale(-1, 1, 1))
+  check(new THREE.Matrix4().makeScale(0, 1, 1))
+  check(new THREE.Matrix4().makeScale(1e-12, 1, 1))
+  const projective = new THREE.Matrix4().makeTranslation(3, -1, 2)
+  projective.elements[3] = .125
+  check(projective)
 })

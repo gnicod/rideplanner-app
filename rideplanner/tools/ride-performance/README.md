@@ -8,6 +8,22 @@ These two worlds use bundled scenery. For real roads, supply your own GPX fixtur
 
 The runner requests 1280 × 720, medium detail and a 90-second sample. Use `--seconds 30` for a shorter check. Add `--detail ultra --size 1920x1080 --adaptive` to measure a tier the way a rider sees it; the report then flags the size as not comparable with the 720p baseline. Compare the same device, browser and route after loading. The default targets are at least 30 fps, a 95th percentile frame time of 33.3 ms or less and no frame over 100 ms. Browser timing includes main thread delays. Check the reported resolution and streaming holds before comparing results.
 
+For a laptop run with a visible Chromium window and full post-processing, use
+
+    npm run ride:perf -- --headed --detail ultra --full --size 1920x1080 --seconds 60 --report alps
+
+Use `--headed` when headless Chromium cannot start hardware WebGL. The
+default fixed test disables post-processing. `--full` keeps the full effects
+and `--adaptive` lets the game adjust them. The 720p comparison warning
+still applies at 1080p. Generate new baseline reports with the same detail,
+post-processing, size and browser mode before comparing times.
+
+The runner counts a refresh only when the canvas frame counter changes.
+On scenic courses it requests `w3dmeasure=1` to count completed submissions.
+Real roads already publish the counter. `skippedRefreshes` reports callbacks
+with no new frame. A missing counter fails the sample. This measures frames
+observed at browser callbacks. Use compositor tracing for display timing.
+
 ## Real-road review
 
 Use a connected test installation with Playwright storage state in

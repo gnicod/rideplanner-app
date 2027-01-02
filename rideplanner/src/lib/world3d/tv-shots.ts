@@ -49,6 +49,8 @@ export interface ShotPlan {
   motion?: MotoMotion
   finishAnchor?: Vec3
   followMoto?: boolean
+  /** Stay above the wheels behind the player for the rest of this shot. */
+  playerFocus?: boolean
   kind: ShotKind
   /** +1 right of travel, -1 left (helicopter side, drone drift, moto lane) */
   side: 1 | -1
@@ -78,6 +80,7 @@ export interface PoseInput {
   /** A race group's length to fit in the frame, metres */
   spreadM?: number
   grade?: number
+  chaseSlope?: number
   /** Distance from the race start, independent of the current shot clock. */
   raceMetres?: number
 }
@@ -403,6 +406,17 @@ export function raceTrackingPose(plan: ShotPlan, i: PoseInput, heightAt: HeightA
     const pos = plan.finishAnchor
     const look = { ...s, y: s.y + 1 }
     return { pos, look, fov: fovForFrame(Math.hypot(pos.x - s.x, pos.z - s.z), 6, i.aspect, 15, 75), near: .3 }
+  }
+  if (moto && plan.playerFocus) {
+    // Look over the wheel behind the player. Keep both tyres above the
+    // bottom graphics and leave room in front to see the sprint line.
+    const back = 4.8, across = .68 * side
+    const x = s.x - tx * back - tz * across
+    const z = s.z - tz * back + tx * across
+    const up = Math.max(2.85, 1.34 + (i.chaseSlope ?? 0) * back)
+    const y = Math.max(s.y + up - (i.grade ?? 0) * back, heightAt(x, z) + 2.1)
+    const look = { x: s.x, y: s.y + 1.15, z: s.z }
+    return { pos: { x, y, z }, look, fov: i.aspect > 1.2 ? 48 : 54, near: .3 }
   }
   if (moto && plan.moto && !plan.followMoto) {
     const offset = (along: number, across: number, up: number) => ({

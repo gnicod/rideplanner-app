@@ -1,3 +1,8 @@
+import { podiumShot } from './podium-camera'
+import { podiumConfetti } from './podium-confetti'
+import { podiumMotion, type PodiumJoint } from './podium-motion'
+import { podiumKit, podiumRider, type PodiumKit } from './podium-rider'
+import { paintInstance } from '../../../packages/terrae-worlds/instance-updates'
 import type { StageGuest as Guest, StageStands } from '../../../packages/terrae-worlds'
 import { windowRaceStructure } from './race-structure'
 // Race mode's props in the 3D world (race-mode-plan.md §3–4), drawn from lib/race/props.ts
@@ -17,7 +22,7 @@ import * as THREE from 'three'
 import { laneSide, orbit } from '@terrae/engine/environment'
 import type { LineProp, PodiumStep, RaceProps } from '../../lib/race/props'
 import { slateText } from '../../lib/race/props'
-import { RAINBOW, NATIONAL_KITS, type Nation, type Jersey } from '../../../packages/terrae-cycling/jerseys'
+import { RAINBOW, NATIONAL_KITS, championBase, kitNation, type Nation, type Jersey } from '../../../packages/terrae-cycling/jerseys'
 import { gradeAt, tangentAt, trackAt, type Track } from '@terrae/engine/routes'
 import { tintWhiteOnly, type makeToon, roadProfileY } from '@terrae/engine/scene'
 
@@ -1021,17 +1026,28 @@ export function komSummitGeometry(
 export const PODIUM_AFTER_M = 38
 /** Steps: across offset (viewer's left is the second), height, by position */
 const STEP = { 1: { l: 0, h: 1.0 }, 2: { l: -1.3, h: 0.7 }, 3: { l: 1.3, h: 0.45 } } as const
-const POD = { step: C('#f4f4f2'), stepSide: C('#d8dbe0'), back: C('#1f4fa8'), skin: C('#e0ae8c'), bib: C('#1b1e24'), shoe: C('#f5f5f2'), stem: C('#3f8f5a'), flowers: [C('#f2c21b'), C('#e0187a'), C('#f4f4f2')], user: C('#e0187a') }
+const POD = { step: C('#f4f4f2'), stepSide: C('#d8dbe0'), user: C('#e0187a') }
 
 export interface PodiumGeometry {
+  pose(seconds: number): void
   solid: THREE.BufferGeometry
   textured: THREE.BufferGeometry
   /** Its middle at head height, and the way it faces (towards the line) */
-  focus: { x: number; y: number; z: number; fx: number; fz: number }
+  focus: { x: number; y: number; z: number; fx: number; fz: number; player?: number }
 }
 
 /** The podium past the finish: three steps with their numbers, the backdrop, the riders in their kits with flowers */
-export function podiumGeometry(track: Track, finishM: number, steps: readonly PodiumStep[], worlds = false, nation?: Nation): PodiumGeometry {
+export function podiumGeometry(...args: Parameters<typeof buildPodium>): PodiumGeometry {
+  const job = buildPodium(...args)
+  let result = job.next()
+  while (!result.done) result = job.next()
+  return result.value
+}
+
+// A coast frame builds either the deck, one rider or the final buffers.
+// Direct podium views can still run through all the steps in one go.
+function* buildPodium(track: Track, finishM: number, steps: readonly PodiumStep[], worlds = false, nation?: Nation, player?: PodiumKit, giro = false): Generator<void, PodiumGeometry> {
+  const joints: PodiumJoint[] = []
   const k = new Kit()
   const tp: number[] = []
   const tuv: number[] = []
@@ -1058,67 +1074,73 @@ export function podiumGeometry(track: Track, finishM: number, steps: readonly Po
       tuv.push(uu, vv)
     }
   }
-  // Backdrop with the ARRIVÉE banner
-  box(P(-1.4, 0, base + 1.6), 0.05, 1.6, 3.4, POD.back)
-  quad(P(-1.33, 3.2, base + 2.6), P(-1.33, -3.2, base + 2.6), P(-1.33, -3.2, base + 3.15), P(-1.33, 3.2, base + 3.15), 0, 0, ATLAS_W, 160)
+  // A level deck across the camber, with a skirt that meets the tarmac.
+  // Reuse the finish atlas for the event header and regional side panels.
+  const dark = C(giro ? '#30152e' : '#102038')
+  const panel = C(giro ? '#512446' : '#1c3953')
+  const bright = C(giro ? '#ff8cb4' : '#ffcc21')
+  const steel = C('#65758a')
+  const rim = C('#cad4dc')
+  const floor = base + .16
+  box(P(-.2, 0, floor - .36), 1.21, .35, 3.38, dark)
+  box(P(-.2, 0, floor - .028), 1.24, .028, 3.42, steel)
+  box(P(1.015, 0, floor - .093), .018, .017, 3.38, bright)
+  box(P(-1.39, 0, floor + 2.065), .06, 2.065, 3.38, dark)
+  box(P(-1.311, 0, floor + 1.67), .017, 1.65, 2.12, panel)
+  box(P(-1.28, 0, floor + 3.34), .046, .016, 3.4, bright)
+  box(P(-1.36, 0, floor + 4.127), .07, .026, 3.4, rim)
+  const header = floor + 3.412
+  quad(P(-1.3, 3.27, header), P(-1.3, -3.27, header), P(-1.3, -3.27, header + .633), P(-1.3, 3.27, header + .633), 0, 0, ATLAS_W, 160)
+  for (const sign of [-1, 1]) {
+    const centre = sign * 2.74
+    box(P(-1.28, sign*3.377, floor + 2.065), .078, 2.065, .032, steel)
+    box(P(-1.23, sign*3.345, floor + 1.655), .052, 1.645, .015, rim)
+    box(P(-1.273, sign*2.087, floor + 1.655), .038, 1.645, .019, bright)
+    box(P(-1.26, sign*2.14, floor + 1.655), .032, 1.645, .009, rim)
+    for (const [i, tile] of [1, 3, 2, 0, 1].entries()) {
+      const y = floor + .3 + i*.58
+      quad(P(-1.29, centre+.493, y), P(-1.29, centre-.493, y), P(-1.29, centre-.493, y+.37), P(-1.29, centre+.493, y+.37),
+        tile*256+2, RAIL_Y+2, (tile+1)*256-2, RAIL_Y+94)
+    }
+  }
   for (const pos of [1, 2, 3] as const) {
     const st = STEP[pos]
-    box(P(0, -st.l, base + st.h / 2), 0.6, st.h / 2, 0.62, POD.step)
-    box(P(0, -st.l, base + st.h + 0.01), 0.62, 0.015, 0.64, POD.stepSide)
+    box(P(0, -st.l, floor + st.h / 2), .6, st.h / 2, .648, POD.step)
+    box(P(.601, -st.l, floor + .035), .002, .035, .648, dark)
+    box(P(.602, -st.l, floor + st.h - .036), .003, .024, .648, pos === 1 ? bright : steel)
+    box(P(0, -st.l, floor + st.h + 0.01), 0.62, 0.015, .65, POD.stepSide)
     // The number on its front face (seen from the front, left to right)
-    const y0 = base + st.h * 0.2
-    const y1 = base + st.h * 0.2 + Math.min(0.5, st.h * 0.62)
+    const y0 = floor + st.h * 0.2
+    const y1 = floor + st.h * 0.2 + Math.min(0.5, st.h * 0.62)
     const half = (y1 - y0) / 2
     quad(P(0.605, -st.l + half, y0), P(0.605, -st.l - half, y0), P(0.605, -st.l - half, y1), P(0.605, -st.l + half, y1), 256 + (pos - 1) * 96, 160, 256 + pos * 96, 256)
     const rider = steps.find((x) => x.position === pos)
     if (!rider) continue
+    yield
     const champion = worlds && pos === 1
-    const kit = C(champion ? (nation ? NATIONAL_KITS[nation][0] : '#ffffff') : rider.colour)
-    const top = base + st.h + 0.03
+    const kit = champion
+      ? { equipment: rider.isUser ? player?.equipment : undefined, helmet: rider.isUser ? player?.helmet : undefined,
+        body: nation ? NATIONAL_KITS[nation][0] : '#ffffff', band: '#ffffff', stripes: nation ? NATIONAL_KITS[nation].slice(1) : RAINBOW }
+      : rider.isUser && player ? player : { body: rider.colour, band: '#f2f1ec' }
+    const top = floor + st.h + 0.025
     const at = (front: number, left: number, y: number) => P(front, -st.l + left, top + y)
-    // Legs (bib shorts, skin, shoes), the jersey, arms, head (a cap in the team colour)
-    for (const side of [-1, 1]) {
-      box(at(0, side * 0.1, 0.62), 0.08, 0.2, 0.07, POD.bib)
-      box(at(0, side * 0.1, 0.24), 0.06, 0.2, 0.055, POD.skin)
-      box(at(0.03, side * 0.1, 0.03), 0.11, 0.03, 0.05, POD.shoe)
-    }
-    box(at(0, 0, 1.08), 0.12, 0.27, 0.2, kit)
-    if (champion) {
-      const stripes = nation ? NATIONAL_KITS[nation].slice(1) : RAINBOW
-      const h = .2 / stripes.length
-      stripes.forEach((c,i) => box(at(0,0,1.18-(i+.5)*h),.123,h/2,.203,C(c)))
-    }
-    k.add(new THREE.OctahedronGeometry(0.13, 0), new THREE.Matrix4().setPosition(at(0, 0, 1.5)), POD.skin)
-    box(at(0, 0, 1.6), 0.13, 0.04, 0.13, kit)
-    // Arms: the winner holds the flowers up, the others hold them in front
-    const up = pos === 1
-    for (const side of [-1, 1]) {
-      const hand = up ? at(0.05, side * 0.54, 1.78) : at(0.22, side * 0.16, 1.02)
-      const elbow = up ? at(0.06, side * 0.43, 1.51) : at(0.09, side * 0.26, 1.06)
-      k.bar(at(0, side * 0.22, 1.3), elbow, 0.07, 0.07, kit)
-      k.bar(elbow, hand, 0.055, 0.055, POD.skin)
-      box(hand, 0.06, 0.06, 0.06, POD.skin)
-    }
-    const hand = up ? at(0.05, 0.54, 1.78) : at(0.24, 0.16, 1.02)
-    k.bar(hand, v(hand.x, hand.y + 0.32, hand.z), 0.03, 0.03, POD.stem)
-    for (let f = 0; f < 5; f++) {
-      const a = (f / 5) * Math.PI * 2
-      const m = new THREE.Matrix4().setPosition(hand.x + Math.cos(a) * 0.07, hand.y + 0.36 + (f % 2) * 0.05, hand.z + Math.sin(a) * 0.07)
-      k.add(new THREE.OctahedronGeometry(0.06, 0), m, POD.flowers[f % POD.flowers.length])
-    }
-    // You: a course-magenta chevron above your head
+    podiumRider(k, at(0, 0, 0), fx, fz, pos, kit, joints, POD.stepSide)
+    // Keep the marker below the banner as the camera rises.
     if (rider.isUser) {
-      const c = at(0, 0, 2.2)
-      const g = new THREE.BufferGeometry().setFromPoints([P(0, -st.l - 0.18, top + 2.35), P(0, -st.l + 0.18, top + 2.35), c, P(0, -st.l + 0.18, top + 2.35), P(0, -st.l - 0.18, top + 2.35), c])
+      const c = at(0, 0, 1.89)
+      const g = new THREE.BufferGeometry().setFromPoints([P(0, -st.l - 0.18, top + 2.02), P(0, -st.l + 0.18, top + 2.02), c, P(0, -st.l + 0.18, top + 2.02), P(0, -st.l - 0.18, top + 2.02), c])
       k.add(g, new THREE.Matrix4(), POD.user)
     }
   }
+  yield
   const textured = new THREE.BufferGeometry()
   textured.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
   textured.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2))
   textured.computeVertexNormals()
   textured.computeBoundingSphere()
-  return { solid: k.geometry(), textured, focus: { x: p.x, y: base + 1.9, z: p.z, fx, fz } }
+  const paper = steps.some(r => r.isUser && r.position <= 3) ? podiumConfetti(k, P(0, 0, floor), fx, fz) : undefined
+  const solid = k.geometry()
+  return { solid, textured, pose: podiumMotion(solid, joints, fx, fz, paper), focus: { x: p.x, y: base + 1.9, z: p.z, fx, fz, player: steps.find(r => r.isUser)?.position } }
 }
 
 export interface FinishGeometry {
@@ -1384,9 +1406,12 @@ export interface RacePropsScene {
   /** Material layouts for the finish, intermediate sprints and climb banners. */
   shaderSamples(): THREE.Mesh[]
   coast: RaceProps['coast']
-  camera(s: number, rider: Vec, pos: Vec, look: Vec, drag: Parameters<typeof orbit>[3], aspect: number, still: boolean): ReturnType<typeof orbit> | null
+  camera(s: number, rider: Vec, pos: Vec, look: Vec, drag: Parameters<typeof orbit>[3], aspect: number, still: boolean, fov?: number): ReturnType<typeof orbit> | null
   /** Once a frame: the props now (null: none), seconds since the last frame, reduced motion */
   update(props: RaceProps | null, dt: number, cam: THREE.Vector3, still: boolean, riderM?: number): void
+  /** Use this pair when the shot owns the camera. The road culls against the new lens. */
+  prepareShot(props: RaceProps | null): void
+  updateRoad(props: RaceProps | null, dt: number, cam: THREE.Vector3, still: boolean, riderM?: number): void
   setWords(words: SlateWords): void
   /** A podium stands (the race is over) */
   hasPodium(): boolean
@@ -1397,7 +1422,7 @@ export interface RacePropsScene {
   /** Review: where the moto is, and its heading (null when off or not drawn) */
   where(): { x: number; y: number; z: number; fx: number; fz: number } | null
   /** The podium to look at once the race is over (the camera orbits it), null otherwise */
-  podiumFocus(): { x: number; y: number; z: number; fx: number; fz: number } | null
+  podiumFocus(): PodiumGeometry['focus'] | null
   /** Review: the arch and the flamme rouge (null before the finish is built) */
   callerAt(s: number): Caller | undefined
   finishWhere(): { arch: { x: number; y: number; z: number; fx: number; fz: number }; flamme: { x: number; y: number; z: number; fx: number; fz: number } } | null
@@ -1573,6 +1598,7 @@ export function buildRaceProps(
   groundY: (x: number, z: number) => number = () => -Infinity,
   seg = 1, flags?: readonly string[],
   upload?: (texture: THREE.Texture) => void, stands?: StageStands, mount?: (group: THREE.Group) => void,
+  earned?: PodiumKit,
 ): RacePropsScene {
   const group = new THREE.Group()
   group.visible = false
@@ -1847,15 +1873,32 @@ export function buildRaceProps(
       carE.set(0, Math.atan2(-tz, tx), Math.atan(gradeAt(track, s)), 'YZX')
       carM.compose(carP.set(x, p.y + 0.02, z), carQ.setFromEuler(carE), carS)
       carsMesh.setMatrixAt(k, carM)
-      carsMesh.setColorAt(k, carColourOf(c.colour))
+      paintInstance(carsMesh, k, carColourOf(c.colour))
       k++
     }
     carsMesh.count = k
-    carsMesh.instanceMatrix.needsUpdate = true
-    if (carsMesh.instanceColor) carsMesh.instanceColor.needsUpdate = true
+    if (k) carsMesh.instanceMatrix.needsUpdate = true
   }
-  let podium: { key: string; solid: THREE.Mesh; tex: THREE.Mesh; focus: PodiumGeometry['focus'] } | null = null
+  type Podium = {
+    steps: readonly PodiumStep[]
+    key: string
+    solid: THREE.Mesh
+    tex: THREE.Mesh
+    focus: PodiumGeometry['focus']
+    pose: PodiumGeometry['pose']
+  }
+  let podium: Podium | null = null
+  let podiumSince = 0
+  let staging: {
+    steps: readonly PodiumStep[]
+    key: string
+    job: ReturnType<typeof buildPodium>
+    ready?: PodiumGeometry
+  } | null = null
   const dropPodium = () => {
+    staging?.ready?.solid.dispose()
+    staging?.ready?.textured.dispose()
+    staging = null
     if (!podium) return
     scene.remove(podium.solid, podium.tex)
     podium.solid.geometry.dispose()
@@ -1863,23 +1906,47 @@ export function buildRaceProps(
     podium = null
   }
   const placePodium = (props: RaceProps | null) => {
-    const steps = props?.podium ?? null
-    if (!props || !steps || !steps.length) {
+    // Never mount the stand or change camera during the roll through
+    // the arch. The early snapshot contains the final results already.
+    const preview = props?.shot === 'coast' && props.coast && props.coast.seconds >= 1 ? props.coast.podium : null
+    const steps = props?.podium ?? preview
+    if (!props || !steps?.length) {
       dropPodium()
       return
     }
-    const key = `${Math.round(props.finishM)}:${steps.map((x) => `${x.id}${x.colour}${x.isUser ? 'u' : ''}`).join(',')}`
-    if (podium?.key === key) return
-    dropPodium()
-    const g = podiumGeometry(track, props.finishM, steps, props.worldsStartM != null, props.championshipNation)
+    if (podium?.steps === steps && props.podium) return
+    if (!props.podium && staging?.steps === steps && staging.ready) return
+    const key = `${props.jerseyPalette}:${props.userJersey}:${Math.round(props.finishM)}:${steps.map((x) => `${x.position}:${x.id}${x.colour}${x.isUser ? 'u' : ''}`).join(',')}`
+    if (props.podium && podium?.key === key) return
+    if (!staging || staging.key !== key) {
+      dropPodium()
+      const nation = kitNation(props.userWorldKit)
+      const bands = props.userWorldKit === 'rainbow' ? RAINBOW
+        : nation && props.userWorldKit?.startsWith('national-') ? NATIONAL_KITS[nation].slice(1) : undefined
+      const player = podiumKit(props.userJersey, props.jerseyPalette, earned, props.userKit,
+        props.nationalColour ?? championBase(props.userWorldKit), bands)
+      staging = { steps, key, job: buildPodium(track, props.finishM, steps, props.worldsStartM != null, props.championshipNation, player, props.jerseyPalette === 'giro') }
+    }
+    // A skip, a replay or a short reduced-motion sequence can request
+    // the podium before all the parts have been prepared.
+    while (!staging.ready) {
+      const part = staging.job.next()
+      if (part.done) staging.ready = part.value
+      else if (!props.podium) return
+    }
+    if (!props.podium) return
+    const g = staging.ready
+    staging = null
+    // This small animated structure has a single conservative sphere.
+    // Static triangle windows would clip a moving hand or bouquet.
     const solid = new THREE.Mesh(g.solid, finishSolidMat)
-    windowRaceStructure(solid)
     const tex = new THREE.Mesh(g.textured, finishTexMat)
     solid.userData.caster = true
     solid.userData.kind = 'race-props'
     tex.userData.kind = 'race-props'
     scene.add(solid, tex)
-    podium = { key, solid, tex, focus: g.focus }
+    podiumSince = performance.now()
+    podium = { steps, key, solid, tex, focus: g.focus, pose: g.pose }
   }
   let podiumOn = true
   let words = DEFAULT_WORDS
@@ -1903,7 +1970,6 @@ export function buildRaceProps(
   let coverage: ReturnType<typeof raceCoverage> | undefined
   let shot: RaceProps['shot']
   let since = 0
-  let podiumSince = 0
   const ease = (n: number) => {
     const t = Math.max(0, Math.min(1, n))
     return t * t * (3 - 2 * t)
@@ -1937,17 +2003,14 @@ export function buildRaceProps(
       written = ''
     },
     coast: undefined,
-    camera(s, rider, pos, look, drag, aspect, still) {
+    camera(s, rider, pos, look, drag, aspect, still, fov = 52) {
       const now = performance.now()
       const elapsed = (now - since) / 1000
       const pf = podiumOn && podium?.focus
       if (pf) {
         if (shot === 'results') return finishCamera(pf, still ? 0 : elapsed, groundY)
-        const t = still ? 5 : (now - podiumSince) / 1000
-        const az = Math.atan2(pf.fz, pf.fx) + (still ? 0 : Math.sin(t * .17) * .32)
-        const distance = (11 - 3 * ease(t / 4)) * Math.max(1, .95 / aspect)
-        const base = { x: pf.x + Math.cos(az) * distance, y: pf.y + 1.6, z: pf.z + Math.sin(az) * distance }
-        const o = orbit(pf, base, { x: pf.x, y: pf.y - .3, z: pf.z }, drag)
+        const frame = podiumShot(pf, (now - podiumSince) / 1000, aspect, fov, still)
+        const o = orbit(pf, frame.pos, frame.look, drag)
         o.pos.y = Math.max(o.pos.y, groundY(o.pos.x, o.pos.z) + 1.2)
         return o
       }
@@ -1965,12 +2028,18 @@ export function buildRaceProps(
       return { pos: mix(pos, { x, y, z }, k), look: mix(look, target, k) }
     },
     update(props, dt, cam, still, riderM) {
+      this.prepareShot(props)
+      this.updateRoad(props, dt, cam, still, riderM)
+    },
+    prepareShot(props) {
       this.coast = props?.shot === 'coast' ? props.coast : undefined
       if (props?.shot !== shot) {
         shot = props?.shot
         since = performance.now()
       }
-      if (props?.podium && !podium) podiumSince = performance.now()
+      placePodium(props)
+    },
+    updateRoad(props, dt, cam, still, riderM) {
       if (props && riderM !== undefined && !props.podium) {
         coverage ??= raceCoverage(scene, track, finishSolidMat, groundY)
         coverage.update(props, riderM, dt, still)
@@ -1983,7 +2052,7 @@ export function buildRaceProps(
       const approaching = riderM === undefined || !props || props.podium || props.flammeRougeM - riderM <= 3000
       placeWorldArches(props)
       placeFinish(approaching ? props : null, cam, riderM)
-      placePodium(props)
+      if (podium) podium.pose(still || shot === 'results' ? 0 : (performance.now() - podiumSince) / 1000)
       placeGantries(props, cam, riderM)
       placeCars(props, cam)
       const spot = props?.moto ?? null

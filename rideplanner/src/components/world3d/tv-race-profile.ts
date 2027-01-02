@@ -9,6 +9,11 @@ export function allowTvProfile(tt: Pick<TTHud, 'elapsedS' | 'lastCheck'> | null 
   return sinceCheck >= 0 && sinceCheck < 4
 }
 
+// Don't round away the last 50 metres on the camera overlay.
+export function tvDistance(remaining: number) {
+  return remaining < 1000 ? Math.max(0, Math.ceil(remaining)) + ' m' : (remaining / 1000).toFixed(1) + ' km'
+}
+
 export interface TvPin {
   group: ProfileGroup
   /** 0..1 anchor along the elevation profile */

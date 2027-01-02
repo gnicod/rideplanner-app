@@ -85,6 +85,16 @@ export function heroMaterial(
         vScarp = smoothstep(.27,.76,1.-abs(normalize(mat3(modelMatrix)*rockN).y));
         vStone = vec4(dot(p,vec3(.008,.00047,.005)),dot(p,vec3(-.0008,.003,.0014)),
                       dot(p,vec3(-.006,.001,.01)), dot(p,vec3(.0011,.010,-.0009)));
+        #ifndef FLAT_SHADED
+          // The two slopes of a sculpted ridge fold back on themselves
+          // in world space. Project the beds across the crest instead,
+          // without mirroring the brush on every spur. Retain the world
+          // projection on small stones and at the base of the cliff.
+          vec3 q = position;
+          vec4 ridge = vec4(.017*q.x+.0031*q.y, .005*q.y-.0013*q.x+.001*q.z,
+                            .026*q.x-.0035*q.y, .017*q.y+.0027*q.x-.0015*q.z);
+          vStone = mix(vStone, ridge, smoothstep(48., 180., q.y));
+        #endif
         `}
       }`,
       )
@@ -114,8 +124,14 @@ export function heroMaterial(
         vec3 rim = mix(vec3(1.), vec3(1.34,1.25,1.12), chip);
         diffuseColor.rgb *= face * strata * rim * (.75+.38*vein.b);
         ` : `
-        vec3 turf = vec3(.8+.26*fault.g+.11*vein.r);
-        diffuseColor.rgb *= mix(turf, strata, vScarp);
+        // Long beds of stone separated by narrow, cool seams. The two
+        // samples follow the landform in world space even on switchbacks.
+        float flute = smoothstep(.33,.68,.57*fault.g+.27*vein.r+.16*vein.b);
+        vec3 cleft = mix(vec3(.39,.46,.59),vec3(1.48,1.35,1.14),flute);
+        float cracks = (1.-smoothstep(.31,.52,.71*fault.r+.29*vein.g));
+        vec3 ribs = cleft*strata*(1.1-.57*cracks);
+        vec3 turf = vec3(.72+.38*fault.g+.16*vein.r);
+        diffuseColor.rgb *= mix(turf, ribs, .22+.78*vScarp);
         `}
       }`,
       )

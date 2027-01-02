@@ -1,3 +1,4 @@
+import { cascadeSite } from './cascade-site'
 import { groundColour } from './ground-colour'
 import { HORIZONS, type HorizonId } from '../shared/open-world/worlds/horizons'
 import { tangentAt, trackAt } from '@terrae/engine/simulation'
@@ -273,8 +274,7 @@ export function horizonSight(id: HorizonId, site: Sight, { w, H, prop }: Omit<Ti
     for (let i = -4; i <= 4; i++) span('rock-gallery', i * 5.96)
     if (id === 'rio' || id === 'greece' || id === 'vietnam') {
       const p = at(-30, side * 46)
-      for (const k of ['sapins-cirque', 'sapins-falls'] as const)
-        prop(k, p.x, p.y - 2, p.z, 0.47, 1.29, 0.47, white, p.yaw + (side > 0 ? Math.PI : 0))
+      cascadeSite({ w, H, prop }, p.x, p.z, 0.47, 1.29, p.yaw + (side > 0 ? Math.PI : 0))
     }
   }
   switch (scene) {
@@ -464,8 +464,7 @@ export function horizonSight(id: HorizonId, site: Sight, { w, H, prop }: Omit<Ti
     case 'waterfall': {
       const p = at(0, side * 52)
       if (w.roadNear(p.x, p.z).d > 39)
-        for (const shape of ['sapins-cirque', 'sapins-falls'] as const)
-          prop(shape, p.x, p.y - 1, p.z, 0.48, 1.69, 0.48, white, p.yaw + (side > 0 ? Math.PI : 0))
+        cascadeSite({ w, H, prop }, p.x, p.z, 0.48, 1.69, p.yaw + (side > 0 ? Math.PI : 0))
       break
     }
     case 'summit':

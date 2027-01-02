@@ -1,20 +1,18 @@
 .tv-air,
 .tv-card {
-  --tv-ink: #071325;
+  --tv-ink: #081522;
+  --tv-panel: #11253a;
   --tv-accent: #dafa20;
-  font:
-    850 clamp(14px, 1.35vw, 23px)/1.1 'Arial Narrow',
-    var(--font-display),
-    sans-serif;
+  --tv-muted: #cbd9e6;
+  font: 700 clamp(16px, 1.24vw, 24px)/1.08 var(--font-display);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: white;
+  color: #f9fbfe;
   text-transform: uppercase;
   pointer-events: none;
 }
 .tv-air {
   position: absolute;
-  inset: 14px 116px 55px 2vw;
+  inset: max(14px, env(safe-area-inset-top)) 116px 58px max(2vw, env(safe-area-inset-left));
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -26,7 +24,8 @@
 .tv-shirts,
 .tv-logo,
 .tv-row,
-.tv-card header {
+.tv-card header,
+.tv-data {
   display: flex;
   align-items: center;
 }
@@ -42,77 +41,157 @@
 }
 .tv-strip ol {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
   scrollbar-width: thin;
+  scrollbar-color: #698096 var(--tv-ink);
   list-style: none;
   padding: 0;
   margin: 0;
 }
+.tv-strip li {
+  flex: none;
+}
 .tv-strip strong,
 .tv-strip button {
-  height: 2.55em;
-  gap: 0.45em;
-  padding: 0 0.7em;
+  min-height: max(44px, 2.85em);
+  gap: .5em;
+  padding: .3em .57em;
 }
 .tv-strip strong {
+  position: relative;
   background: var(--tv-accent);
   color: var(--tv-ink);
-  font-weight: 950;
+  font-weight: inherit;
+}
+.tv-strip strong span {
+  font-size: 1.17em;
+}
+.tv-strip strong small {
+  display: block;
+  font: 750 max(10px, .5em)/1.15 var(--font-sans);
+  letter-spacing: .07em;
+}
+.tv-strip strong::before,
+.tv-strip strong i {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: currentColor;
+  transform-origin: left;
+}
+.tv-strip strong::before {
+  opacity: .14;
+}
+.tv-strip strong i {
+  opacity: .7;
 }
 .tv-strip strong[data-final='true'] {
-  background: #d91630;
+  background: #c8112b;
   color: white;
 }
 .tv-strip button,
 .tv-logo {
   cursor: pointer;
   text-transform: inherit;
-  font-weight: inherit;
+  font: inherit;
 }
 .tv-strip button {
-  border-left: 1px solid #ffffff50;
+  border-left: 1px solid #ffffff32;
+  text-align: left;
+  scroll-snap-align: start;
 }
 .tv-strip button:disabled {
   opacity: 1;
   cursor: default;
 }
 .tv-strip button[data-onair='true'] {
+  background: var(--tv-panel);
   box-shadow: inset 0 -3px var(--tv-accent);
 }
-.tv-strip button:not(:disabled):hover {
-  background: #21344d;
+.tv-strip button:not(:disabled):hover,
+.tv-logo:hover .tv-data {
+  background: #26415b;
 }
-.tv-strip button:focus-visible {
+.tv-strip button:focus-visible,
+.tv-logo:focus-visible {
   outline: 2px solid white;
   outline-offset: -3px;
 }
 .tv-strip b,
 .tv-row b {
-  background: #fff;
+  display: grid;
+  place-items: center;
+  background: #e6eef7;
   color: var(--tv-ink);
-  padding: 0.08em 0.3em;
-  font-size: 0.9em;
+  width: 1.32em;
+  height: 1.36em;
+  font-weight: inherit;
+  flex: none;
 }
 .tv-strip li:first-child b,
 .tv-row:first-of-type b {
   background: var(--tv-accent);
 }
+.tv-group {
+  display: grid;
+  gap: 2px;
+}
+.tv-group > span {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-group small {
+  color: var(--tv-muted);
+  font: 500 max(11px, .62em)/1.15 var(--font-sans);
+  text-transform: none;
+}
+.tv-group mark {
+  background: transparent;
+  color: var(--tv-accent);
+  margin-right: .55em;
+  font-weight: 800;
+}
+.tv-camera {
+  color: var(--tv-accent);
+}
+.tv-gap {
+  font-size: 1.16em;
+}
 .tv-shirts:empty {
   display: none;
 }
+.tv-shirts svg + svg {
+  margin-left: -3px;
+}
 .tv-logo {
+  flex: none;
   margin-left: auto;
   pointer-events: auto;
-  gap: 0.3em;
-  text-shadow: 0 1px 5px #0009;
+  gap: .35em;
   font-style: italic;
   text-transform: none;
-  min-height: 40px;
+  min-height: 44px;
+  text-shadow: 0 1px 5px #000b, 0 1px 2px #0009;
 }
-.tv-logo em {
-  background: #dc142b;
-  padding: 0.22em 0.4em;
+.tv-logo em,
+.tv-data {
+  display: flex;
+  align-items: center;
+  font: 700 max(11px, .64em)/1 var(--font-sans);
+  background: #c8112b;
+  padding: 0 .58em;
+  height: 2.4em;
   text-transform: uppercase;
-  font-size: 0.78em;
+  letter-spacing: .04em;
+  text-shadow: none;
+}
+.tv-data {
+  margin-left: -.55em;
+  gap: .42em;
+  background: var(--tv-ink);
 }
 .tv-card {
   position: absolute;
@@ -123,7 +202,70 @@
   animation: tv-in 0.26s ease-out;
 }
 .tv-card[data-kind='profile'] {
-  width: min(54vw, 730px);
+  width: min(43vw, 590px);
+  background: #081522ed;
+}
+.tv-peloton-gap {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  padding: .38em .8em;
+  border-top: 1px solid #ffffff24;
+  color: #9adfff;
+  font: 700 max(12px, .75em)/1.2 var(--font-sans);
+}
+.tv-peloton-gap b {
+  margin-left: auto;
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+.tv-approach {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: .3em .55em;
+  color: var(--tv-muted);
+  background: var(--tv-panel);
+}
+.tv-approach b {
+  margin-left: .55em;
+  padding-left: .55em;
+  border-left: 1px solid #ffffff47;
+  font-weight: 800;
+  color: var(--tv-accent);
+}
+.tv-stage {
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 650;
+}
+.tv-card[data-kind='profile'] .tv-profile {
+  display: block;
+  max-height: none;
+  padding: .25em .6em 0;
+}
+.tv-kilometres {
+  margin: 0 .6em;
+  padding: 0 2.2% .36em;
+  display: flex;
+  justify-content: space-between;
+}
+.tv-kilometres span {
+  width: 0;
+  display: flex;
+  justify-content: center;
+  font: 600 max(11px, .66em)/1.4 var(--font-sans);
+  text-transform: none;
+  white-space: nowrap;
+  color: var(--tv-muted);
+}
+.tv-kilometres span:last-child {
+  justify-content: flex-end;
+  color: white;
 }
 .tv-card header,
 .tv-row,
@@ -133,8 +275,11 @@
   gap: 0.55em;
 }
 .tv-card header {
-  background: #fff;
+  background: #f9fbfe;
   color: var(--tv-ink);
+  font: 800 max(12px, .71em)/1.2 var(--font-sans);
+  letter-spacing: .055em;
+  padding: .62em 1em;
   border-left: 0.35em solid var(--tv-accent);
 }
 .tv-card[data-kind='attack'] header,
@@ -152,11 +297,14 @@
 }
 .tv-card strong {
   display: block;
-  font-size: 1.28em;
+  font-size: 1.55em;
+  padding: .32em .46em .14em;
+  font-weight: inherit;
   overflow-wrap: anywhere;
 }
 .tv-row {
-  border-top: 1px solid #ffffff30;
+  background: var(--tv-panel);
+  border-top: 1px solid #ffffff26;
 }
 .tv-row span {
   overflow: hidden;
@@ -170,6 +318,7 @@
 }
 .tv-card footer {
   color: var(--tv-accent);
+  padding-block: .2em .56em;
 }
 .tv-profile {
   width: 100%;
@@ -187,43 +336,66 @@
     animation: none;
   }
 }
-@media (max-width: 980px) {
-  .tv-logo span,
-  .tv-logo svg {
+@media (max-width: 1420px) {
+  .tv-logo > span:first-of-type {
     display: none;
   }
+  .tv-strip button,
+  .tv-strip strong {
+    gap: .38em;
+    padding-inline: .5em;
+  }
+}
+@media (max-width: 1210px) {
+  .tv-logo img {
+    display: none;
+  }
+  .tv-logo .tv-data {
+    font-size: 0;
+    height: 26px;
+    padding: 0 8px;
+    margin-left: -6px;
+  }
+}
+@media (max-width: 900px) {
   .tv-air {
     gap: 6px;
+    font-size: 15px;
   }
-  .tv-strip strong,
-  .tv-strip button {
-    padding: 0 0.45em;
-    gap: 0.32em;
+  .tv-shirts svg {
+    width: 17px;
   }
 }
 @media (max-width: 680px) {
   .tv-air {
-    inset: 64px 10px 68px;
-    font-size: 12px;
+    inset: max(64px, calc(env(safe-area-inset-top) + 52px)) 10px 68px;
   }
   .tv-logo {
     position: absolute;
     top: -50px;
     left: 0;
   }
-  .tv-logo span {
+  .tv-logo img,
+  .tv-logo > span:first-of-type {
     display: block;
+  }
+  .tv-logo .tv-data {
+    font-size: 10px;
   }
   .tv-card,
   .tv-card[data-kind='profile'] {
-    width: min(85vw, 340px);
+    width: min(93vw, 340px);
   }
-  .tv-shirts svg {
-    width: 17px;
+  .tv-strip strong svg {
+    display: none;
+  }
+  .tv-group > span {
+    max-width: 26vw;
   }
 }
 @media (max-height: 500px) {
-  .tv-card {
+  .tv-card,
+  .tv-card[data-kind='profile'] {
     font-size: 12px;
     width: min(51vw, 310px);
   }
@@ -258,26 +430,81 @@
   grid-column: 2;
   padding: 0 0.7em;
 }
+
+/* These controls sit directly over the course. Keep a solid ink surface
+   behind small type, even in snow or bright mid-afternoon sunshine. */
+.tv-ground {
+  position: absolute;
+  inset: auto max(2vw, 10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(2vw, 10px, env(safe-area-inset-left));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.tv-credits {
+  background: #081522dc;
+  padding: 4px 5px;
+}
+.tv-credits p {
+  color: #e2ebf5;
+}
+.tv-credits button {
+  white-space: nowrap;
+}
+.tv-scene {
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  background: #081522f2;
+  color: white;
+  box-shadow: 0 2px 8px #0003;
+}
+.tv-scene > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tv-scene > button:hover,
+.tv-scene > button[aria-expanded='true'] {
+  background: #243e56;
+}
+.tv-scene > button:focus-visible {
+  outline: 2px solid #dafa20;
+  outline-offset: -2px;
+}
+.tv-companion {
+  display: grid;
+  place-items: center;
+  border-left: 1px solid #ffffff36;
+}
+.tv-companion[data-paired='true'] {
+  color: #dafa20;
+}
+.tv-light {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 13px;
+  text-align: left;
+}
+.tv-light svg {
+  color: #dafa20;
+}
+.tv-conditions {
+  display: grid;
+  gap: 1px;
+  font: 700 14px/1.1 var(--font-sans);
+}
+.tv-conditions small {
+  font: 500 12px/1.15 var(--font-sans);
+  color: #cbd9e6;
+}
 @media (max-width: 680px) {
-  .tv-strip ol {
-    flex-wrap: wrap;
-    max-height: 6em;
-    overflow-y: auto;
-    overflow-x: hidden;
+  .tv-light {
+    padding: 0;
   }
-  .tv-strip strong {
-    align-self: stretch;
-    height: auto;
-    min-height: 2.55em;
-  }
-  .tv-strip li {
-    max-width: 100%;
-  }
-  .tv-strip button {
-    max-width: 100%;
-  }
-  .tv-strip button span:first-of-type {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .tv-conditions {
+    display: none;
   }
 }

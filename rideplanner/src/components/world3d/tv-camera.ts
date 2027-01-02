@@ -1,3 +1,4 @@
+import { timeTrialMoment } from '../../lib/race/player-camera'
 // TV cameras while riding (world-scene.ts): the shot director (lib/world3d/tv-director.ts) cuts to
 // a helicopter, drone or moto shot (lib/world3d/tv-shots.ts) at a good moment, and this
 // runs it: plans it where the world can show it (the close shots on built ground; the helicopters
@@ -76,8 +77,11 @@ export interface TvFrame {
   aspect: number
   /** The racers this frame (null without a race) and the rider's power */
   timeTrial?: boolean
+  timeChecks?: readonly { atM: number }[]
   racers: readonly RaceRacerPosition[] | null
   powerW: number
+  /** Clearance above the wheels between the player and the camera. */
+  chaseSlope?: number
   /** The rider camera this frame (the blend back goes to it) */
   riderPos: Vec3
   riderLook: Vec3
@@ -492,7 +496,9 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
       if (f.riding) clock += f.dt
       // A ~20 s moving average of the power: an attack is well over it
       avgW = avgW ? avgW + (f.powerW - avgW) * damp(1 / 20, f.dt) : f.powerW
-      const racing = director.pick !== 'always' && (busy || (!!f.racers && effortSurge(f.powerW, avgW)))
+      const timing = !!f.timeTrial && timeTrialMoment(f.s, f.v, d.track.total, f.timeChecks)
+      const personal = timing || f.racers?.[0]?.playerMoment === true
+      const racing = director.pick !== 'always' && (busy || personal || (!!f.racers && effortSurge(f.powerW, avgW)))
       const want = reviewAt(f.s)
       if (want && director.shot && reviewKind !== want.kind) {
         director.cancel(clock)
@@ -514,7 +520,11 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           // A single cut on a new race story. Respect camera opt-out, manual interrupts and safe placement.
           const cue = f.racers?.[0]?.cameraCue
           const finish = f.racers?.[0]?.finishCameraM
-          const holdMoto = cue?.title === 'lineApproach' || (finish !== undefined && finish - f.s <= f.v * 4)
+          // A close rear quarter keeps the avatar and the road in view.
+          // In occasional mode without the TV overlay, stay on the
+          // normal rider camera. Always respect taps and manual focus.
+          const holdMoto = timing || cue?.title === 'lineApproach' || cue?.title === 'playerAction'
+            || (personal && director.pick === 'always') || (finish !== undefined && finish - f.s <= f.v * 4)
           if (!director.shot || holdMoto) autoGroup = undefined
           const changed = cue && (cue.title !== lastCue?.title || cue.group !== lastCue?.group)
           let deferred = director.pick === 'always' && !!changed && !holdMoto && clock < nextCut && clock >= director.quietUntil
@@ -578,6 +588,7 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
             plan.followMoto = true
           }
           const moto = plan.kind === 'moto'
+          if (moto && !REVIEW && (personal || cue === 'lineApproach')) plan.playerFocus = true
           const [tx, tz] = tangentAt(d.track, s, moto ? 9 : 24)
           yaw = trackingYaw(yaw, Math.atan2(tz, tx), f.dt, moto)
           // A split can change the measured group length in a single frame.
@@ -593,7 +604,9 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
             const z = point.z + dx * plan.side * 2.85
             plan.finishAnchor = { x, y: Math.max(point.y, d.groundY(x, z)) + 1.5, z }
           }
-          if (plan.motion && !f.still && !REVIEW) {
+          // A held rider or finish view never consumes the operator's
+          // pan, lean or lag. Skip two road samples and a field scan.
+          if (plan.motion && !plan.playerFocus && !plan.finishAnchor && !plan.followMoto && !f.still && !REVIEW) {
             const [ax, az] = tangentAt(d.track, s - 4)
             const [bx, bz] = tangentAt(d.track, s + 8)
             const turn = Math.atan2(ax * bz - az * bx, ax * bx + az * bz) / 12
@@ -602,7 +615,7 @@ export function createTvCamera(d: TvDeps, pick: TvPick, tvAlways?: () => boolean
           const pose = raceTrackingPose(plan, {
             spreadM: framedSpread,
             k, tSec: clock - shot.t0, subject: at, dir: [Math.cos(yaw), Math.sin(yaw)],
-            grade: plan.kind === 'moto' ? gradeAt(d.track, s) : 0,
+            grade: moto ? gradeAt(d.track, s) : 0, chaseSlope: f.chaseSlope,
             raceMetres: f.s, aspect: f.aspect, still: f.still,
           }, d.groundY)
           const { pos, look } = pose

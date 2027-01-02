@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createRace, step } from './race'
 import { syntheticProfile } from './profiles'
-import { pelotonAudioAt, racerPositions, raceHud } from './race-view'
+import { raceHudDeadline, pelotonAudioAt, racerPositions, raceHud } from './race-view'
 
 describe('race gestures', () => {
   it('checks a shoulder after a turn, then stands to attack', () => {
@@ -95,4 +95,46 @@ it('keeps four abreast at both kerbs without changing race positions', () => {
     expect(lanes[3]).toBeLessThanOrEqual(2.75)
     for (let i = 1; i < lanes.length; i++) expect(lanes[i]-lanes[i-1]).toBeGreaterThan(0.47)
   }
+})
+
+describe('race display clock', () => {
+  it('keeps four samples a second without drifting at 30 fps', () => {
+    let due = 0
+    const times: number[] = []
+    // Four frames per telemetry sample on a 30 Hz ride.
+    for (let frame = 0; frame < 300; frame += 4) {
+      const now = frame * 1000 / 30
+      const next = raceHudDeadline(due, now)
+      if (next === null) continue
+      due = next
+      times.push(now)
+    }
+    expect(times).toHaveLength(40)
+    expect(due).toBe(10000)
+    times.forEach((time, i) => expect(Math.abs(time - i * 250)).toBeLessThan(75))
+  })
+
+  it('ignores extra camera samples and starts fresh after a background tab', () => {
+    expect(raceHudDeadline(250, 140)).toBeNull()
+    expect(raceHudDeadline(250, 243)).toBe(500)
+    expect(raceHudDeadline(500, 30000)).toBe(30250)
+    expect(raceHudDeadline(30250, 30010)).toBeNull()
+  })
+})
+
+it('lets earlier finishers clear the line without advancing the timing data', () => {
+  const race = createRace({ size: 10, difficulty: 'amateur', user: { ftpW: 250, weightKg: 70 } }, syntheticProfile('flat', 10, 10), 42)
+  const [a, b] = race.data.riders.filter(r => r.id !== race.data.userId)
+  const d = race.course.length
+  Object.assign(a, { finished: true, d, v: 12, finishT: 95 })
+  Object.assign(b, { finished: true, d, v: 12, finishT: 100 })
+  race.data.t = 100
+  const get = (id: number) => racerPositions(race, 10).find(p => p.id === id)!
+  const earlier = get(a.id)
+  expect(earlier.distanceM).toBeGreaterThan(d + 25)
+  expect(earlier.distanceM).toBeLessThan(d + 70)
+  expect(get(b.id)).toMatchObject({ distanceM: d + 10, speedMs: 12 })
+  race.data.t += .001
+  expect((get(a.id).distanceM - earlier.distanceM) * 1000).toBeCloseTo(earlier.speedMs!, 2)
+  expect(a).toMatchObject({ d, v: 12, finishT: 95 })
 })

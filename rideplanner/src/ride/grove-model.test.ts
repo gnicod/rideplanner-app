@@ -1,13 +1,53 @@
 import { describe, expect, it } from 'vitest'
-import { BufferGeometry, Color, Float32BufferAttribute, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
+import { makeToon, snowy } from '@terrae/engine/scene-kit'
+import { ShaderLib, type WebGLProgramParametersWithUniforms, type WebGLRenderer, BufferGeometry, Color, Float32BufferAttribute, LinearMipmapLinearFilter, Matrix4, RGBAFormat, RepeatWrapping, Vector3 } from 'three'
 import { branchTile } from '../../packages/terrae-worlds/src/shared-scene/branch-tile'
 import { models } from '../../packages/terrae-worlds/src/shared-scene/world-model'
 import { groveModel, vergePlant } from '../../packages/terrae-worlds/src/shared-scene/grove-model'
 import { Stage, livingMaterial } from '../../packages/terrae-worlds/src/shared-scene/living-stage'
 import { stageTree, treeModel } from '../../packages/terrae-worlds/src/shared-scene/tree-models'
-import { crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
+import { canopyPair, crownTips, paintCrown, tintStand, weatherSpruce } from '../../packages/terrae-worlds/src/shared-scene/canopy-light'
 
 describe('Regional vegetation', () => {
+  it.each(['parasol', 'cypress', 'oak'] as const)('wraps paint around %s crowns without stretching the bark', name => {
+    for (const tree of [treeModel(name), groveModel(name)]) {
+      const { position, normal } = tree.attributes
+      const xyz = position.array.slice()
+      const normals = normal.array.slice()
+      const indices = tree.index!.array.slice()
+      paintCrown(tree)
+      const leaf = tree.attributes.aLeaf
+      const uv = leaf.array.slice()
+      paintCrown(tree)
+      expect(tree.attributes.aLeaf.array).toEqual(uv)
+      expect(tree.index!.array).toEqual(indices)
+      expect(position.array).toEqual(xyz)
+      expect(normal.array).toEqual(normals)
+      for (let i = 0; i < leaf.count; i++) {
+        if (leaf.getX(i)) continue
+        expect(leaf.getY(i)).toBeCloseTo(position.getX(i) * 1.63 + position.getZ(i) * .92)
+        expect(leaf.getZ(i)).toBeCloseTo(position.getY(i) * .095)
+      }
+      const vertex = (i: number) => new Vector3().fromBufferAttribute(position, i)
+      let surface = 0, distorted = 0
+      for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i], b = indices[i + 1], c = indices[i + 2]
+        if (!leaf.getX(a) || !leaf.getX(b) || !leaf.getX(c)) continue
+        const base = vertex(a)
+        const area = vertex(b).sub(base).cross(vertex(c).sub(base)).length()
+        const paint = Math.abs(
+          (leaf.getY(b) - leaf.getY(a)) * (leaf.getZ(c) - leaf.getZ(a))
+          - (leaf.getZ(b) - leaf.getZ(a)) * (leaf.getY(c) - leaf.getY(a)),
+        )
+        surface += area
+        if (!(paint >= .09 * area && paint <= .6 * area)) distorted += area
+      }
+      expect(surface).toBeGreaterThan(0)
+      expect(distorted / surface).toBeLessThan(.02)
+      tree.dispose()
+    }
+  })
+
   it.each(['shrub', 'hedge', 'garrigue', 'birch', 'tropical'] as const)('paints and shapes %s leaves without detaching the wood or reversing a face', name => {
     const original = groveModel(name)
     const plant = vergePlant(name)
@@ -228,10 +268,15 @@ describe('Regional vegetation', () => {
       const trunk = tree.attributes.aNeedles
       const { position: p } = tree.attributes
       const edges: [number, number][] = []
+      const rims: [number, number, number][] = []
+      let fringe = 0, spokes = 0
       const indices = tree.index!.array
       for (let j = 0; j < indices.length; j += 3) {
         const hub = indices[j]
-        if (trunk.getZ(hub) > 0) edges.push([hub, indices[j + 1]])
+        if (trunk.getZ(hub) > 0) {
+          edges.push([hub, indices[j + 1]])
+          rims.push([indices[j + 1], indices[j + 2], hub])
+        }
       }
       paintCrown(tree)
       expect(tree.hasAttribute('aNeedles')).toBe(false)
@@ -244,8 +289,8 @@ describe('Regional vegetation', () => {
         expect(position.getY(j)).toBeGreaterThan(.119)
         if (j % 3 === 2) continue
         joint.fromBufferAttribute(position, j)
-        const anchored = edges.some(([hub, tip]) => {
-          if (p.getY(hub) !== -aLeaf.getW(j)) return false
+        const attached = ([hub, tip, axis = hub]: [number, number, number?]) => {
+          if (p.getY(axis) !== -aLeaf.getW(j)) return false
           start.fromBufferAttribute(p, hub)
           end.fromBufferAttribute(p, tip)
           const u = joint.distanceTo(start) / end.distanceTo(start)
@@ -253,15 +298,79 @@ describe('Regional vegetation', () => {
           expect(aLeaf.getY(j)).toBeCloseTo((1 - u) * projection.getY(hub) + u * projection.getY(tip), 5)
           expect(aLeaf.getZ(j)).toBeCloseTo((1 - u) * projection.getZ(hub) + u * projection.getZ(tip), 5)
           return true
-        })
-        expect(anchored).toBe(true)
+        }
+        if (edges.some(attached)) spokes++
+        else {
+          expect(rims.some(attached)).toBe(true)
+          fringe++
+        }
       }
+      expect(spokes).toBeGreaterThan(20)
+      expect(fringe).toBeGreaterThan(20)
       const deep = edges.filter(([i]) => trunk.getZ(i) === 1)
       expect(deep.length).toBeGreaterThan(0)
       for (const [hub] of deep) expect(color.getX(hub)).toBeLessThan(.45)
       tree.dispose()
     },
   )
+
+  it.each([
+    'fir', 'fir-far', 'parasol', 'parasol-far', 'spruce', 'beech', 'broadleaf', 'olive', 'holm-oak',
+    'cypress', 'poplar', 'jura-spruce', 'arolla', 'wind-larch',
+  ] as const)('grounds %s without moving foliage, opening seams or changing the mesh budget', name => {
+    const raw = groveModel(name)
+    const tree = groveModel(name, true)
+    const old = raw.attributes
+    const { position, normal, color, aCrown } = tree.attributes
+    expect(tree.index!.array).toEqual(raw.index!.array)
+    expect(aCrown.array).toEqual(old.aCrown.array)
+    const original = new Vector3(), current = new Vector3()
+    let roots = 0
+    for (let i = 0; i < position.count; i++) {
+      original.fromBufferAttribute(old.position, i)
+      current.fromBufferAttribute(position, i)
+      if (original.y >= 0 || aCrown.getX(i)) expect(current).toEqual(original)
+      else {
+        expect(current.y).toBe(original.y)
+        const r = Math.hypot(original.x, original.z)
+        if (r > .001) {
+          expect(Math.hypot(current.x, current.z)).toBeGreaterThan(r)
+          expect(color.getX(i)).toBeLessThan(old.color.getX(i))
+          roots++
+        }
+      }
+      if (aCrown.getX(i)) expect(current.fromBufferAttribute(color, i)).toEqual(original.fromBufferAttribute(old.color, i))
+    }
+    expect(roots).toBeGreaterThan(2)
+    expect(normal.array.every(Number.isFinite)).toBe(true)
+    tree.dispose()
+    raw.dispose()
+  })
+
+  it('places each canopy vertex once, after local folding and before projection, fog and snow', () => {
+    const tile = branchTile()
+    const { leaves, solidLeaves } = canopyPair(makeToon(), tile)
+    for (const material of [solidLeaves, leaves]) {
+      snowy(material, .32, undefined, true)
+      const shader = { ...ShaderLib.lambert, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms
+      material.onBeforeCompile(shader, {} as WebGLRenderer)
+      const source = shader.vertexShader
+      let last = -1
+      for (const step of [
+        'instanceColor.rgb', '#include <defaultnormal_vertex>', 'if (aLeaf.w < 0.)',
+        'clamp(transformed.y', 'transformed = (instanceMatrix *', 'transformed.xz += windDir',
+        '#undef USE_INSTANCING', '#include <project_vertex>', '#include <worldpos_vertex>',
+        '#include <fog_vertex>', 'vSnowY = swW.y',
+      ]) {
+        const at = source.indexOf(step)
+        expect(at, step).toBeGreaterThan(last)
+        last = at
+      }
+      expect(source).toContain('vCsW = (modelMatrix * csWP).xz')
+      material.dispose()
+    }
+    tile.dispose()
+  })
 
   it('retains the exact world-space gust for a leaning, nonuniformly scaled tree', () => {
     const tree = new Matrix4()
@@ -271,7 +380,12 @@ describe('Regional vegetation', () => {
     const wind = new Vector3(0.003, 0, -0.008)
     const axes = [0, 1, 2].map((j) => new Vector3().setFromMatrixColumn(tree, j))
     const local = new Vector3().fromArray(axes.map((axis) => wind.dot(axis) / axis.lengthSq()))
-    expect(local.applyMatrix4(tree).distanceTo(wind)).toBeLessThan(1e-10)
+    tree.setPosition(15, 2, -11)
+    for (const point of [new Vector3(), new Vector3(-2, 5, .82), new Vector3(.1, 13, -.3)]) {
+      const previous = point.clone().add(local).applyMatrix4(tree)
+      const placed = point.clone().applyMatrix4(tree).add(wind)
+      expect(previous.distanceTo(placed)).toBeLessThan(1e-10)
+    }
     const palette = () => {
       const green = new Color('#386d4a')
       tintStand(green, tree, 'alps', 'summer')
@@ -297,6 +411,27 @@ describe('Roadside performances', () => {
     }
     return new Stage(site, world, world.heightAt)
   }
+
+  it('blends sky cover across the edge of a cell and favours the branch directly above', () => {
+    const colour = (offset: number, cover: boolean) => {
+      const g = new BufferGeometry()
+      // The tree spans 12 metres, giving the height field a 1 m pitch.
+      // Slide a fork past the edge of a cell beneath a fixed bough.
+      const xyz = [offset,1,0, -6,1,-6, 6,1,6, -1,4,0, -1,4,.1, -.9,4,0]
+      g.setAttribute('position', new Float32BufferAttribute(xyz, 3))
+      g.setAttribute('color', new Float32BufferAttribute(xyz.map(() => 1), 3))
+      g.setAttribute('normal', new Float32BufferAttribute(xyz.map((_, i) => i % 3 === 1 ? 1 : 0), 3))
+      g.setAttribute('aCrown', new Float32BufferAttribute([1, 1, 1, +cover, +cover, +cover], 1))
+      g.setIndex([0, 1, 2, 3, 4, 5])
+      paintCrown(g)
+      const green = g.attributes.color.getY(0)
+      g.dispose()
+      return green
+    }
+    const light = (x: number) => colour(x, true) / colour(x, false)
+    expect(light(.49999)).toBeCloseTo(light(.50001), 4)
+    expect(light(-1)).toBeLessThan(light(0))
+  })
 
   it('cools a sheltered fork without changing its normal or its position', () => {
     const branch = (cover: boolean) => {

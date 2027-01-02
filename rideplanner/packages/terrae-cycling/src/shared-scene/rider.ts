@@ -83,7 +83,7 @@ export function ik2(ax: number, ay: number, bx: number, by: number, l1: number, 
 
 export interface Rider {
   group: THREE.Group
-  pose(crank: number, wheel: number, standK?: number, motion?: RiderMotion, speed?: number, stroke?: PedalStroke, coast?: RaceProps['coast']): void
+  pose(crank: number, wheel: number, standK?: number, motion?: RiderMotion, speed?: number, stroke?: PedalStroke, coast?: RaceProps['coast'], followRoad?: (distanceM: number) => void): void
   /** Race mode: the leader's jersey the rider wears (null: the own kit) */
   setJersey(j: Jersey | null, team?: RaceProps['userKit'], props?: WorldKitProps | null): void
   /** A time trial: the TT bike and the aero position (tt-geometry.ts) */
@@ -424,9 +424,21 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
   const bottle = add(expandRideModel('bidon',accessories.bidon), roadFrame)
   bottle.name = 'bidon'
   head.name = 'road-helmet'
-  const joints = arms.map(a=>({ side:a.side, upper:add(a.upper,roadFrame), lower:add(a.lower,roadFrame) }))
-  geos.push(head.geometry,bottle.geometry,...arms.flatMap(a=>[a.upper,a.lower]))
-  for (const part of [frame, wheel, cranks, spokes, thigh, shin, shoe, headGeo, bottle.geometry, ...arms.map(a => a.lower)]) {
+  const sleeve = arms[0].upper
+  const joints = arms.map(a => {
+    const upper = add(sleeve, roadFrame)
+    upper.name = 'rider-sleeve'
+    return { side: a.side, upper, lower: add(a.lower, roadFrame) }
+  })
+  geos.push(head.geometry, bottle.geometry, sleeve, ...arms.map(a => a.lower))
+  // These rigid pieces depend only on the equipment, never the rider's
+  // jersey. Mark the matching geometry across rigs built at the same detail.
+  // Leave the numbered torso, sleeves and champion bands on their own rig.
+  const rigid = [frame, wheel, cranks, spokes, thigh, shin, shoe, headGeo, bottle.geometry, ...arms.map(a => a.lower)]
+  for (const [i, part] of rigid.entries()) {
+    // A career finish can paint the frame and helmet independently.
+    part.userData.roadPart = part === frame ? 'frame/' + (earned?.frame ?? '')
+      : part === headGeo ? 'helmet/' + (earned?.helmet ?? '') : String(i)
     indexRigidPart(part)
   }
   const idle = new RiderMotion()
@@ -504,12 +516,13 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     mesh.quaternion.setFromUnitVectors(UP, V.normalize())
     mesh.scale.set(1, len, 1)
   }
-  const pose = (crank: number, wheelA: number, standK = 0, motion = idle, speed = 0, stroke?: PedalStroke, coast?: RaceProps['coast']) => {
+  const pose = (crank: number, wheelA: number, standK = 0, motion = idle, speed = 0, stroke?: PedalStroke, coast?: RaceProps['coast'], followRoad?: (distanceM: number) => void) => {
     const finish = coast && finishMotion(coast.seconds, coast.won && !ttOn, stroke?.rate ?? 0, coast.teamWin && !ttOn)
     if (finish) {
       // Near racers share one instanced rig and already have world-space runout.
       if (!coast?.poseOnly) {
-        g.translateX(finish.distance)
+        if (followRoad) followRoad(finish.distance)
+        else g.translateX(finish.distance)
         wheelA -= finish.distance / .335
         crank -= finish.crank
       }
@@ -567,7 +580,7 @@ export function makeRider(toon: (o: THREE.MeshLambertMaterialParameters, rim?: b
     }
     return { col, jerseyTris, stripeTris }
   }
-  const kits = [body, ...arms.map(a => a.upper)].map(g => kitOf(g))
+  const kits = [kitOf(body), kitOf(sleeve)]
   const helmet = broadcast === 'player' && !gear.helmet && !earned?.helmet ? kitOf(headGeo, KIT.helmet) : null
   const ordinary = earned ? { jersey: C(earned.body), stripe: C(earned.band) } : KIT
   let baseKit = ordinary

@@ -1,3 +1,6 @@
+import type { ShadowBounds } from './shadow-bounds'
+import { cullRiderParts } from './rider-visibility'
+import { paintInstance } from '../../../packages/terrae-worlds/instance-updates'
 import type { JerseyPalette } from '../../../packages/terrae-cycling/jerseys'
 import { type RoadHeight, wheelContact } from '@terrae/engine/scene-kit'
 import { RaceNumbers } from './race-numbers'
@@ -13,7 +16,7 @@ import { championBase, type ChampionKit } from '../../lib/race/jerseys'
 import * as THREE from 'three'
 import { buildNearRacers } from './near-racers'
 import type { GhostKind, GhostPosition } from '../../lib/world3d/ghost-riders'
-import { easeGhost, ghostInWindow, ghostMarker, ghostPose, MARKER_BAND, RACER_DRAW_M, racerPose, type GhostMarker, type RacerPosition } from '../../lib/world3d/ghost-riders'
+import { easeGhost, ghostInWindow, ghostMarker, ghostPose, MARKER_BAND, RACER_DRAW_M, racerPose, type FinishRoad, type GhostMarker, type RacerPosition } from '../../lib/world3d/ghost-riders'
 import { tangentAt, type Track } from '@terrae/engine/routes'
 import { COURSE_MAGENTA, FX, tintWhiteOnly, type makeToon } from '@terrae/engine/scene'
 import { seatedHeadGeometry, lightRiderGeometry, lightShinGeometry, lightThighGeometry, RIDER_FRAME, STANDING_HIP, standingRiderGeometry } from '../../../packages/terrae-cycling/riders'
@@ -295,13 +298,48 @@ export interface RacerScene {
   dispose(): void
 }
 
-export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = hiPoly ? 12 : 8, playerKit?: RiderKit, pavement?: RoadHeight): RacerScene {
+export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<typeof makeToon>, max = 60, hiPoly = false, closeCount = hiPoly ? 12 : 8, playerKit?: RiderKit, pavement?: RoadHeight, sun?: THREE.Frustum, camera?: THREE.PerspectiveCamera, casters?: ShadowBounds, finishRoad?: FinishRoad): RacerScene {
   const contact = pavement && wheelContact.bind(null, pavement)
   const bodyGeo = lightRiderGeometry(true)
   const headGeo = seatedHeadGeometry()
   const headTurn = new THREE.Matrix4()
+  // Rider parts share instance buffers with their outlines and the sun.
+  // Three can trim the end of each draw but cannot skip a slot in the
+  // middle. Keep the riders nearest the camera frustum in the prefix.
+  // This is only an ordering hint. The per-part bounds are authoritative
+  // for every lens, including the other half of a split-screen shot.
+  const lens = new THREE.Frustum()
+  const clip = new THREE.Matrix4()
+  const bike = new THREE.Sphere(new THREE.Vector3(), 1.45)
+  const order: number[] = [], later: number[] = []
+  const poses: ReturnType<typeof racerPose>[] = []
+  function place(r: RacerPosition, still = false) {
+    return racerPose(track, r.distanceM, r.lane, r.lift || r.pitch !== undefined ? undefined : contact, finishRoad, still ? 0 : r.laneSlope)
+  }
+  function cameraOrder(racers: readonly RacerPosition[], usS: number, camera: THREE.PerspectiveCamera) {
+    camera.updateWorldMatrix(true, false)
+    lens.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    order.length = later.length = 0
+    for (let i = 0; i < racers.length; i++) {
+      const r = racers[i]
+      const d = r.distanceM - usS
+      if (d < -RACER_DRAW_M.behind || d > RACER_DRAW_M.ahead) {
+        later.push(i)
+        continue
+      }
+      const at = poses[i] = place(r)
+      bike.center.set(at.x, at.y + .85 + (r.lift ?? 0), at.z)
+      if (lens.intersectsSphere(bike)) order.push(i)
+      else later.push(i)
+    }
+    for (const index of later) order.push(index)
+  }
   const nearLimit = Math.min(max, closeCount)
   const batches = new Map<string, ReturnType<typeof buildNearRacers>>()
+  // All kits compete for the same nearLimit slots. Match the fixed paint
+  // and model options once per new kit. Ordinary rivals use the default
+  // equipment. Only their paintable panels need a different layout.
+  const equipment = new Map<string, Map<string, THREE.InstancedMesh>>()
   // The mesh rig is shared, but breathing and load transfer belong to each racer.
   const motions = new Map<number, { motion: RiderMotion; stroke: PedalStroke }>()
   const standingGeo = standingRiderGeometry()
@@ -323,13 +361,15 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
   for (const m of lightParts) {
     indexRigidPart(m.geometry)
     m.count = 0
-    m.frustumCulled = false
+    cullRiderParts(m, sun, casters)
     m.userData.caster = true
     m.userData.kind = 'racers'
     scene.add(m)
   }
   bodies.setColorAt(0, new THREE.Color('#ffffff'))
-  heads.setColorAt(0, new THREE.Color('#ffffff'))
+  // Both batches use the same seated slots and are released together.
+  // Glances rotate the head independently, but the jersey tint is shared.
+  heads.instanceColor = bodies.instanceColor
   standingBodies.setColorAt(0, new THREE.Color('#ffffff'))
   const colours = new Map<string, THREE.Color>()
   const colourOf = (hex: string) => {
@@ -369,7 +409,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       const geo = !side ? torsoBand(hip,sh,false,kit) : tt ? timeTrialCuff(side,kit) : sleeve()
       mesh = new THREE.InstancedMesh(geo,legMat,max)
       mesh.count = 0
-      mesh.frustumCulled = false
+      cullRiderParts(mesh, sun, casters)
       bands.set(key,mesh)
       scene.add(mesh)
     }
@@ -391,11 +431,22 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
       let kSeated = 0
       let kStand = 0
       if (racers) {
+        // A rider's first pass through the close group can otherwise
+        // build a complete bike and body in the middle of the race.
+        // Prepare at most one extra kit per grid frame, after the initial
+        // field is drawn. Time trials and moving fields stay demand-driven.
+        let prepareKit = nearLimit > 0 && !tt && !!racers[0]?.onGrid && lastS.size > 0
         const gap = (r: RacerPosition) => Math.abs(r.distanceM - usS)
         const closest = racers.filter(r => gap(r) <= 22)
           .sort((a, b) => Number(!!b.teammate) - Number(!!a.teammate) || gap(a) - gap(b)).slice(0, nearLimit)
-        for (const r of racers) {
+        // Select the same close riders and preserve the original order
+        // inside each set. Never let a camera change an admission limit.
+        const sorted = camera && sun && !still && !tt && !racers[0]?.onGrid && racers.length > 1 && racers.length <= max
+        if (sorted) cameraOrder(racers, usS, camera)
+        for (let slot = 0; slot < racers.length; slot++) {
           if (k + detailed >= max) break
+          const index = sorted ? order[slot] : slot
+          const r = racers[index]
           const before = lastS.get(r.id)
           lastS.set(r.id, r.distanceM)
           const d = r.distanceM - usS
@@ -407,7 +458,7 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           if (!still && !r.still) a -= (Math.max(0, Math.min(1, v / 3)) * rate / 60) * Math.PI * 2 * dt
           crank.set(r.id, a)
           // A time-trial ramp supplies its own deck height and angle.
-          const at = racerPose(track, r.distanceM, r.lane, r.lift || r.pitch !== undefined ? undefined : contact)
+          const at = sorted ? poses[index] : place(r, still)
           // Lean into bends (v² κ / g), smoothed per racer
           let lean = 0
           if (!r.still && v > 1) {
@@ -420,24 +471,30 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
           }
           leanMap.set(r.id, lean)
           const stand = !tt && !!r.standing && !r.still
-          const fatigueRock = stand ? 0 : .022 * (r.strain ?? 0) * Math.sin(a)
-          const sway = still ? 0 : stand ? Math.sin(a) * (r.sprinting ? .13 : r.jumping ? .105 : .085) : fatigueRock
-          // On the start ramp (a time trial): up on the deck, down the slope
-          E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
-          M.compose(V.set(at.x, at.y + (r.lift ?? 0), at.z), Qt.setFromEuler(E), S.set(1, 1, 1))
           const kit = r.worldKit ? { body: r.colour, band: r.secondary ?? r.colour } : r.teamJersey
             ? { ...playerKit, body: r.teamJersey.primary, band: r.teamJersey.secondary }
             : r.teammate ? playerKit : undefined
           const col = colourOf(kit && !r.jersey ? kit.body : r.colour)
-          if (closest.includes(r)) {
+          let batch
+          const close = closest.includes(r)
+          if (close || (prepareKit && kit)) {
             const key = kit ? [kit.body, kit.band, r.jersey, r.worldKit].join('/') : 'opponents'
-            let batch = batches.get(key)
+            batch = batches.get(key)
             if (!batch) {
-              batch = buildNearRacers(scene, toon, nearLimit, hiPoly, numbers, kit)
+              const spec = JSON.stringify(kit?.equipment ?? {})
+              let shared = equipment.get(spec)
+              if (!shared) equipment.set(spec, (shared = new Map()))
+              batch = buildNearRacers(scene, toon, nearLimit, hiPoly, numbers, kit, shared, sun, casters)
               if (r.worldKit) batch.setJersey(null, undefined, { userWorldKit: r.worldKit })
               if (kit && r.jersey) batch.setJersey(r.jersey)
               batches.set(key, batch)
+              if (!close) {
+                batch.prepare()
+                prepareKit = false
+              }
             }
+          }
+          if (close && batch) {
             let body = motions.get(r.id)
             if (!body) {
               body = { motion: new RiderMotion(Math.sin(r.id * 2.71)), stroke: new PedalStroke() }
@@ -461,15 +518,21 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             detailed++
             continue
           }
+          // Detailed bikes already have their own stroke and matrix.
+          const fatigueRock = stand ? 0 : .022 * (r.strain ?? 0) * Math.sin(a)
+          const sway = still ? 0 : stand ? Math.sin(a) * (r.sprinting ? .13 : r.jumping ? .105 : .085) : fatigueRock
+          // On the start ramp (a time trial): up on the deck, down the slope
+          E.set(lean + sway, at.yaw, r.pitch ?? at.pitch, 'YZX')
+          M.makeRotationFromEuler(E).setPosition(at.x, at.y + (r.lift ?? 0), at.z)
           if (stand) {
             standingBodies.setMatrixAt(kStand, M)
-            standingBodies.setColorAt(kStand, col)
+            paintInstance(standingBodies, kStand, col)
             if (!raisedNumber) raisedNumber = numbers.attach(standingBodies, STANDING_HIP, raised)
             raisedNumber?.(kStand, r.id)
             kStand++
           } else {
             bodies.setMatrixAt(kSeated, M)
-            bodies.setColorAt(kSeated, col)
+            paintInstance(bodies, kSeated, col)
             if (!tt) {
               if (!seatedNumber) {
                 seatedNumber = numbers.attach(bodies, HIP, RIDER_FRAME.SH)
@@ -480,7 +543,6 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
             if (!tt) {
               headTurn.makeRotationY(still ? 0 : r.glance ?? 0).setPosition(0.432, 1.452, 0)
               heads.setMatrixAt(kSeated, headTurn.premultiply(M))
-              heads.setColorAt(kSeated, col)
             }
             kSeated++
           }
@@ -516,7 +578,6 @@ export function buildRacers(scene: THREE.Scene, track: Track, toon: ReturnType<t
         mesh.visible = mesh.count > 0
         if (!mesh.visible) continue
         mesh.instanceMatrix.needsUpdate = true
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
       drawn = k + detailed
     },

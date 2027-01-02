@@ -70,7 +70,7 @@ import { lavenderPaint } from '@terrae/engine/scene-kit'
 import { soaringBirds } from './soaring-birds'
 import { landscapeStyle } from './landscape-style'
 import { regionalModel } from './regional-models'
-import { worldVerge } from './world-verge'
+import { roadsideGaps, worldVerge } from './world-verge'
 import { VERGE_MODELS } from './verge-models'
 import { groundContacts } from './ground-contacts'
 import { villageLife } from './village-life'
@@ -79,6 +79,7 @@ import { fitTreeSilhouette, treeTransition } from '@terrae/engine/scene-kit'
 import { lodFade, seeded, snowy, tintWhiteOnly, windy } from '@terrae/engine/scene-kit'
 import { withCloudShadow } from '@terrae/engine/scene-kit'
 import { heroMaterial, roadsideStone } from './hero-material'
+import { glacialRange } from './stage-range'
 import { paintedBackdrop, ringNoise, type BackdropLayer } from './painted-backdrop'
 import { OPEN_WORLD_KITS, type WorldKit } from './open-world-kits'
 import { WATER_COLOUR_IDS } from '@terrae/engine/simulation'
@@ -221,6 +222,8 @@ export function openWorldLandscape(
   }
   const brushwork = paintHillsides(land, w.def.id)
   const hero = heroMaterial(toon, false, brushwork)
+  const iceCaps: ((season: Season) => void)[] = []
+  if (alpine) hero.flatShading = false
   const wood = brushwork && timberFinish(withCloudShadow(tintWhiteOnly(toon({ vertexColors: true }, true))), brushwork)
   const vergeStone = heroMaterial(toon, false, brushwork, true)
   const frontage = w.def.id === 'china' ? heroMaterial(toon, true) : undefined
@@ -247,6 +250,11 @@ export function openWorldLandscape(
         else if (TREES.has(k) && DISTANT.has(k)) paintCrown(g)
       }
       else if (k === 'birch' || k === 'tropical' || k === 'hedge' || k === 'garrigue' || k === 'garrigue-far') g = vergePlant(k)
+      else if (alpine && (k === 'aiguilles' || k === 'snowrange')) {
+        const range = glacialRange(k, season)
+        g = range.geometry
+        iceCaps.push(range.repaint)
+      }
       else if (localShape(k)) g = LOCAL_MODELS[k]()
       else if (k === 'sandstone-arch') g = sandstoneArch()
       else if (k === 'box') g = new THREE.BoxGeometry()
@@ -554,6 +562,8 @@ export function openWorldLandscape(
     // Let the opaque houses occlude terrain and trees before their expensive
     // lighting passes. The sky and transparent effects keep their normal order.
     if (street) mesh.renderOrder = -.08
+    // Draw distant peaks after the opaque near and far tiles (.04, .05).
+    if (k === 'aiguilles' || k === 'snowrange' || k === 'towers') mesh.renderOrder = .08
     mesh.name = k
     mesh.userData.caster = k === 'bastide' || k === 'campanile' || k === 'moulin' || k === 'roman-bay' ||
       (cast && k !== 'rock-shelf' && k !== 'wild-bank' && k !== 'dry-bank' && k !== 'wave-mosaic' && k !== 'snow-drift' && k !== 'forest-fir' && k !== 'flower-drift' && !HEROES.has(k) && k !== 'fell-wall-far' && k !== 'lavandin' && k !== 'thyme' && k !== 'spinifex' && k !== 'saltbush' && k !== 'ironstone' && k !== 'aa-lava' && k !== 'retama') ||
@@ -737,6 +747,20 @@ export function openWorldLandscape(
     clusters?.(x0, z0, api, (x, z) => nearBoard(x,z) || beside(x,z) ||
       nearby.some(s => (s.x-x)**2 + (s.z-z)**2 < 38**2) ||
       w.def.places.some(p => (p.x-x)**2 + (p.z-z)**2 < 28**2))
+    // Keep an inexpensive occupancy map for this tile only. Ignore small
+    // grasses and paint when deciding if the middle distance is empty.
+    const filled = new Set<number>()
+    const cell = (x: number, z: number) => Math.floor(x / 32) * 65536 + Math.floor(z / 32)
+    for (const [k, list] of batch) {
+      if (!(TREES.has(k) || HEROES.has(k) || k === 'canopy' || k === 'rock-shelf' ||
+            k === 'house' || k === 'barn' || k === 'chalet' || k === 'cottage' || k === 'broadleaf')) continue
+      for (const { m } of list) filled.add(cell(m.elements[12], m.elements[14]))
+    }
+    roadsideGaps(x0, z0, TILE, api, (x, z) => reserved(x, z) || beside(x, z), (x, z) => {
+      const centre = cell(x, z)
+      return filled.has(centre) || filled.has(centre + 1) || filled.has(centre - 1) ||
+        filled.has(centre + 65536) || filled.has(centre - 65536)
+    })
     const oldTrees = trees
     const oldHouses = houses
     flush(g, true)
@@ -1147,6 +1171,7 @@ export function openWorldLandscape(
     aimLamp: lamp.aim,
     repaint(next) {
       season = next
+      for (const repaint of iceCaps) repaint(next)
       filling = true
       for (const [mesh, original] of seasonal) recolour(mesh, original)
     },

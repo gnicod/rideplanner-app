@@ -1,3 +1,4 @@
+import { cascadeSite } from './cascade-site'
 import { groundColour } from './ground-colour'
 import { districtWaterAt } from '../shared/open-world/worlds/districts'
 import { isSouthern, type SouthernRegion } from '../shared/open-world/worlds/southern'
@@ -322,8 +323,7 @@ export function journeySight(site:Sight, {w,H,prop}:Pick<OpenWorldApi,'w'|'H'|'p
       const p=bank(0,e*53,46)
       if(!p) continue
       const a=p.yaw+(e>0?Math.PI:0)
-      const y=H(p.x+Math.sin(a)*16,p.z+Math.cos(a)*16)-.75
-      for(const shape of ['sapins-cirque','sapins-falls'] as const) prop(shape,p.x,y,p.z,.46,1.68,.46,'#ffffff',a)
+      if (!cascadeSite({ w, H, prop }, p.x, p.z, .46, 1.68, a)) continue
       trees(-e,27)
       break
     }

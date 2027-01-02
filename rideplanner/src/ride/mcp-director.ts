@@ -5,7 +5,7 @@ import { CALENDAR_TEMPLATES, type CalendarTerrain } from '../lib/race/world-cale
 import { calendarEventBySlug, calendarEventStages } from './calendar-courses'
 import { previewStage } from './scenic-tours'
 import { hrefFor } from './use-hash-route'
-import { seriesPreview } from './RaceCard'
+import { seriesPreview } from './series-preview'
 
 export type DirectorRequest =
   | { name: 'ride_scout_rivals' }
@@ -67,8 +67,9 @@ export async function director(request: DirectorRequest) {
     const events = CALENDAR_TEMPLATES.filter(t => (!kind || t.kind === kind) &&
       (!terrain || terrain === t.terrain || t.stages?.includes(terrain)))
       .map(t => {
-        const { longest, stages } = seriesPreview(t)
-        return { slug: t.slug, name: t.name, terrain: t.terrain, kind: t.kind, stages, longestStageMinutes: longest,
+        const { longest, minimum, stages } = seriesPreview(t)
+        const minutes = minimum === longest ? longest : [45, 30, 20].find(n => n <= (maxStageMinutes || 45)) ?? minimum
+        return { slug: t.slug, name: t.name, terrain: t.terrain, kind: t.kind, stages, longestStageMinutes: minutes,
           playedRaceId: playedCalendarMap[t.slug] ?? null }
       }).filter(t => !maxStageMinutes || t.longestStageMinutes <= maxStageMinutes)
       .sort((a, b) => a.longestStageMinutes - b.longestStageMinutes)

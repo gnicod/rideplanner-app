@@ -30,6 +30,7 @@ const ScenicRideScreen = lazy(() => import('./ScenicRideScreen'))
 // Races (A3): the New race screen and the race page in their own chunks, the stage ride brings three.js
 const RaceNewScreen = lazy(() => import('./RaceNewScreen'))
 const RacePage = lazy(() => import('./RacePage'))
+const SeasonStage = lazy(() => import('./SeasonStage'))
 const RaceStageScreen = lazy(() => import('./RaceStageScreen'))
 const RiderFichePage = lazy(() => import('./RiderFichePage'))
 // Explore real roads in World v2; brings three.js when the ride starts
@@ -44,6 +45,7 @@ const PRESENCE_SCREENS: Record<RideRoute['name'], string> = {
   raceNew: 'new-race',
   race: 'race-page',
   stage: 'stage',
+  seasonStage: 'stage',
   ucrRider: 'ucr-rider',
   garage: 'garage',
   whatsNew: 'whats-new',
@@ -130,6 +132,7 @@ export function RideApp() {
           {route.name === 'scenic' && <ScenicRideScreen key={hrefFor(route)} initialRace={route.race} scenicId={route.id} />}
           {route.name === 'raceNew' && <RaceNewScreen tourId={route.tour} initialMinutes={route.minutes} key={route.tour ? `${route.tour}-${route.minutes}` : route.calendar ?? `${route.preset ?? ''}-${route.scenic ?? ''}`} preset={route.preset} scenic={route.scenic} calendar={route.calendar} calendarYear={route.calendarYear} />}
           {route.name === 'race' && <RacePage key={route.id} clientId={route.id} />}
+          {route.name === 'seasonStage' && <SeasonStage />}
           {route.name === 'stage' && <RaceStageScreen key={`${route.id}-${route.n}`} clientId={route.id} n={route.n} />}
           {route.name === 'ucrRider' && <RiderFichePage key={route.id} rosterId={route.id} />}
           {route.name === 'around' && <AroundScreen start={route.start} />}

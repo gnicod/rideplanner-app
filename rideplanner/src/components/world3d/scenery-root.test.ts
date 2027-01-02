@@ -917,6 +917,49 @@ describe('Shared sun draws', () => {
     shadows.dispose()
   })
 
+  it.each([3, 6, 33])('reselects sun instances on a lens cut across %i fixed trees', count => {
+    const light = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(-900, 900, 100, -100, -100, 100))
+    const casters = new ShadowBounds()
+    const queue = new SceneryDraws(light, false, casters)
+    const shadows = new RideShadows()
+    const model = new THREE.BoxGeometry()
+    model.clearGroups()
+    const row = new THREE.InstancedMesh(model, new THREE.MeshLambertMaterial(), count)
+    row.castShadow = row.userData.sharedScenery = row.userData.cameraInstances = true
+    for (let i = 0; i < count; i++) {
+      row.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 20, 0, -10))
+      row.setColorAt(i, new THREE.Color('green'))
+    }
+    shadows.prepare(row)
+    queue.track(row)
+    const look = (camera: THREE.Camera | null) => {
+      casters.update(camera, new THREE.Vector3(0, 1, 0))
+      queue.begin()
+      expect(row.intersectsFrustum(light)).toBe(false)
+      queue.end()
+      return queue.children[0] as THREE.InstancedMesh
+    }
+    const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, .1, 100)
+    for (const x of [0, (count - 1) * 20, 20]) {
+      camera.position.x = x
+      camera.updateMatrixWorld()
+      const draw = look(camera)
+      expect(draw.count).toBe(1)
+      expect(draw.instanceMatrix.array[12]).toBe(x)
+      const version = draw.instanceMatrix.version
+      expect(look(camera).instanceMatrix.version).toBe(version)
+      expect(row.count).toBe(count)
+    }
+    expect(look(new THREE.ArrayCamera()).count).toBe(count)
+    expect(look(camera).count).toBe(1)
+    expect(look(null).count).toBe(count)
+    queue.dispose()
+    row.dispose()
+    model.dispose()
+    row.material.dispose()
+    shadows.dispose()
+  })
+
   it('clips fixed stands to the sun map independently of the camera and keeps offscreen shadows', () => {
     const { queue, light, camera } = stands()
     const shadows = new RideShadows()

@@ -157,7 +157,7 @@ it('prepares one shader per animated prop shadow without mounting any sample', (
   cache.warmOpening(scene, (samples) => {
     expect(scene.fog).toBeNull()
     expect(samples.map((s) => s.material)).toEqual([card, bell])
-    expect(samples.every((s) => s.count === 0 && !s.parent && s.geometry === geometry)).toBe(true)
+    expect(samples.every((s) => s instanceof THREE.InstancedMesh && s.count === 0 && !s.parent && s.geometry === geometry)).toBe(true)
   })
   expect(scene.fog).toBe(fog)
   expect(() => cache.warmOpening(scene, () => { throw Error('compile') })).toThrow('compile')
@@ -260,4 +260,91 @@ it('clears the whole depth target before cropping and leaves reusable or custom 
   expect(calls).toEqual(Array(6).fill('clear'))
   restore()
   light.dispose()
+})
+
+it('prelinks the motorbike and rigid sun passes without touching the live motorbike', () => {
+  const cache = new RideShadows()
+  const scene = new THREE.Scene()
+  const geometry = new THREE.BoxGeometry()
+  const pose = geometry.attributes.position
+  geometry.morphAttributes.position = [pose.clone(), pose.clone()]
+  const moto = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial())
+  moto.userData.kind = 'race-props'
+  const prepare = vi.fn()
+  cache.prepare(moto)
+  cache.warmOpening(scene, prepare)
+  expect(prepare).not.toHaveBeenCalled()
+  moto.castShadow = true
+  cache.prepare(moto)
+  cache.prepare(moto)
+  const released = vi.fn()
+  cache.warmOpening(scene, samples => {
+    expect(samples).toHaveLength(2)
+    const [moving, fixed] = samples
+    expect(moving.geometry).toBe(geometry)
+    expect(fixed.geometry.attributes.position).toBe(pose)
+    expect(fixed.geometry.morphAttributes.position).toBeUndefined()
+    expect(moving.material).toBeInstanceOf(THREE.MeshDepthMaterial)
+    expect(fixed.material).toBe(moving.material)
+    const depth = moving.material as THREE.MeshDepthMaterial
+    expect(depth.side).toBe(THREE.BackSide)
+    depth.addEventListener('dispose', released)
+  })
+  expect(moto.customDepthMaterial).toBeUndefined()
+  expect(moto.geometry.morphAttributes.position).toHaveLength(2)
+  expect(scene.children).toHaveLength(0)
+  cache.dispose()
+  expect(released).toHaveBeenCalledTimes(1)
+  cache.warmOpening(scene, prepare)
+  expect(prepare).not.toHaveBeenCalled()
+  geometry.dispose()
+  moto.material.dispose()
+})
+
+it('bounds both sides of a telephoto shot without dropping receivers near the padded edges', () => {
+  const sun = new THREE.DirectionalLight()
+  sun.position.set(0, 0, 400)
+  sun.updateMatrixWorld()
+  const shadow = sun.shadow
+  const map = sunTarget(4096, false)
+  shadow.map = map
+  shadow.camera = new THREE.OrthographicCamera(-19, 19, 19, -19, 1, 900)
+  shadow.normalBias = .12
+  const coverage = new SunCoverage()
+  const camera = new THREE.PerspectiveCamera(18, 16 / 9, .1, 700)
+  coverage.camera = camera
+  const box = new THREE.Vector4()
+  const state = { scissor: (v: THREE.Vector4) => box.copy(v), setScissorTest: vi.fn() }
+  const renderer = { shadowMap: { type: THREE.PCFShadowMap }, state } as unknown as THREE.WebGLRenderer
+  for (const sign of [-1, 1]) for (const vertical of [true, false]) {
+    const dir = new THREE.Vector3(vertical ? 0 : sign, vertical ? sign : 0, -.1).normalize()
+    camera.position.copy(dir).multiplyScalar(-6)
+    camera.lookAt(0, 0, 0)
+    camera.updateMatrixWorld()
+    shadow.updateMatrices(sun)
+    coverage.afterClear(renderer, shadow, map)
+    expect(coverage.cropped).toBe(true)
+    const side = vertical ? box.x : box.y
+    const size = vertical ? box.z : box.w
+    expect(side).toBeGreaterThan(0)
+    expect(side + size).toBeLessThan(4096)
+    expect(box.z * box.w).toBeLessThan(4096 * 4096 * .36)
+    // The projected centre just misses the edge. A filter tap from
+    // a biased receiver can still reference a caster inside the map.
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const ray = new THREE.Vector3(sx, sy, .5).unproject(camera).sub(camera.position).normalize()
+      const axis = vertical ? 'y' : 'x'
+      const t = (sign * 19.9 - camera.position[axis]) / ray[axis]
+      const point = camera.position.clone().addScaledVector(ray, t)
+      point[axis] = sign * 18.99
+      const uv = point.clone().applyMatrix4(shadow.matrix)
+      expect(uv.x * map.width).toBeGreaterThanOrEqual(box.x)
+      expect(uv.x * map.width).toBeLessThanOrEqual(box.x + box.z)
+      expect(uv.y * map.height).toBeGreaterThanOrEqual(box.y)
+      expect(uv.y * map.height).toBeLessThanOrEqual(box.y + box.w)
+      point.z += 60
+      expect(shadow.getFrustum().containsPoint(point)).toBe(true)
+    }
+  }
+  sun.dispose()
 })

@@ -30,12 +30,12 @@ export function markWindows(g: THREE.BufferGeometry) {
 // window frame stays fixed and the room lamp only shines through glass.
 export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms, finishes: THREE.DataTexture) {
   shader.uniforms.villageFinish = { value: finishes }
-  const varying = 'varying vec3 vPane;\n'
+  const varying = 'varying vec4 vPane;\n'
   shader.vertexShader = varying + 'attribute vec2 aPane;\n' + shader.vertexShader.replace(
     '#include <project_vertex>',
     `
       float room = fract(dot(instanceMatrix[3].xz, vec2(.037,.117)) + aPart*.619);
-      vPane = vec3(aPane, aPart > .5 && aPart < 90. ? room : -1.);
+      vPane = vec4(aPane, aPart > .5 && aPart < 90. ? room : -1., 0.);
       if (aPart == 0. && aPane.x > 0.) {
         // The long axis follows the eaves. Use the actual pitch for the
         // other axis so tiles have the same size on either side of a roof.
@@ -48,9 +48,15 @@ export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms, f
           surface = 1.;
           face *= vec2(2.15, 1.65);
         }
-        vPane = vec3(face * .205 + fract(instanceMatrix[3].xz * vec2(.37,.23)), -1. - surface);
+        vPane.xyz = vec3(face * .205 + fract(instanceMatrix[3].xz * vec2(.37,.23)), -1. - surface);
       }
-      #include <project_vertex>`,
+      #include <project_vertex>
+      if (vPane.z >= 0.) {
+        // Positive pane U follows local X on the front and Z on the
+        // gable. Interpolate the eye ray along that axis in view space.
+        vec4 side = abs(normal.z) > abs(normal.x) ? instanceMatrix[0] : instanceMatrix[2];
+        vPane.w = dot(mvPosition.xyz, normalize((modelViewMatrix * side).xyz));
+      }`,
   )
   shader.fragmentShader = varying + 'uniform float villageHour; uniform sampler2D villageFinish;\n' + shader.fragmentShader.replace(
     '#include <emissivemap_fragment>',
@@ -73,15 +79,27 @@ export function glazeWindows(shader: THREE.WebGLProgramParametersWithUniforms, f
           min(margin - vec2(.052,.044), bars - vec2(.021,.017)));
         float focus = 1.-smoothstep(.078,.32,max(spread.x,spread.y));
         float rail = (1.-frame.x*frame.y)*focus;
-        float glance = abs(dot(normal,normalize(vViewPosition)));
+        float invRange = inversesqrt(max(dot(vViewPosition,vViewPosition), .0001));
+        float glance = abs(dot(normal,vViewPosition)) * invRange;
+        // The curtains sit behind the fixed frame. Limit their apparent
+        // travel at grazing angles and fade fine detail with the rails.
+        float depth = .11 * vPane.w * invRange / max(.45, glance);
+        float edge = abs(uv.x + depth - .5);
+        float hem = .19 + .28 * vPane.z + .16 * uv.y * (1.-uv.y);
+        float cloth = smoothstep(hem-spread.x, hem+spread.x, edge) * focus;
+        float folds = 1. - smoothstep(.015,.055,abs(edge-hem-.055));
         float glint = uv.x - uv.y*.48 + glance*.58;
         float shine = (1.-smoothstep(.052,.11,abs(glint-.46)))*focus;
         float blind = smoothstep(.72+.2*vPane.z,.81+.2*vPane.z,uv.y);
+        // Reuse the horizontal courses from the timber channel as slats.
+        float linen = cloth * (.64 + .36 * folds) * (1.-blind);
+        float shade = blind * focus * (.5 + finishes.g);
         float sky = (.14+.86*uv.y)*(.74+.56*vPane.z) + shine*.36;
         vec3 reflection = mix(vec3(.085,.18,.23),vec3(.17,.3,.39),1.-glance);
         vec3 casing = mix(vec3(.21,.105,.054),vec3(.71,.61,.41),step(.28,vPane.z));
-        diffuseColor.rgb = mix(diffuseColor.rgb, casing, rail);
-        roomLight *= (.37+.48*uv.y)*(.74+.26*vPane.z)*(1.-blind*.65);
+        vec3 fabric = vec3(.34,.26,.17) * linen + vec3(.19,.16,.12) * shade;
+        diffuseColor.rgb = mix(diffuseColor.rgb + fabric, casing, rail);
+        roomLight *= (.37+.48*uv.y)*(.74+.26*vPane.z)*(1.-blind*.65)*(1.-linen*.55);
         roomLight = (roomLight + reflection*sky*(1.-villageHour*.89))*(1.-rail);
       }
       totalEmissiveRadiance += roomLight;`,

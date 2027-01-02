@@ -189,26 +189,30 @@ function torso(k: Palette, hip: T.Vector3, shoulder: T.Vector3) {
 function arms(k: Palette, gear: RiderEquipment) {
   const glove = paintPiece(gear, 'gloves', slate)
   const cut = gear.gloves?.variant ?? 0
+  // The sleeve and elbow have identical local geometry on both sides.
+  // Pose them separately, but let the peloton draw both in one batch.
+  const a = new Form()
+  a.loft(
+    [
+      [-0.56, 0.058, 0.06],
+      [-0.45, 0.071, 0.069],
+      [-0.3, 0.064, 0.061],
+      [-0.14, 0.06, 0.055],
+      [0.07, 0.052, 0.049],
+      [0.146, 0.051, 0.048],
+      [0.19, 0.049, 0.048],
+      [0.21, 0.047, 0.046],
+      [0.365, 0.04, 0.039],
+      [0.49, 0.041, 0.039],
+    ],
+    (i) => (i === 4 ? k.stripe : i > 5 ? k.skin : k.jersey),
+    10,
+  )
+  a.oval([0, 0.48, 0], [0.042, 0.135, 0.041], k.skin)
+  const upper = a.build()
   return [-1, 1].map((side) => {
-    const a = new Form(),
-      f = new Form()
-    a.loft(
-      [
-        [-0.56, 0.058, 0.06],
-        [-0.45, 0.071, 0.069],
-        [-0.3, 0.064, 0.061],
-        [-0.14, 0.06, 0.055],
-        [0.07, 0.052, 0.049],
-        [0.146, 0.051, 0.048],
-        [0.19, 0.049, 0.048],
-        [0.21, 0.047, 0.046],
-        [0.365, 0.04, 0.039],
-        [0.49, 0.041, 0.039],
-      ],
-      (i) => (i === 4 ? k.stripe : i > 5 ? k.skin : k.jersey),
-      10,
-    )
-    a.oval([0, 0.48, 0], [0.042, 0.135, 0.041], k.skin)
+    // The thumb, fingers and glove seams are handed.
+    const f = new Form()
     const cuff = cut === 2 ? 0.095 : cut === 1 ? 0.2 : 0.28
     f.loft(
       [
@@ -237,7 +241,7 @@ function arms(k: Palette, gear: RiderEquipment) {
     }
     if (cut !== 0)
       for (const y of [0.37, 0.426]) f.bar([-0.013, y, 0.032 * side], [0.015, y - 0.02, 0.032 * side], 0.005, piping)
-    return { side, upper: a.build(), lower: f.build() }
+    return { side, upper, lower: f.build() }
   })
 }
 

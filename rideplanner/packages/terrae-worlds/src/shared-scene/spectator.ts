@@ -1,3 +1,4 @@
+import { supporterFabric } from './supporter-fabric'
 import * as THREE from 'three'
 
 type Point = [number, number, number]
@@ -53,17 +54,28 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
     const axis = upright
       ? new THREE.Vector3(0, 1, 0)
       : new THREE.Vector3(last[0] - first[0], last[1] - first[1], last[2] - first[2]).normalize()
+    // A clapping elbow turns through more than a right angle. Sweep
+    // both segments around a common axis, bisecting the bend at the
+    // shared ring. A single projection along the chord folds the skin.
+    const bent = clap && id === -2 && !upright && rings.length === 3
     const u = new THREE.Vector3()
-      .crossVectors(axis, Math.abs(axis.z) > 0.94 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1))
-      .normalize()
-    const v = new THREE.Vector3().crossVectors(axis, u)
+    let axes: THREE.Vector3[] | undefined
+    if (bent) {
+      const elbow = new THREE.Vector3().fromArray(rings[1])
+      const arm = elbow.clone().sub(new THREE.Vector3().fromArray(first)).normalize()
+      const forearm = new THREE.Vector3().fromArray(last).sub(elbow).normalize()
+      u.crossVectors(arm, forearm).normalize()
+      axes = [arm, arm.clone().add(forearm).normalize(), forearm]
+    } else u.crossVectors(axis, Math.abs(axis.z) > 0.94 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1)).normalize()
+    const v = new THREE.Vector3()
     // With an odd number of sides the left ring needs a half-step
     // offset to mirror the right palm, including the distant triangle.
     const offset = clap && id < 0 && first[0] < 0 && count % 2 ? 0 : .5
     const visor = id === 3 && first[2] < -.14
     const hair = id === 4 && count === head
-    const pts = rings.map(([x, y, z, rx, rz, a]) =>
-      Array.from({ length: count }, (_, i) => {
+    const pts = rings.map(([x, y, z, rx, rz, a], j) => {
+      v.crossVectors(axes?.[j] ?? axis, u)
+      return Array.from({ length: count }, (_, i) => {
         const angle = (Math.PI * 2 * (i + offset)) / count
         const c = Math.cos(angle),
           s = Math.sin(angle)
@@ -106,8 +118,15 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
               p.x *= .81
               p.y += .014 * (1 - s)
             }
-            if (y === 1.635) light *= .76 + .13 * Math.abs(c)
-            if (y === 1.535) light *= .81 + .31 * Math.max(0, s)
+            if (y === 1.635) light *= .78 + .13 * Math.abs(c) - .22 * Math.max(0, s)
+            if (y === 1.535) {
+              // Lift the cheekbones just below the glasses. Leave the
+              // central pair in place so the lips still meet the face.
+              const cheek = Math.max(0, s) * Math.abs(c)
+              p.y += .023 * cheek
+              p.z -= .011 * cheek * Math.abs(c)
+              light *= .75 + .23 * Math.max(0, s) + .43 * cheek
+            }
           }
           // A little warmth over each cheek, without tinting the jaw.
           if (y > 1.5 && y < 1.56) flush = Math.max(0, s) * Math.abs(c) * .32
@@ -165,6 +184,9 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
             }
           }
           light *= 1.03 + .49 * Math.sin(4 * angle + y * 12)
+        } else if (close && id === 4) {
+          light *= .9 + .36 * Math.sin(3 * angle + 8 * y)
+          p.y += .011 * c
         } else if (close && id === 6 && y >= 1.4) {
           // Follow the V at the neck with both edges of the ribbing.
           p.y -= .025 * Math.max(0, s) ** 2
@@ -173,9 +195,22 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           // A soft shadow under the shorts, with a warmer knee.
           if (y === .488) flush = .14 * Math.max(0, s)
           if (y === .328) light *= .73 + .33 * Math.max(0, s)
-        } else if (id === 5 && !upright) {
-          // A narrow kick of reflected light on the outside of each thigh.
-          light *= .76 + .65 * Math.max(0, Math.sign(x) * normal.x) ** 4
+        } else if (id === 5 && first[1] < .6) {
+          // The two shorts legs are upright sections. Darken the fold
+          // between them, with a sunlit seam on each outer thigh.
+          const outer = Math.sign(x) * normal.x
+          light *= .71 + .34 * outer + .42 * Math.max(0, outer) ** 4
+          if (close && y === first[1]) {
+            p.y += .012 * outer + .009 * Math.sin(3 * angle)
+            light *= .91 + .14 * Math.sin(3 * angle)
+          }
+        } else if (bent) {
+          // Warm light on the outside, soft occlusion in the crook.
+          const inner = -s
+          if (j === 1) {
+            flush = .08
+            light *= .96 - .22 * inner
+          }
         } else if (close && id === -1) {
           // Cloth under the raised arm stays darker than the shoulder.
           light *= .86 + .24 * normal.y
@@ -183,8 +218,8 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
           light *= .26 + 1.41 * (y - first[1]) / (last[1] - first[1])
         }
         return { p, normal, a: light, flush, wall: -1, cap: -1 }
-      }),
-    )
+      })
+    })
     // Fit the trim along the shirt's vertical edges. Separate rings
     // float on one side of a leaning torso and sink into the other.
     if (close && upright && first[1] > .8 && id === 1) jersey = pts.map(ring => ring.map(point => point.p))
@@ -208,9 +243,15 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
       const lo = pts[Math.max(0, j - 1)], hi = pts[Math.min(pts.length - 1, j + 1)]
       for (let i = 0; i < count; i++) {
         const { normal } = pts[j][i]
-        tangent.subVectors(hi[i].p, lo[i].p)
-        const height = tangent.dot(axis)
-        if (height > 1e-6) normal.addScaledVector(axis, -normal.dot(tangent) / height).normalize()
+        if (bent && j === 1) {
+          // The bare forearm is longer than the exposed upper arm.
+          // Weight both sides equally at the crease.
+          const elbow = pts[j][i].p
+          tangent.subVectors(hi[i].p, elbow).normalize().add(elbow.clone().sub(lo[i].p).normalize())
+        } else tangent.subVectors(hi[i].p, lo[i].p)
+        const along = axes?.[j] ?? axis
+        const height = tangent.dot(along)
+        if (height > 1e-6) normal.addScaledVector(along, -normal.dot(tangent) / height).normalize()
       }
     }
     // Tilt the end normals with the peak rather than lighting it flat.
@@ -238,10 +279,13 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         hi = pts[k]
       for (let i = 0; i < count; i++) {
         const next = (i + 1) % count
+        // Mirror the diagonal too. A twisted quad in the crook can
+        // otherwise produce an inward crease on just one arm.
+        const split = bent && first[0] < 0
         vert(lo[i])
         vert(lo[next])
-        vert(hi[next])
-        vert(lo[i])
+        vert(split ? hi[i] : hi[next])
+        vert(split ? lo[next] : lo[i])
         vert(hi[next])
         vert(hi[i])
       }
@@ -544,7 +588,19 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
       round(0, 1.559, -0.187, 0.016, 0.022, 0.023, 2, skin)
       round(0, 1.514, -0.181, 0.037, 0.015, 0.008, 10, '#602e2a')
       round(0, 1.52, -0.186, 0.027, 0.005, 0.006, 10, sole)
-      if (clap) round(0, 1.594, 0.079, 0.093, 0.106, 0.08, 4, '#472d28')
+      if (clap) {
+        // Draw the hair into the nape, then let the gathered locks
+        // fall behind the neck. Shade the pinch where they meet.
+        section(
+          [
+            [.026, 1.465, .102, .042, .036, .58],
+            [.017, 1.54, .109, .073, .065, 1.18],
+            [0, 1.604, .093, .05, .048, .36],
+            [0, 1.67, .062, .079, .064, 1.19],
+          ],
+          6, 4, '#472d28', 3,
+        )
+      }
     } else
       section(
         [
@@ -574,8 +630,14 @@ function makeSupporter(clap: boolean, row: 'main' | 'frontRow' | 'backRow') {
         limb, -2, skin, 0, false,
       )
     } else {
-      link(end, elbow, 0.07, 0.058, -2, skin, 2)
-      link(elbow, hand, 0.067, 0.039, -2, skin, 1)
+      section(
+        [
+          [...end, .07, .07, .66],
+          [...elbow, .06, .079, .85],
+          [...hand, .037, .037, .95],
+        ],
+        limb, -2, skin, 0, false,
+      )
     }
     if (close) {
       const band = hand.map((x, i) => x * 0.8 + elbow[i] * 0.2) as Point
@@ -676,17 +738,25 @@ export const cheerGLSL = `
 
   vec3 cheer(vec3 p, float side, float phase, float beats, inout vec3 n) {
     float pose = fract(phase*.327 + side*.241);
-    float lift = -.46 + .48*sin(phase+side) + .36*step(.81,pose);
+    float lift = -.46 + .48*sin(phase+side);
     // A longer hold at the top on one side, loose wrist-height
     // sweeps on the other. The cadence comes from the same world clock.
     float approach = attention(villageRider-instanceMatrix[3].xz,phase);
     float stroke = sin(beats+side*.8);
     float wave = villageMotion * (.13 + .08*approach + .10*fract(phase*.843 + side*.19))
                  * mix(stroke, 1.-.5*(1.-stroke)*(1.-stroke), pose);
+    // Some free hands hang beside the hip between riders. Lift the
+    // arm towards the road as the race arrives. The two sides differ
+    // by .482 of a turn, so only one can rest. Props use pose < .62.
+    bool low = pose >= .83;
+    if (low) {
+      lift = -2.31 + .52*approach;
+      wave *= .21 + .43*approach;
+    }
     // Let the elbow fold when the upper arm swings out. The same
     // transform moves the palm, wristband, bell and placard grip.
     if (p.y > 1.56) {
-      float bend = clamp(.15 - .81*lift - .76*wave*side, 0., 1.);
+      float bend = low ? -.24 + .35*approach : clamp(.15 - .81*lift - .76*wave*side, 0., 1.);
       mat2 flex = partRotation(side * bend * smoothstep(1.56, 1.62, p.y));
       vec2 elbow = vec2(.355*side, 1.557);
       p.xy = elbow + flex*(p.xy - elbow);
@@ -700,7 +770,7 @@ export const cheerGLSL = `
     if (pose >= .64) {
       // The road is local -Z. Reach down towards the rider or out
       // over the rail, keeping raised placards in the upright pose.
-      float lean = pose >= .83 ? -1.60 - 3.9*(pose-.83) : -.43 - 4.65*(pose-.64);
+      float lean = low ? .14 : -.43 - 4.65*(pose-.64);
       mat2 pitch = partRotation(lean + .58*wave*side + .64*approach);
       vec2 pivot = vec2(1.321,-.03);
       p.yz = pivot + pitch*(p.yz-pivot);
@@ -735,11 +805,14 @@ function gesture(clap: boolean) {
      float reach = clamp((${applause.shoulderZ}-position.z)*${applause.slope}.0,0.,1.);
      // Close quickly, hold contact briefly, then ease back out. Both
      // hands share an accent that rises and falls over several claps.
-     float accent = .5 + .5*sin(phase + villageMotion*beats*.217);
-     float stroke = max(0., 1.11*abs(sin(villageMotion*beats*.915 + phase))-.11);
-     float spread = stroke * (.54 + .46*accent);
+     // Use the cross-road coordinate too. On a long straight, two
+     // neighbours can have almost identical phases even on different rows.
+     float rhythm = fract(dot(instanceMatrix[3].xz,vec2(2.139,1.653)));
+     float accent = .5 + .5*sin(6.28*rhythm + villageMotion*beats*.217);
+     float stroke = max(0., 1.11*abs(sin(villageMotion*beats*.915 + 6.28*rhythm))-.11);
      float approach = attention(villageRider-instanceMatrix[3].xz,phase);
-     float height = .51*fract(phase*.859) + .24*accent + .07*spread + .18*approach;
+     float spread = stroke * (.38 + .38*accent + .24*approach);
+     float height = .57*rhythm + .19*accent + .06*spread + .18*approach;
      vec2 clap = vec2(side*mix(${applause.contact},${applause.open},spread),
                      mix(${applause.low},${applause.high},height));
      transformed.xy += reach*clap;
@@ -771,8 +844,10 @@ const follow = `
 
 const palette = `
   // Stable features, including when a person moves to another draw page.
-  float shade = fract(phase * 2.317);
-  float style = fract(phase * 1.113);
+  // Sample the verge along different axes. A single phase locks
+  // neighbours into runs of identical caps, lenses and trousers.
+  float shade = fract(dot(instanceMatrix[3].xz,vec2(1.601,-2.337)));
+  float style = fract(dot(instanceMatrix[3].xz,vec2(-2.187,.763)));
   #ifdef USE_INSTANCING_COLOR
     vec3 dye = instanceColor.rgb;
   #else
@@ -781,8 +856,15 @@ const palette = `
   vColor.rgb = color;
   // The number attached to a vertex is shared by all three row
   // meshes. Pick the clothes from world position, never the draw slot.
-  float kit = fract(phase*.83);
-  if (band==1.) vColor.rgb *= dye*1.08;
+  float kit = fract(dot(instanceMatrix[3].xz,vec2(.913,1.729)));
+  if (band==1.) {
+    // Raglan shoulders, matching sleeves or a dark club jersey. Keep
+    // the local colours at the wrists and on both sides of the chest.
+    vec3 navy = vec3(.019,.046,.098);
+    vec3 sleeve = kit < .19 ? navy : kit < .38 ? vec3(.96,.91,.78) : dye;
+    vec3 body = kit > .81 ? mix(navy, dye, .08) : kit < .14 ? vec3(.91,.86,.75) : dye;
+    vColor.rgb *= (aPart < 0. ? sleeve : body)*1.08;
+  }
   if (band==0. && position.y < .3) {
     // Team-coloured soles, canvas uppers and contrasting sock cuffs.
     vec3 graphite = vec3(.034,.051,.081);
@@ -790,12 +872,20 @@ const palette = `
     vec3 sock = shade < .21 ? graphite : shade < .41 ? dye*.6+.09 : vec3(1.);
     vColor.rgb *= position.y > .14 ? sock : position.y < .024 ? vec3(.68) : upper;
   }
-  if (band==2.) vColor.rgb *= mix(vec3(.29,.19,.19),vec3(1.5,1.77,1.99),smoothstep(-.05,1.14,shade));
+  if (band==2.) {
+    vColor.rgb *= mix(vec3(.29,.19,.19),vec3(1.5,1.77,1.99),smoothstep(-.05,1.14,shade));
+    // The chin and jaw of some supporters catch a cool beard shadow.
+    // Use the rest pose so it stays attached when heads follow a rider.
+    if (aPart > 0. && kit < .29 && position.y > 1.46 && position.y < 1.55 && position.z < -.07)
+      vColor.rgb *= mix(vec3(.24,.31,.39),vec3(.75,.78,.81),smoothstep(1.48,1.55,position.y));
+  }
   if (band==3.) {
     // Match the centre panel of the casquette to the jersey. Reuse
     // the same colour seed on the visor and through all row changes.
     vec3 cap = style < .32 ? vec3(.02,.04,.08) : style < .65 ? dye : vec3(1.,.96,.89);
     bool front = abs(position.x) < .065 && position.z < -.13 && position.y > 1.69;
+    // A contrasting underside and piping at the outside of the peak.
+    if (position.z < -.217) cap = kit < .5 ? dye : vec3(.028,.052,.086);
     vColor.rgb *= front && kit < .67 ? (style < .65 ? vec3(1.,.95,.81) : dye) : cap;
   }
   if (band==4.) vColor.rgb *= mix(vec3(.23,.25,.32),vec3(5.,4.7,3.8),smoothstep(.2,1.,style));
@@ -803,8 +893,8 @@ const palette = `
     // Independent trouser fabric, from dark twill to faded denim,
     // sandstone chinos or a coordinated racing kit.
     vec3 shorts = kit < .34 ? vec3(.73,.78,.85) :
-                  kit < .65 ? vec3(3.2,4.7,4.5) :
-                  kit < .81 ? vec3(37.,13.,3.45) :
+                  kit < .65 ? vec3(4.5,6.7,7.8) :
+                  kit < .81 ? vec3(54.,19.,5.15) :
                   vec3(1.) + dye * vec3(24.,12.,6.);
     vColor.rgb *= shorts;
   }
@@ -861,8 +951,8 @@ export function printSupporters(stand: THREE.Material, map: THREE.Texture, home:
 // taken before branching so moving sleeves do not affect atlas mip levels.
 const clubPrint = `
       vec2 jacobian = vec2(shirt.w < -.02 ? -2.07 : 2.07, 2.52);
-      vec2 dx = .25 * jacobian * dFdx(shirt.xy);
-      vec2 dy = .25 * jacobian * dFdy(shirt.xy);
+      vec2 dx = .25 * jacobian * across;
+      vec2 dy = .25 * jacobian * along;
       if (shirt.z >= .57 && shirt.z < .90 && weave > 0.) {
         vec2 centre = shirt.z < .78 ? jerseyPanels.xy : jerseyPanels.zw;
         vec2 stitch = (shirt.xy - vec2(.003,1.141))*jacobian;
@@ -893,8 +983,11 @@ export function standMaterial(
   clock: THREE.IUniform,
   motion: THREE.IUniform,
   rider: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2() },
+  fabric?: THREE.DataTexture,
 ) {
+  const folds = fabric ?? supporterFabric()
   const paint = base.clone()
+  if (!fabric) paint.addEventListener('dispose', () => folds.dispose())
   paint.flatShading = false
   const depth = new THREE.MeshDepthMaterial({ colorWrite: false })
   const key = base.customProgramCacheKey() + (clap ? '|clapping' : '|cheering')
@@ -915,7 +1008,8 @@ export function standMaterial(
   paint.onBeforeCompile = (sh, r) => {
     base.onBeforeCompile.call(paint, sh, r)
     animate(sh, true)
-    sh.fragmentShader = crowdSurface(sh.fragmentShader)
+    sh.uniforms.shirtFolds = { value: folds }
+    sh.fragmentShader = 'uniform sampler2D shirtFolds;\n' + crowdSurface(sh.fragmentShader)
     const print = prints.get(paint)
     if (print) {
       sh.uniforms.jerseySheet = { value: print.map }
@@ -942,7 +1036,8 @@ export function standMaterial(
         '#include <color_fragment>',
         `
       #include <color_fragment>
-      vec2 thread = fwidth(shirt.xy);
+      vec2 across = dFdx(shirt.xy), along = dFdy(shirt.xy);
+      vec2 thread = abs(across) + abs(along);
       float weave = 1.-smoothstep(.012,.049,max(thread.x,thread.y));
       ${print ? clubPrint : ''}
       if(shirt.z >= 0. && weave > 0.) {
@@ -965,6 +1060,13 @@ export function standMaterial(
           vec3 trim = mix(vec3(.055,.107,.232),vec3(.96,.91,.74),step(.022,d));
           diffuseColor.rgb = mix(diffuseColor.rgb,trim,weave*(1.-smoothstep(.045-edge,.045+edge,d)));
         }
+        // Keep the crest and dye underneath the same folds. Derivatives
+        // above the branch keep the filter stable at the edge of a shirt.
+        vec2 fabricScale = vec2(.78125, 1.5625);
+        bool zipped = shirt.w < -.02 && shirt.z >= .18 && shirt.z < .57;
+        vec2 fabricUv = (shirt.xy - vec2(0., .83)) * fabricScale + vec2(zipped ? .75 : .25, 0.);
+        float folds = textureGrad(shirtFolds, fabricUv, across * fabricScale, along * fabricScale).r;
+        diffuseColor.rgb *= mix(1., folds * (255. / 180.), weave);
       }`,
       )
   }

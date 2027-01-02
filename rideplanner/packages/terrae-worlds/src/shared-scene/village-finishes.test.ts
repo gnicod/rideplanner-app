@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import * as THREE from 'three'
 import { detailedBuilding } from './architecture'
 import { rideModel } from './world-model'
-import { markWindows } from './village-glass'
+import { glazeWindows, markWindows } from './village-glass'
 import { markFinishes, villageFinishes } from './village-finishes'
 
 it('packs four deterministic relief patterns into a single wrapping mipmapped tile', () => {
@@ -53,4 +53,23 @@ it.each([
   expect([...finishes]).toEqual(expect.arrayContaining([...expected]))
   g.dispose()
   if (base !== g) base.dispose()
+})
+
+it('keeps curtains behind the pane in the existing opaque building pass', () => {
+  const finishes = villageFinishes()
+  const shader = {
+    ...THREE.ShaderLib.lambert,
+    uniforms: { ...THREE.ShaderLib.lambert.uniforms },
+  } as THREE.WebGLProgramParametersWithUniforms
+  const samples = (text: string) => text.match(/texture2D\s*\(/g)?.length ?? 0
+  const before = samples(shader.fragmentShader)
+  glazeWindows(shader, finishes)
+  expect(shader.uniforms.villageFinish.value).toBe(finishes)
+  expect(samples(shader.fragmentShader)).toBe(before + 1)
+  expect(shader.vertexShader.indexOf('vPane.w =')).toBeGreaterThan(shader.vertexShader.indexOf('#include <project_vertex>'))
+  expect(shader.vertexShader).toContain('instanceMatrix[0] : instanceMatrix[2]')
+  expect(shader.fragmentShader).toContain('uv.x + depth')
+  expect(shader.fragmentShader).toContain('margin = min(uv, 1.-uv)')
+  expect(shader.fragmentShader).toContain('diffuseColor.rgb + fabric, casing, rail')
+  finishes.dispose()
 })

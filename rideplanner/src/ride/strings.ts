@@ -225,6 +225,7 @@ const EN = {
   navRace: 'Race',
   raceNav: {
     myRaces: 'My races',
+    season: 'Season',
     calendar: 'Race Series',
     rivals: 'Rivals',
     palmares: 'My Palmarès',
@@ -511,6 +512,7 @@ const EN = {
   lk_leftLeft: 'left puck left',
   lk_leftRight: 'left puck right',
   openWorld: 'Open world',
+  worldRaceCourses: 'Race routes',
   classicsClimbs: 'Famous climbs',
   classicsProfiles: 'LiDAR profiles calibrated to race distances and gradients, linked by fictional roads.',
   classicsPeak: 'Max {{grade}}%',
@@ -983,6 +985,7 @@ const FR: typeof EN = {
   navRace: 'Course',
   raceNav: {
     myRaces: 'Mes courses',
+    season: 'Saison',
     calendar: 'Série de courses',
     rivals: 'Rivaux',
     palmares: 'Mon palmarès',
@@ -1269,6 +1272,7 @@ const FR: typeof EN = {
   lk_leftLeft: 'palet gauche gauche',
   lk_leftRight: 'palet gauche droite',
   openWorld: 'Monde ouvert',
+  worldRaceCourses: 'Parcours de course',
   classicsClimbs: 'Côtes des classiques',
   classicsProfiles: 'Profils LiDAR ajustés aux distances et aux pentes de course, reliés par des routes fictives.',
   classicsPeak: 'Max. {{grade}} %',
@@ -1741,6 +1745,7 @@ const ES: typeof EN = {
   navRace: 'Carrera',
   raceNav: {
     myRaces: 'Mis carreras',
+    season: 'Temporada',
     calendar: 'Serie de carreras',
     rivals: 'Rivales',
     palmares: 'Mi palmarés',
@@ -2027,6 +2032,7 @@ const ES: typeof EN = {
   lk_leftLeft: 'mando izquierdo izquierda',
   lk_leftRight: 'mando izquierdo derecha',
   openWorld: 'Mundo abierto',
+  worldRaceCourses: 'Recorridos de carrera',
   classicsClimbs: 'Subidas de las clásicas',
   classicsProfiles: 'Perfiles LiDAR ajustados a las distancias y pendientes de carrera, unidos por carreteras ficticias.',
   classicsPeak: 'Máx. {{grade}} %',

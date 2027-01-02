@@ -1,10 +1,11 @@
+import { riderPages } from './rider-pages'
 import { useTranslation } from 'react-i18next'
 import { SEGMENT, SEGMENT_TRACK, PAGE_TITLE } from '../components/ui/styles'
 import { accountsEnabled } from '../lib/access'
 import { hrefFor } from './use-hash-route'
 
 const race = [
-  ['races', 'raceNav.myRaces'], ['raceCalendar', 'raceNav.calendar'],
+  ['races', 'raceNav.myRaces'], ['season', 'raceNav.season'], ['raceCalendar', 'raceNav.calendar'],
   ['ucr', 'ucrTab'],
 ] as const
 const train = [
@@ -14,11 +15,6 @@ const train = [
 const progress = [
   ['progress', 'progress.overview'], ['activities', 'progress.activities'], ['performance', 'hub.performance'],
   ['training', 'trainingLoad'], ['recovery', 'hub.recovery'], ['passport', 'passport'],
-] as const
-
-export const riderPages = [
-  ['rider', 'kitTab'], ['profile', 'profile'], ['devices', 'devicesTitle'],
-  ['connections', 'connections'], ['scenery', 'scenery'], ['settings', 'settingsTitle'],
 ] as const
 
 type Page = (typeof race | typeof train | typeof progress | typeof riderPages)[number][0]

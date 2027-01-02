@@ -1,0 +1,82 @@
+@import '../../ride/ride-fonts.css';
+
+/* Use the bundled font families here too. Resolving missing system
+   families on a new score or podium card can stall the entire frame. */
+.ride-viewport {
+  --font-sans: 'Ride Geist', system-ui, sans-serif;
+  --font-display: 'Ride Barlow', 'Ride Geist', system-ui, sans-serif;
+  font-family: var(--font-sans);
+}
+
+/* A camera caption is also a reminder that tapping returns control. */
+.ride-tv-shot {
+  display: flex;
+  align-items: stretch;
+  max-width: calc(100% - 24px);
+  background: #081522ed;
+  color: #f9fbfe;
+  font: 700 16px/1.1 var(--font-display);
+  box-shadow: 0 3px 10px #0003;
+}
+.ride-tv-shot span,
+.ride-tv-shot small {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+}
+.ride-tv-shot span {
+  color: #081522;
+  background: #dafa20;
+  text-transform: uppercase;
+  letter-spacing: .035em;
+}
+.ride-tv-shot small {
+  font: 500 12px/1.25 var(--font-sans);
+}
+.ride-tv-strip {
+  background: linear-gradient(100deg, #081522f7 22%, #142940e8 70%, #081522f7);
+  border-left: 4px solid #dafa20;
+  box-shadow: 0 4px 16px #0004, inset 0 1px #ffffff38;
+  border-radius: 2px;
+}
+.ride-tv-strip .ride-key-label {
+  color: #cbd9e6;
+  font-size: clamp(11px, .87vw, 14px);
+}
+@media (max-width: 520px) {
+  .ride-tv-shot span,
+  .ride-tv-shot small {
+    padding: 5px 8px;
+  }
+  .ride-tv-shot span {
+    font-size: 14px;
+  }
+}
+.ride-tv-grade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: center;
+  flex: none;
+  width: 5.2em;
+  padding-left: .55em;
+  border-left: 1px solid #ffffff40;
+  font: 700 .94em/1.1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: #f9fbfe;
+}
+.ride-tv-grade svg {
+  width: 1em;
+  flex: none;
+}
+.ride-tv-shot .ride-tv-grade {
+  margin-left: .6em;
+  border-left: 0;
+  padding-left: 0;
+  width: 4.65em;
+}
+@media (max-width: 900px) {
+  .ride-tv-grade {
+    display: none;
+  }
+}

@@ -283,6 +283,35 @@ export function roadsides(x0: number, z0: number, size: number, { w, prop, rand,
       }
       const clear = (p: { x: number; z: number; y: number }, d: number) =>
         p.y > (w.def.waterLevel ?? 0) + 0.6 && w.roadNear(p.x, p.z).d > d
+      // The final wall in Siena and the uphill street in Québec are
+      // enclosed by buildings. Step the foundations up the street and
+      // leave room on the inside of tight bends for spectators.
+      const town = def.id === 'caterina' && t.s[i] >= 100 || def.id === 'montagne' ||
+        def.id === 'cauberg' && t.s[i] < 235 || def.id === 'poggio' && Math.abs(t.s[i] - 3700) < 225
+      if (town) {
+        const italy = def.id === 'caterina'
+        if (i % 6 === 0) for (const sign of [-1, 1]) {
+          const index = i / 6 + (sign < 0 ? 1 : 0)
+          const p = at(sign * 12)
+          const face = yaw + (sign < 0 ? Math.PI : 0)
+          const a = at(sign * 12, -8), b = at(sign * 12, 8)
+          if (!clear(p, 10.3) || !clear(a, 9.6) || !clear(b, 9.6) || Math.abs(a.y - b.y) > 3.8) continue
+          // Skip the inside lot when two neighbours would intersect.
+          const prev = at(sign * 12, -12)
+          if (w.roadNear(prev.x, prev.z).d < 10.5) continue
+          const kind = italy ? (['casa-tall', 'casa-red', 'casa', 'casa-tall'] as const)[index % 4]
+            : (['casa-blue', 'casa', 'casa-red'] as const)[index % 3]
+          const paint = italy ? ['#efb487', '#ffddaa', '#d9997b', '#f4c796', '#ffe1c1']
+            : ['#d2dbe4', '#faf1df', '#c88d77', '#e7dabf']
+          prop(kind, p.x, Math.min(t.y[i], p.y) - .36, p.z,
+            italy ? 1.17 : .97, .96 + .13 * (index % 3), 1.05, paint[index % paint.length], face)
+          if (index % 2 === 0) {
+            const lamp = at(sign * 5.7, 5)
+            if (clear(lamp, 5)) prop('lamp', lamp.x, lamp.y - .15, lamp.z, .84, .89, .84, '#ffffff', face)
+          }
+        }
+        continue
+      }
       if (frontier && !village) {
         frontierVerge(id, def.id, i, yaw, at, clear, prop, rand, clearing)
       }

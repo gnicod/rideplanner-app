@@ -1,5 +1,6 @@
 import { glazeWindows } from './village-glass'
 import { villageFinishes } from './village-finishes'
+import { supporterFabric } from './supporter-fabric'
 import { standMaterial } from './spectator'
 import * as THREE from 'three'
 import { WIND_UNIFORMS } from '@terrae/engine/scene-kit'
@@ -20,6 +21,7 @@ const PUFFS = 9
  * clock and wind drive the pasture, wisps and people in both landscape kits. */
 export function villageLife(root: THREE.Group) {
   let finishes: THREE.DataTexture | undefined
+  let fabric: THREE.DataTexture | undefined
   const hour = { value: 0 }
   const clock = { value: 0 }
   const motion = { value: 0 }
@@ -76,7 +78,10 @@ export function villageLife(root: THREE.Group) {
   function material(name: string, base: THREE.MeshLambertMaterial, glazed = false) {
     if (name === 'cheering' || name === 'clapping') {
       const key = base.uuid + name
-      if (!materials.has(key)) materials.set(key, standMaterial(base, name === 'clapping', clock, motion, rider))
+      if (!materials.has(key)) {
+        fabric ??= supporterFabric()
+        materials.set(key, standMaterial(base, name === 'clapping', clock, motion, rider, fabric))
+      }
       return materials.get(key)!
     }
     const kind = name === 'roe' || name === 'fawn' ? 'deer' : name === 'cow' || name === 'montbeliarde' ? 'cow' : name === 'fan' || name === 'walker' || name === 'sheep' ? name : 'window'
@@ -238,6 +243,7 @@ export function villageLife(root: THREE.Group) {
       geometry.dispose()
       smoke.dispose()
       finishes?.dispose()
+      fabric?.dispose()
       for (const mat of materials.values()) mat.dispose()
       roof.clear()
     },

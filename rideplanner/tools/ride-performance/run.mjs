@@ -70,10 +70,14 @@ const { values, positionals } = parseArgs({
     diagnostics: { type: 'boolean' },
     report: { type: 'boolean' },
     adaptive: { type: 'boolean' },
+    full: { type: 'boolean' },
+    headed: { type: 'boolean' },
     frames: { type: 'string' },
     all: { type: 'boolean' },
   },
 })
+if (values.full && values.adaptive) throw Error('Use either --full or --adaptive')
+const quality = values.full || values.review ? 'full' : values.adaptive ? 'auto' : 'off'
 const seconds = Number(values.seconds)
 const [width, height] = values.size.split('x').map(Number)
 if (!(width > 0 && height > 0)) throw new Error('Use --size WIDTHxHEIGHT')
@@ -92,14 +96,13 @@ if (baseline && (baseline.seconds !== seconds || baseline.diagnostics !== diagno
 
 async function openRide(page, route) {
   const params = new URLSearchParams({
-    stats: '1', w3dintro: '0', w3dlight: route.light ?? 'morning', w3dseason: route.season ?? 'summer', w3dweather: route.weather ?? 'clear',
-    w3ddetail: values.detail, w3dq: values.adaptive ? 'auto' : 'off', w3dautoprobe: 'off',
+    stats: '1', w3dmeasure: '1', w3dintro: '0', w3dlight: route.light ?? 'morning', w3dseason: route.season ?? 'summer', w3dweather: route.weather ?? 'clear',
+    w3ddetail: values.detail, w3dq: quality, w3dautoprobe: 'off',
   })
   if (diagnostics || route.file || values.warm) params.set('w3ddev', '1')
   if (values.blobs) params.set('w3dblobs', values.blobs)
   if (values.review) {
     params.set('w3ddetail', 'high')
-    params.set('w3dq', 'full')
     params.set('w3dlight', values.light)
     params.set('w3dweather', values.weather)
     if (route.view) params.set('w3dview', route.view)
@@ -161,7 +164,7 @@ async function measure({ duration, diagnostics }) {
   const gpu = gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
   const sizes = new Set()
   const intervals = []
-  let previous, start, lastDraw, slowest = 0, slowestAt = 0
+  let previous, start, lastDraw, slowest = 0, slowestAt = 0, skippedRefreshes = 0
   // Only instrument this tab's ride context, after it has loaded. A link
   // can be cheap while a later request for its log blocks the main thread.
   const shaders = diagnostics ? { links: 0, slow: [] } : undefined
@@ -192,7 +195,9 @@ async function measure({ duration, diagnostics }) {
       const now = performance.now()
       const draw = canvas.dataset.rideFrame
       // On a paced ride an animation callback need not present a new picture.
-      if (draw !== undefined && draw === lastDraw) {
+      if (draw === undefined) return reject(new Error('Missing ride frame counter. Check the build and w3dmeasure flag.'))
+      if (draw === lastDraw) {
+        skippedRefreshes++
         if (now - previous > 5000) return reject(new Error('Ride stopped rendering'))
         requestAnimationFrame(frame)
         return
@@ -219,7 +224,7 @@ async function measure({ duration, diagnostics }) {
     triangles: window.__world3dDev?.stats().triangles,
     piece: canvas.dataset.pieceAt, pieceMs: Number(canvas.dataset.pieceMs || 0),
     weather: canvas.dataset.weather, shaders,
-    gpu, sizes: [...sizes], intervals, slowestAt: +slowestAt.toFixed(2),
+    gpu, sizes: [...sizes], intervals, skippedRefreshes, slowestAt: +slowestAt.toFixed(2),
     holds: Number(loadHolds ?? 0), cold: Number(enteredCold ?? 0),
     buildingsChecked: Number(canvas.dataset.bldChecked ?? 0), buildingsBad: Number(canvas.dataset.bldBad ?? 0),
     buildingExamples: canvas.dataset.bldExamples,
@@ -229,7 +234,14 @@ async function measure({ duration, diagnostics }) {
   }
 }
 
-const report = { url: url.origin, seconds, diagnostics, warm: !!values.warm, rides: {} }
+const report = {
+  url: url.origin, seconds, diagnostics, warm: !!values.warm, headed: !!values.headed,
+  detail: values.review ? 'high' : values.detail, quality, size: values.size, rides: {},
+}
+if (baseline && (baseline.quality !== quality || baseline.detail !== report.detail ||
+    baseline.size !== report.size || baseline.headed !== report.headed)) {
+  throw Error('Match baseline quality, detail, size and browser mode using reports from the same runner')
+}
 if (baseline && !!baseline.warm !== report.warm) throw Error('Match baseline warm-up settings')
 let failed = false
 async function cpuMHz() {
@@ -259,7 +271,11 @@ async function timedRide(page) {
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
   channel: process.env.CHROME_PATH ? undefined : 'chromium',
-  args: ['--use-gl=angle', '--use-angle=gl', '--enable-gpu'],
+  headless: !values.headed,
+  args: [
+    '--use-gl=angle', '--use-angle=gl', '--enable-gpu',
+    ...(values.headed && process.env.WAYLAND_DISPLAY ? ['--ozone-platform=wayland'] : []),
+  ],
 })
 try {
   for (const name of names) {

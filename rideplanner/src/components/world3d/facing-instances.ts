@@ -43,33 +43,47 @@ const sectors = 8
 const spread = Math.tan(Math.PI / sectors)
 const pitch = 0.34
 const start = 3
-function sectorIndex(g: THREE.BufferGeometry, sector: number) {
+// A bit is set only when the triangle faces away throughout that sector.
+// Compute the positions and normal once per pose for all eight directions.
+const directions = Array.from({ length: sectors }, (_, i) => {
+  const angle = (2 * Math.PI * i) / sectors
+  return { x: Math.cos(angle), z: Math.sin(angle) }
+})
+function sectorIndices(g: THREE.BufferGeometry) {
   const pos = g.attributes.position
   const joint = g.attributes.aPart
   const src = g.index!
-  const index: number[] = []
+  const indices = Array.from({ length: sectors }, (): number[] => [])
   const a = new THREE.Vector3(),
     b = new THREE.Vector3(),
     c = new THREE.Vector3()
-  const angle = (2 * Math.PI * sector) / sectors
-  const x = Math.cos(angle),
-    z = Math.sin(angle)
   const gaze: Gaze | undefined = g.userData.crowdGaze
-  // A turn moves the eye in the head's reference frame by at most
-  // chord * horizontal radius. Bound the whole arc, not just its ends.
-  const pad = gaze
-    ? Math.sqrt(2 - 2 * Math.sqrt(1 - gaze.sine ** 2)) * (Math.hypot(1, spread) + Math.abs(gaze.pivot) / start)
-    : 0
+  // Widen the horizontal sector by the full head turn. The two
+  // outside rays bound a cone of less than 180 degrees. A normal
+  // negative on both stays negative throughout. Interior rays can
+  // be shorter, so use their minimum length for the negative bound.
+  const halfAngle = Math.atan(spread) + Math.asin(gaze?.sine ?? 0)
+  const along = Math.cos(halfAngle), across = Math.sin(halfAngle)
+  // The head turns about the neck, slightly behind the sector origin.
+  const pad = gaze ? Math.sqrt(2 - 2 * Math.sqrt(1 - gaze.sine ** 2)) * Math.abs(gaze.pivot) / start : 0
   function hidden(turning: boolean) {
     const n = b.sub(a).cross(c.sub(a))
-    const forward = n.x * x + n.z * z
-    const lateral = n.z * x - n.x * z
     const offset = n.y - n.dot(a)
     // A negative slope stays negative for every d >= start. Include
     // some slack at silhouettes for matrix and rasterizer rounding.
     const yaw = turning ? pad * Math.hypot(n.x, n.z) : 0
-    return forward + spread * Math.abs(lateral) + pitch * Math.abs(n.y) + yaw + Math.max(0, offset) / start <
-      -0.02 * n.length()
+    const slope = pitch * Math.abs(n.y)
+    const shift = Math.max(0, offset) / start
+    const limit = -0.02 * n.length()
+    let mask = 0
+    for (let i = 0; i < sectors; i++) {
+      const { x, z } = directions[i]
+      const forward = n.x * x + n.z * z
+      const lateral = n.z * x - n.x * z
+      const facing = turning ? along * forward + across * Math.abs(lateral) : forward + spread * Math.abs(lateral)
+      if (facing + slope + yaw + shift < limit) mask |= 1 << i
+    }
+    return mask
   }
   const posed = g.userData.crowdPose as undefined | ((p: THREE.Vector3, joint: number, pose: number) => void)
   function hiddenAt(i: number, j: number, k: number, band: number, pose: number) {
@@ -79,7 +93,7 @@ function sectorIndex(g: THREE.BufferGeometry, sector: number) {
     const turning = band >= 0 && gaze !== undefined && a.y > gaze.neck
     // Straddles the pivot line. The neck tapers from a fixed collar
     // to the rotating skull, so its faces do not move as a rigid unit.
-    if (band >= 0 && gaze && (turning !== (b.y > gaze.neck) || turning !== (c.y > gaze.neck))) return false
+    if (band >= 0 && gaze && (turning !== (b.y > gaze.neck) || turning !== (c.y > gaze.neck))) return 0
     if (pose) {
       posed!(a, band, pose)
       posed!(b, band, pose)
@@ -92,31 +106,73 @@ function sectorIndex(g: THREE.BufferGeometry, sector: number) {
       k = src.getX(i + 1),
       l = src.getX(i + 2)
     const band = joint.getX(j)
+    let mask = 0
     if (band === joint.getX(k) && band === joint.getX(l)) {
       if (band >= 0 && band < 7) {
-        if (hiddenAt(j, k, l, band, 0)) continue
+        mask = hiddenAt(j, k, l, band, 0)
       } else if (posed && band >= 7 && band <= 9) {
         // Test the sunglasses and the bare-eye variant. The temple
         // collapses to a point on the latter, so it only has one pose.
-        if (hiddenAt(j, k, l, band, 0) && (band === 9 || hiddenAt(j, k, l, band, 1))) continue
+        mask = hiddenAt(j, k, l, band, 0)
+        if (band !== 9 && mask) mask &= hiddenAt(j, k, l, band, 1)
       } else if (posed && band === 10) {
         // Mouth vertices move only along Y. The eye-side determinant
         // is affine in the opening, so both endpoints bound every pose.
-        if (hiddenAt(j, k, l, band, 1) && hiddenAt(j, k, l, band, 2)) continue
+        mask = hiddenAt(j, k, l, band, 1) & hiddenAt(j, k, l, band, 2)
       } else if (posed && g.userData.clapping && band < 0) {
         // Each corner moves by a fixed fraction of one displacement
         // vector. For an arm on one side, all quadratic terms cancel
         // from the signed volume with the eye. Its maximum over the
         // entire clap therefore occurs at one of four extreme poses.
         const side = Math.sign(pos.getX(j))
-        if (side && side === Math.sign(pos.getX(k)) && side === Math.sign(pos.getX(l)) &&
-            hiddenAt(j, k, l, band, 1) && hiddenAt(j, k, l, band, 2) &&
-            hiddenAt(j, k, l, band, 3) && hiddenAt(j, k, l, band, 4)) continue
+        if (side && side === Math.sign(pos.getX(k)) && side === Math.sign(pos.getX(l))) {
+          mask = hiddenAt(j, k, l, band, 1)
+          for (let pose = 2; pose <= 4 && mask; pose++) mask &= hiddenAt(j, k, l, band, pose)
+        }
       }
     }
-    index.push(j, k, l)
+    for (let sector = 0; sector < sectors; sector++) {
+      if (!(mask & (1 << sector))) indices[sector].push(j, k, l)
+    }
   }
-  return index
+  return indices
+}
+
+// Pose matrices have three affine rows. Build the camera transform
+// directly in the page cache, sharing the minors with the winding test.
+// Retain the general path for projective transforms and near singularities.
+export function cachePose(m: ArrayLike<number>, i: number, local: Float64Array, scratch: THREE.Matrix4) {
+  const xx = m[i], xy = m[i + 1], xz = m[i + 2]
+  const yx = m[i + 4], yy = m[i + 5], yz = m[i + 6]
+  const zx = m[i + 8], zy = m[i + 9], zz = m[i + 10]
+  const a = xx * yy - xy * yx, b = xx * yz - xz * yx, c = xy * yz - xz * yy
+  const det = a * zz - b * zy + c * zx
+  if (m[i + 3] || m[i + 7] || m[i + 11] || m[i + 15] !== 1 || Math.abs(det) < 1e-10) {
+    scratch.fromArray(m, i)
+    if (scratch.determinant() > 0) scratch.invert().toArray(local, i)
+    else local[i + 15] = 0
+    return
+  }
+  if (!(det > 0)) {
+    local[i + 15] = 0
+    return
+  }
+  const x = m[i + 12], y = m[i + 13], z = m[i + 14]
+  const d = zx * y - zy * x, e = zx * z - zz * x, f = zy * z - zz * y
+  const inv = 1 / det
+  local[i] = (yy * zz - yz * zy) * inv
+  local[i + 1] = (xz * zy - xy * zz) * inv
+  local[i + 2] = c * inv
+  local[i + 4] = (yz * zx - yx * zz) * inv
+  local[i + 5] = (xx * zz - xz * zx) * inv
+  local[i + 6] = -b * inv
+  local[i + 8] = (yx * zy - yy * zx) * inv
+  local[i + 9] = (xy * zx - xx * zy) * inv
+  local[i + 10] = a * inv
+  local[i + 12] = (yy * e - yx * f - yz * d) * inv
+  local[i + 13] = (xx * f - xy * e + xz * d) * inv
+  local[i + 14] = (y * b - x * c - z * a) * inv
+  local[i + 15] = 1
 }
 
 function nearPage(local: Float64Array, i: number, eye: THREE.Vector3, first: number) {
@@ -229,6 +285,38 @@ export class FrontRowView {
   }
 }
 
+// Match Three's reserved restart index. The typed storage is shared,
+// while each page gets its own disposable BufferAttribute.
+function compactIndex(ids: number[]) {
+  for (let i = 0; i < ids.length; i++) if (ids[i] >= 65535) return new Uint32Array(ids)
+  return new Uint16Array(ids)
+}
+
+// Only the immutable model determines which faces can be omitted. Prepare
+// the lists when registering the stand, before a camera encounters it.
+// Individual pages still own their GPU buffers and animated instance data.
+export function prepareFacingIndices(g: THREE.BufferGeometry, frontRow?: THREE.BufferGeometry, backRow?: THREE.BufferGeometry) {
+  const outer = backRow?.userData.crowd && backRow.index && backRow.hasAttribute('aPart') ? backRow : undefined
+  const segmented = frontRow && frontRow.userData.crowd && frontRow.index && frontRow.hasAttribute('aPart')
+  const main = Array.from({ length: full }, (_, i) => quadrantIndex(g, i & 1 ? 1 : -1, i & 2 ? 1 : -1))
+  const front = segmented && frontRow ? sectorIndices(frontRow) : []
+  const back = outer ? [quadrantIndex(outer, -1, -1), quadrantIndex(outer, 1, -1)] : []
+  return { main: main.map(compactIndex), front: front.map(compactIndex), back: back.map(compactIndex) }
+}
+
+// A clipped stand can shift in the source page while most spectators
+// keep exactly the same slot in their camera bucket. Keep the two upload
+// ranges independent, including when a fan changes only their shirt.
+function copyChangedSlot(to: THREE.InstancedBufferAttribute, dst: number, from: THREE.InstancedBufferAttribute, src: number) {
+  const size = to.itemSize
+  for (let k = 0; k < size; k++) {
+    if (Object.is(to.array[dst * size + k], from.array[src * size + k])) continue
+    to.copyAt(dst, from, src)
+    return true
+  }
+  return false
+}
+
 // Only the shared camera page is partitioned. The sun still sees the
 // original shadow casters. Three visits children even when this page
 // rejects its own draw. A small or unsupported view draws the page as is.
@@ -239,6 +327,7 @@ export function useFacingInstances(
   backRow?: THREE.BufferGeometry,
   projection?: THREE.Vector4,
   onFrontRow?: (draw: THREE.InstancedMesh) => void,
+  indices = prepareFacingIndices(source.geometry, frontRow, backRow),
 ) {
   const g = source.geometry
   if (!g.boundingBox) g.computeBoundingBox()
@@ -253,15 +342,15 @@ export function useFacingInstances(
   const gaze: Gaze | undefined = frontRow?.userData.crowdGaze ?? g.userData.crowdGaze
   const attentionSq = gaze ? (gaze.radius + .05) ** 2 : 0
   const firstSector = backRow ? 7 : frontRow ? 6 : 5
-  const segmented = frontRow?.userData.crowd && frontRow.index && frontRow.hasAttribute('aPart')
-  const last = firstSector + (segmented ? sectors : 0)
+  const segmented = indices.front.length > 0
+  const last = firstSector + indices.front.length
   const parts = Array.from({ length: last + (outer ? 2 : 0) }, (_, i) => {
     const model = (i === 6 || i >= last) && backRow ? backRow : i >= 5 && frontRow ? frontRow : g
     const part = new THREE.BufferGeometry()
     for (const [key, attr] of Object.entries(model.attributes)) part.setAttribute(key, attr)
-    if (i >= last) part.setIndex(quadrantIndex(model, i === last ? -1 : 1, -1))
-    else if (i >= firstSector) part.setIndex(sectorIndex(model, i - firstSector))
-    else if (i < full) part.setIndex(quadrantIndex(g, i & 1 ? 1 : -1, i & 2 ? 1 : -1))
+    if (i >= last) part.setIndex(new THREE.BufferAttribute(indices.back[i - last], 1))
+    else if (i >= firstSector) part.setIndex(new THREE.BufferAttribute(indices.front[i - firstSector], 1))
+    else if (i < full) part.setIndex(new THREE.BufferAttribute(indices.main[i], 1))
     else part.setIndex(model.index)
     // All directions share a single source. Never reserve a full stand
     // of matrices and colours for each direction before a fan enters it.
@@ -277,7 +366,7 @@ export function useFacingInstances(
     mesh.renderOrder = race ? -0.125 + row * 0.001 : source.renderOrder
     if (race && row === 0) onFrontRow?.(mesh)
     source.add(mesh)
-    return { mesh, slots: new Int32Array(0), first: capacity, last: -1 }
+    return { mesh, slots: new Int32Array(0), first: capacity, last: -1, firstTint: capacity, lastTint: -1 }
   })
   // Count first, then grow a bucket at most once per camera cut. Three owns
   // the GL buffers for a rendered instance mesh. Release the old pair
@@ -298,7 +387,7 @@ export function useFacingInstances(
   // Spectators lean towards the road. Retain the full inverse for each
   // pose so that a moving camera costs only a point transform per person.
   const local = new Float64Array(16 * capacity)
-  let mapped = 0
+  let mapped = 0, mappedVersion = -1
   let version = -1,
     colorVersion = -1
   source.frustumCulled = true
@@ -308,8 +397,8 @@ export function useFacingInstances(
     for (const part of parts) {
       part.mesh.count = 0
       part.mesh.visible = false
-      part.first = capacity
-      part.last = -1
+      part.first = part.firstTint = capacity
+      part.last = part.lastTint = -1
     }
     if (
       (!frontRow && source.count < 128) ||
@@ -329,7 +418,12 @@ export function useFacingInstances(
     if (mat.version !== version || colors.version !== colorVersion) {
       reuse = false
       for (const { slots } of parts) slots.fill(-1)
-      if (mat.version !== version) mapped = 0
+      // Direct users can change a whole batch without reporting a
+      // range. A skipped update invalidates every cached inverse.
+      if (mat.version !== mappedVersion) {
+        mapped = 0
+        mappedVersion = mat.version
+      }
       version = mat.version
       colorVersion = colors.version
     }
@@ -337,10 +431,7 @@ export function useFacingInstances(
     for (; mapped < source.count; mapped++) {
       const i = mapped * 16
       view?.includeCentre(mapped, mat.array)
-      inverse.fromArray(mat.array, i)
-      // Mirrored or singular poses cannot use the original winding.
-      if (inverse.determinant() > 0) inverse.invert().toArray(local, i)
-      else local[i + 15] = 0
+      cachePose(mat.array, i, local, inverse)
       // Cache both distance thresholds in the unused bottom row of
       // this affine transform. They change only with the instance pose.
       const x = mat.array[i + 12]
@@ -402,22 +493,24 @@ export function useFacingInstances(
         const dst = mesh.count++
         if (slots[dst] === i) continue
         slots[dst] = i
-        mesh.instanceMatrix.copyAt(dst, mat, i)
-        mesh.instanceColor!.copyAt(dst, colors, i)
-        if (part.first === capacity) part.first = dst
-        part.last = dst
+        if (copyChangedSlot(mesh.instanceMatrix, dst, mat, i)) {
+          if (part.first === capacity) part.first = dst
+          part.last = dst
+        }
+        if (copyChangedSlot(mesh.instanceColor!, dst, colors, i)) {
+          if (part.firstTint === capacity) part.firstTint = dst
+          part.lastTint = dst
+        }
       }
     }
-    for (const { mesh, first, last } of parts) {
+    for (const { mesh, first, last, firstTint, lastTint } of parts) {
       if (!mesh.count) continue
       mesh.receiveShadow = source.receiveShadow
       mesh.matrixWorld.copy(source.matrixWorld)
       mesh.visible = true
       mesh.boundingSphere = source.boundingSphere
-      if (last >= first) {
-        dirtyInstances(mesh.instanceMatrix, first, last - first + 1)
-        dirtyInstances(mesh.instanceColor!, first, last - first + 1)
-      }
+      if (last >= first) dirtyInstances(mesh.instanceMatrix, first, last - first + 1)
+      if (lastTint >= firstTint) dirtyInstances(mesh.instanceColor!, firstTint, lastTint - firstTint + 1)
     }
     return false
   }
@@ -427,4 +520,13 @@ export function useFacingInstances(
       mesh.dispose()
     }
   })
+
+  // The draw page knows where it wrote. A newly clipped section of
+  // road need not invalidate the inverse transforms of earlier stands.
+  // Restart at a run boundary to rebuild its exact centre bounds.
+  return (first: number) => {
+    const next = source.instanceMatrix.version
+    mapped = next === mappedVersion + 1 ? Math.min(mapped, first - first % runSize) : 0
+    mappedVersion = next
+  }
 }

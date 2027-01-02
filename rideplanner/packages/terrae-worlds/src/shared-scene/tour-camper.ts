@@ -34,33 +34,62 @@ export function camper() {
     block(0.76, 0.91, 1.18 * sign, 5.07, 0.227, 0.047, trim)
     block(0.76, 1.19, 1.184 * sign, 5.07, 0.078, 0.045, stripe)
     block(2.98, 0.59, 1.19 * sign, 0.24, 0.22, 0.07, '#ba2339')
-    for (const x of [-0.96, 2.18]) {
-      block(x, 1.57, 1.175 * sign, 1.26, 0.843, 0.07, tyre)
-      block(x, 1.63, 1.21 * sign, 1.15, 0.72, 0.041, glass)
-      block(x, 2.16, 1.242 * sign, 1.13, 0.14, 0.012, stripe)
-      block(x, 1.59, 1.25 * sign, 0.05, 0.79, 0.036, rim)
+    // Build the side facing +Z, then reflect both the points and the
+    // winding for the opposite side. Single-sided glass and hubcaps
+    // must read correctly on either shoulder of the road.
+    function panel(a: Point, b: Point, c: Point, d: Point, ink: string) {
+      if (sign > 0) quad(a, b, c, d, ink)
+      else quad(d, c, b, a, ink)
     }
-    block(0.398, 0.43, 1.19 * sign, 0.92, 2.11, 0.07, rim)
-    block(0.398, 0.48, 1.23 * sign, 0.812, 2.02, 0.04, shell)
-    block(0.398, 1.61, 1.271 * sign, 0.53, 0.73, 0.02, glass)
-    block(0.694, 1.21, 1.28 * sign, 0.073, 0.19, 0.03, tyre)
-    // Raised roll-out awning with a scalloped edge and two telescopic legs.
+    function face(a: Point, b: Point, c: Point, ink: string) {
+      if (sign > 0) tri(a, b, c, ink)
+      else tri(c, b, a, ink)
+    }
+    // A dark rubber seal around two windows. The upper panes catch
+    // the sky, with the blind falling a little lower at the rear.
+    for (const x of [-.96, 2.18]) {
+      block(x, 1.57, 1.175 * sign, 1.26, .843, .07, tyre)
+      const glassAt = (dx: number, y: number): Point => [x + dx, y, sign * 1.219]
+      const blind = x < 0 ? 2.27 : 2.16
+      panel(glassAt(-.57, 1.63), glassAt(.57, 1.63), glassAt(.57, 1.91), glassAt(-.57, 2.06), glass)
+      panel(glassAt(-.57, 2.06), glassAt(.57, 1.91), glassAt(.57, blind), glassAt(-.57, blind), '#477891')
+      panel(glassAt(-.57, blind), glassAt(.57, blind), glassAt(.57, 2.35), glassAt(-.57, 2.35), '#bed1d1')
+      block(x, 1.59, 1.23 * sign, .046, .79, .027, rim)
+      block(x, 1.55, 1.222 * sign, 1.3, .04, .056, stripe)
+    }
+    block(.398, .43, 1.19 * sign, .92, 2.11, .07, rim)
+    block(.398, .48, 1.23 * sign, .812, 2.02, .04, shell)
+    block(.398, 1.61, 1.271 * sign, .53, .73, .02, glass)
+    block(.694, 1.21, 1.28 * sign, .073, .19, .03, tyre)
+    // One pitched cloth. Adjacent stripes meet at the seam, with no
+    // buried end caps. Close the underside for the view from the bike.
     for (let i = 0; i < 11; i++) {
-      const x = -1.38 + i * 0.39
-      block(x, 2.64, 1.68 * sign, 0.39, 0.066, 1.03, i % 2 ? shell : trim)
-      block(x, 2.47, 2.19 * sign, 0.39, 0.2, 0.035, i % 2 ? shell : trim)
+      const left = -1.55 + i * .38, right = left + .38
+      const a: Point = [left, 2.83, 1.164 * sign], b: Point = [right, 2.83, 1.164 * sign]
+      const c: Point = [right, 2.65, 2.19 * sign], d: Point = [left, 2.65, 2.19 * sign]
+      const ink = i % 2 ? shell : trim
+      panel(a, d, c, b, ink)
+      panel(a, b, c, d, ink)
+      const hem = (u: number, y: number): Point => [left + u * .38, y, 2.19 * sign]
+      const e = hem(.13, 2.46), f = hem(.87, 2.46)
+      panel(e, f, c, d, ink)
+      face(hem(0, 2.52), e, d, ink)
+      face(f, hem(1, 2.52), c, ink)
     }
-    for (const x of [-1.46, 2.55]) block(x, 0, 2.13 * sign, 0.04, 2.67, 0.04, rim)
+    block(.54, 2.62, 2.15 * sign, 4.18, .042, .054, stripe)
+    for (const x of [-1.46, 2.55]) block(x, 0, 2.13 * sign, .04, 2.66, .04, rim)
     for (const x of [-2.32, 2.02]) {
       const at = (i: number, r: number, d: number): Point => [
         x + r * Math.cos((i * Math.PI) / 6),
-        0.428 + r * Math.sin((i * Math.PI) / 6),
+        .428 + r * Math.sin((i * Math.PI) / 6),
         sign * d,
       ]
       for (let i = 0; i < 12; i++) {
-        quad(at(i, 0.43, 0.91), at(i + 1, 0.43, 0.91), at(i + 1, 0.43, 1.24), at(i, 0.43, 1.24), tyre)
-        quad(at(i, 0.43, 1.24), at(i + 1, 0.43, 1.24), at(i + 1, 0.244, 1.24), at(i, 0.244, 1.24), tyre)
-        tri(at(i, 0.244, 1.24), at(i + 1, 0.244, 1.24), at(0, 0, 1.255), rim)
+        panel(at(i, .43, .91), at(i + 1, .43, .91), at(i + 1, .43, 1.24), at(i, .43, 1.24), tyre)
+        panel(at(i, .43, 1.24), at(i + 1, .43, 1.24), at(i + 1, .25, 1.24), at(i, .25, 1.24), tyre)
+        panel(at(i, .25, 1.24), at(i + 1, .25, 1.24), at(i + 1, .205, 1.26), at(i, .205, 1.26), rim)
+        face(at(i, .205, 1.26), at(i + 1, .205, 1.26), at(0, 0, 1.275), i % 2 ? '#566375' : '#aeb8bf')
+        if (i % 2 === 0) face(at(i, .082, 1.28), at(i + 2, .082, 1.28), at(0, 0, 1.30), '#e4e6df')
       }
     }
   }

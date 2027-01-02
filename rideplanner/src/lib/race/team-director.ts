@@ -173,12 +173,16 @@ export function requestOrder(race: Race, cmd: Command, events: RaceEvent[] = [])
     }
     ds.role = 'helper'
     ds.restUntil = cmd === 'weak' ? t + 35 : 0
-    ds.workUntil = cmd === 'work' ? t + 45 : 0
-    announce(race, cmd === 'weak' || riders[p.leader].group !== u.group ? 'recover' : 'pull', p.leader, true)
+    const captain = riders[p.leader]
+    const call = cmd === 'weak' || u.bat.blown ? 'recover'
+      : captain.group !== u.group ? u.d > captain.d ? 'free' : 'recover'
+      : ahead(race,p) ? 'sit' : 'pull'
+    ds.workUntil = call === 'pull' ? t + 45 : 0
+    announce(race, call, p.leader, true)
   } else if (cmd === 'strong') {
     if (p.gc || u.bat.blown || batteryShare(u.bat) < .55 || u.d < leader.d - 25) return refuse()
     if (u.d > leader.d + 35 || batteryShare(u.bat) > batteryShare(leader.bat) + .2) appoint(race, p, userId)
-    else { ds.role = 'free'; announce(race, 'free', p.leader, true) }
+    else { ds.workUntil = 0; ds.role = 'free'; announce(race, 'free', p.leader, true) }
   } else {
     if (leader !== u || !crew.length || ahead(race,p)) return refuse()
     const mate = crew[0]
@@ -210,6 +214,18 @@ export function requestOrder(race: Race, cmd: Command, events: RaceEvent[] = [])
 }
 
 /** Once a second. Only the rider's actual position and draft earn credit. */
+// A new split can invalidate a pull before the next routine radio
+// slot. Cancel the captain's draft assignment and correct the order
+// once. Allow time to sit back in if the groups immediately rejoin.
+function releaseTurn(race: Race, ds: Director, call: 'sit' | 'recover' | 'free') {
+  const pulling = ds.workUntil > 0 || ds.call === 'pull'
+  if (pulling) {
+    ds.workUntil = 0
+    ds.restUntil = Math.max(ds.restUntil, race.data.t + 20)
+  }
+  announce(race, call, ds.home.leader, pulling)
+}
+
 function support(race: Race, ds: Director) {
   const { riders, userId, t, groups, field } = race.data
   const p = ds.home
@@ -231,16 +247,16 @@ function support(race: Race, ds: Director) {
     return
   }
   if (l.finished || race.course.length - u.d <= 350) {
+    ds.workUntil = 0
     if (ds.call === 'pull' || ds.call === 'recover') announce(race,'free',l.id,true)
     return
   }
   if (l.group !== u.group && u.d > l.d && !u.bat.blown) {
-    announce(race,'free',l.id)
+    releaseTurn(race, ds, 'free')
     return
   }
   if (l.group !== u.group || u.bat.blown) {
-    ds.workUntil = 0
-    announce(race, 'recover', l.id)
+    releaseTurn(race, ds, 'recover')
     return
   }
   if (l.draftSource === userId && l.draft < .85) ds.shelter++
@@ -251,7 +267,7 @@ function support(race: Race, ds: Director) {
     ds.lastCover = g.lastAttackT
     ds.covered++
   }
-  if (ahead(race,p)) { announce(race, 'sit', l.id); return }
+  if (ahead(race,p)) { releaseTurn(race, ds, 'sit'); return }
   if (ds.restUntil > t || ds.role === 'free' || ds.role === 'breakaway') return
   if (ds.workUntil && t >= ds.workUntil) {
     ds.workUntil = 0

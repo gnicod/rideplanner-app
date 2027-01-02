@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { expect, it } from 'vitest'
 import { pavementSection } from './tour-roadside'
 import { crowdSurface, supporter } from './spectator'
+import { villageLife } from './village-life'
+import { supporterFabric } from './supporter-fabric'
 
 it('intersects only the rendered pavement top in either direction of travel', () => {
   for (const yaw of [-2.4, 0, 1.33])
@@ -164,4 +166,112 @@ it.each([true, false])('fits the chest stripe, waistband and collar to the bent 
   }
   expect(checked).toBe(48)
   shape.dispose()
+})
+
+it.each([true, false])('lights the outer shorts seams and shades the inner folds, clapping %s', (clap) => {
+  const shape = supporter(clap)
+  for (const mesh of [shape, shape.userData.frontRow, shape.userData.backRow]) {
+    const { aPart, normal, position, color } = mesh.attributes
+    for (const side of [-1, 1]) {
+      const inner: number[] = [], outer: number[] = []
+      for (let i = 0; i < position.count; i++) {
+        if (aPart.getX(i) !== 5 || position.getY(i) > .6 || Math.abs(normal.getY(i)) > .8) continue
+        // Pair each side of the hem with its own leg, even when the
+        // stance puts a corner slightly across the centre line.
+        const centre = (clap ? -.035 : .031) + side * .126
+        if (Math.abs(position.getX(i) - centre) > .102) continue
+        const n = normal.getX(i) * side
+        if (n > .35) outer.push(color.getZ(i))
+        if (n < -.35) inner.push(color.getZ(i))
+      }
+      expect(outer.length).toBeGreaterThan(0)
+      expect(inner.length).toBeGreaterThan(0)
+      expect(Math.min(...outer)).toBeGreaterThan(Math.max(...inner))
+    }
+  }
+  shape.dispose()
+})
+
+it('joins the clapping arms at a smooth, open elbow in every row', () => {
+  const shape = supporter(true)
+  for (const row of [shape, shape.userData.frontRow, shape.userData.backRow] as THREE.BufferGeometry[]) {
+    const { position, normal, aPart } = row.attributes
+    const index = row.index
+    const read = (i: number) => index ? index.getX(i) : i
+    const at = (i: number) => new THREE.Vector3().fromBufferAttribute(position, i)
+    const upper = new Set<string>(), lower = new Set<string>()
+    let agreement = 1
+    for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+      const corners = [read(i), read(i + 1), read(i + 2)]
+      if (aPart.getX(corners[0]) !== -2 || corners.every(k => position.getZ(k) < -.31)) continue
+      const [a, b, c] = corners.map(at)
+      const face = b.sub(a).cross(c.sub(a)).normalize()
+      const mean = new THREE.Vector3()
+      for (const k of corners) mean.add(new THREE.Vector3().fromBufferAttribute(normal, k))
+      agreement = Math.min(agreement, face.dot(mean.normalize()))
+      const ring = corners.some(k => position.getZ(k) < -.31) ? lower : upper
+      for (const k of corners) ring.add(at(k).toArray().join(','))
+    }
+    // Both sides of the elbow share the complete ring, even on the
+    // unindexed shadow source. Reject inverted faces in the crease.
+    expect([...lower].filter(p => upper.has(p))).toHaveLength(row === shape ? 8 : row === shape.userData.frontRow ? 14 : 6)
+    expect(agreement).toBeGreaterThan(.55)
+  }
+  shape.dispose()
+})
+
+it('keeps garment relief inside each panel and a fastener only on the zipped version', () => {
+  const tile = supporterFabric()
+  try {
+    expect(tile.format).toBe(THREE.RedFormat)
+    expect(tile.generateMipmaps).toBe(true)
+    const { data: pixels, width, height } = tile.image
+    if (!pixels) throw Error('Expected supporter fabric pixels')
+    expect([width, height]).toEqual([256, 128])
+    let min = 255, max = 0, differences = 0
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width / 2; i++) {
+        const a = pixels[j * width + i], b = pixels[j * width + 128 + i]
+        if (a !== b) {
+          differences++
+          expect(Math.abs(i - 63.5)).toBeLessThan(4)
+        }
+        min = Math.min(min, a)
+        max = Math.max(max, a)
+      }
+      expect(pixels[j * width + 127]).toBe(180)
+      expect(pixels[j * width + 128]).toBe(180)
+    }
+    expect(differences).toBeGreaterThan(300)
+    expect(min).toBeLessThan(125)
+    expect(max).toBeGreaterThan(202)
+  } finally {
+    tile.dispose()
+  }
+})
+
+it('shares one fabric map across poses, keeps it out of the sun pass and releases it with the village', () => {
+  const stage = villageLife(new THREE.Group())
+  const base = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const shader = (material: THREE.Material) => {
+    const sh = { ...THREE.ShaderLib.lambert, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms
+    material.onBeforeCompile(sh, {} as THREE.WebGLRenderer)
+    return sh
+  }
+  let released = 0
+  try {
+    const cheer = stage.material('cheering', base)
+    const clap = stage.material('clapping', base)
+    const first = shader(cheer)
+    const map = first.uniforms.shirtFolds.value as THREE.DataTexture
+    map.addEventListener('dispose', () => released++)
+    expect(shader(clap).uniforms.shirtFolds.value).toBe(map)
+    expect(first.fragmentShader).toContain('textureGrad(shirtFolds')
+    expect(shader(cheer.userData.crowdDepth).uniforms.shirtFolds).toBeUndefined()
+    expect(released).toBe(0)
+  } finally {
+    stage.dispose()
+    base.dispose()
+  }
+  expect(released).toBe(1)
 })

@@ -270,6 +270,30 @@ const divides: Partial<Record<Landmark, Crest>> = {
     [31, 123, 184, 251, 278, 366, 333, 386, 440, 477, 488, 472, 440, 384, 368, 386, 308, 339, 261, 241, 266, 176, 143, 92, 26], 263),
 }
 
+// Glacial valleys have two separate ridges. Preserve the original footprint
+// for the terrain probes on either side of the road. The near wall has two
+// horns above the glacier. Beyond it the divide rises to a broader dome.
+const needles = upland(191, 748, '#bcb1ac', '#383f59', [
+  16, 104, 189, 210, 345, 420, 562, 580, 532, 658, 785, 721, 746, 597, 550, 574, 624,
+  647, 640, 684, 739, 816, 764, 682, 584, 601, 529, 425, 463, 359, 267, 124, 16,
+], 553)
+const iceDivide = upland(249, 640, '#a9adc0', '#485878', [
+  11, 144, 234, 330, 456, 408, 532, 617, 691, 685, 721, 768, 781, 733, 674, 519, 567, 516, 646, 492, 421, 318, 202, 92, 12,
+], 479)
+
+export function glacialRange(shape: 'aiguilles' | 'snowrange', season: Season) {
+  return sculpt(shape === 'aiguilles' ? needles : iceDivide, season, false, shape === 'snowrange')
+}
+
+// Centre line of the tongue on the valley side. The width tapers towards
+// the terminal moraine. Keep the bed and its blue paint on the same curve.
+function iceChannel(x: number, z: number) {
+  const centre = 39 - .17 * z - 53 * Math.sin(z * .009)
+  const width = 128 - .18 * z
+  return (1 - THREE.MathUtils.smoothstep(Math.abs(x - centre), width * .39, width))
+    * THREE.MathUtils.smoothstep(z, -124, -35) * (1 - THREE.MathUtils.smoothstep(z, 303, 375))
+}
+
 export function distantRange(key: Landmark, season: Season) {
   const shape = divides[key]
   if (shape) return sculpt(shape, season, false, true)
@@ -290,17 +314,45 @@ export function stageRange(key: Landmark, season: Season) {
 
 function sculpt(shape: Crest, season: Season, rolling: boolean, distant = false) {
   const { line, width, rock, shade, snow, seed } = shape
+  const glacial = shape === needles || shape === iceDivide
   const gulf = shape === uplands['gt-napoli']
   const villages = gulf ? [4, 6, 8, 11, 12, 16] : []
   // Keep the new horizons under 4,000 vertices, including the coast.
   // The detailed crater line already contains each break in slope.
   const subdivisions = gulf || distant ? 1 : rolling && line.length > 19 ? 2 : 3
   const columns = (line.length - 1) * subdivisions
-  const levels = gulf ? [0, 0.11, 0.23, 0.36, 0.53, 0.68, 0.86, 1] : [0, 0.082, 0.22, 0.39, 0.51, 0.68, 1]
+  const levels = shape === needles ? [0, .076, .18, .32, .48, .63, .81, 1]
+    : gulf ? [0, 0.11, 0.23, 0.36, 0.53, 0.68, 0.86, 1] : [0, 0.082, 0.22, 0.39, 0.51, 0.68, 1]
   // Six separate groups of eight houses, four walls and a flat roof.
   const count = columns * (levels.length - 1) * 4 + villages.length * 8 * 10
   const xyz = new Float32Array(count * 9)
-  const rgb = new THREE.BufferAttribute(new Float32Array(xyz.length), 3)
+  // The mesher passes the same point to every triangle sharing a corner.
+  // Keep the two sides of the crest separate. At a sharp break in the
+  // rock start a fresh vertex instead of shading across the fold.
+  const index = rolling ? null : new Uint16Array(count * 3)
+  const corners = new Map<THREE.Vector3, number>()
+  const normals = new Float32Array(index ? xyz.length : 0)
+  const weights = new Uint8Array(index ? index.length : 0)
+  let vertices = 0
+  function corner(p: THREE.Vector3, n: THREE.Vector3, i: number) {
+    if (!index) {
+      p.toArray(xyz, i * 3)
+      return
+    }
+    let v = corners.get(p)
+    if (v !== undefined) {
+      const j = v * 3
+      if (normals[j] * n.x + normals[j + 1] * n.y + normals[j + 2] * n.z < .46) v = undefined
+    }
+    if (v === undefined) {
+      v = vertices++
+      p.toArray(xyz, v * 3)
+      corners.set(p, v)
+      n.toArray(normals, v * 3)
+    }
+    index[i] = v
+    weights[v]++
+  }
   const tint = new Float32Array(count * 3)
   const drifts = new Float32Array(count)
   const stone = new THREE.Color(rock),
@@ -310,7 +362,8 @@ function sculpt(shape: Crest, season: Season, rolling: boolean, distant = false)
   const a = new THREE.Vector3(),
     b = new THREE.Vector3(),
     pigment = new THREE.Color()
-  let faces = 0
+  const fissure = new THREE.Color('#4175a0'), frost = new THREE.Color('#d3f0fb'), glacier = new THREE.Color()
+  let faces = 0, valleySide = false
   function face(p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3, masonry?: string) {
     const n = a.subVectors(q, p).cross(b.subVectors(r, p)).normalize()
     const y = (p.y + q.y + r.y) / 3
@@ -327,14 +380,25 @@ function sculpt(shape: Crest, season: Season, rolling: boolean, distant = false)
     pigment.multiplyScalar(0.84 + 0.23 * slope + 0.08 * Math.sin(y * 0.14 + x * 0.019))
     if (gulf && y < 138) pigment.lerp(wood, 0.38 + 0.31 * bank)
     if (masonry) pigment.set(masonry).multiplyScalar(0.86 + n.y * 0.21 - n.x * 0.23)
-    pigment.toArray(tint, faces * 3)
     // Snow holds on ledges and runs down shaded gullies. Exposed
     // vertical rock remains visible even on a winter ride.
     drifts[faces] = masonry ? -Infinity : y + 88 * slope + 36 * bank - 83 * ribs
-    const j = faces++ * 9
-    p.toArray(xyz, j)
-    q.toArray(xyz, j + 3)
-    r.toArray(xyz, j + 6)
+    if (glacial) {
+      // Banked snow in the gullies, granite ribs on the exposed faces.
+      // Blue cross beds alternate with sunlit lip edges in the icefall.
+      const z = (p.z + q.z + r.z) / 3
+      const channel = shape === needles && valleySide ? iceChannel(x, z) : 0
+      const shelf = .5 + .5 * Math.sin(z * .069 + x * .014)
+      const snowBed = y + 145 * slope - 133 * ribs + 61 * bank
+      pigment.lerp(glacier.copy(fissure).lerp(frost, .23 + shelf * .7), channel)
+      // Use the exposed blue of the glacier itself below the seasonal cap.
+      drifts[faces] = snowBed - channel * 180
+    }
+    pigment.toArray(tint, faces * 3)
+    const j = faces++ * 3
+    corner(p, n, j)
+    corner(q, n, j + 1)
+    corner(r, n, j + 2)
   }
 
   // The waterfront of the Bay of Naples follows the volcanic apron.
@@ -366,6 +430,7 @@ function sculpt(shape: Crest, season: Season, rolling: boolean, distant = false)
   }
 
   for (const sign of [-1, 1]) {
+    valleySide = sign === 1
     let last: THREE.Vector3[] = []
     for (let i = 0; i <= columns; i++) {
       const u = (2 * i) / columns - 1
@@ -382,6 +447,21 @@ function sculpt(shape: Crest, season: Season, rolling: boolean, distant = false)
         const tilt = 39 * Math.sin(i * 0.184 + seed) + 42 * sign
         const bend = Math.sin(i * 3.1 + sign * j * 1.38)
         const x = width * u * (0.81 + 0.19 * t) + edge * t * (tilt + 6 * bend)
+        if (glacial) {
+          // A curving crest above fluted buttresses. Pull the front face
+          // into a glacial trough, flatten the floor and lift both banks.
+          // All displacement dies at the toe and at the two ends of the wall.
+          const envelope = edge * Math.sin(Math.PI * t)
+          const ridge = spine - 91 * edge
+          const depth = THREE.MathUtils.lerp(ridge, sign * 420, t)
+            + sign * envelope * (46 * spur + 15 * bend)
+          const flow = sign > 0 ? iceChannel(x, depth) : 0
+          const lipHeight = 32 * Math.sin(2.4 * i + t * 5 + seed) + 52 * spur + 17 * bend
+          const wall = THREE.MathUtils.lerp(top, -40, t) + envelope * lipHeight
+          const bed = (380 - depth) * 1.07 + 13 * Math.sin(.042 * depth + .009 * x)
+          const carve = shape === needles ? flow * Math.min(1, t * 8) : 0
+          return new THREE.Vector3(x, THREE.MathUtils.lerp(wall, bed, carve), depth)
+        }
         const z = spine * (1 - t) + sign * edge * (242 * t + (lip * 148 + spur * 31 + 22 * bend) * Math.min(1, 4 * t))
         if (gulf) {
           // A shallow wooded skirt and a continuous shelf under the town.
@@ -418,15 +498,31 @@ function sculpt(shape: Crest, season: Season, rolling: boolean, distant = false)
   }
 
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3))
+  const points = index ? xyz.slice(0, vertices * 3) : xyz
+  geometry.setAttribute('position', new THREE.BufferAttribute(points, 3))
+  if (index) geometry.setIndex(new THREE.BufferAttribute(index, 1))
+  const rgb = new THREE.BufferAttribute(new Float32Array(points.length), 3)
   geometry.setAttribute('color', rgb)
   geometry.computeVertexNormals()
   const ice = new THREE.Color('#eaf3ff')
   function repaint(next: Season) {
     const threshold = snow - (next === 'winter' ? 234 : next === 'spring' ? 84 : next === 'autumn' ? 28 : 0)
+    // Blend snow and pigment only between faces on the same spur.
+    if (index) rgb.array.fill(0)
     for (let i = 0; i < faces; i++) {
       pigment.fromArray(tint, i * 3).lerp(ice, THREE.MathUtils.smoothstep(drifts[i], threshold - 24, threshold + 30))
-      for (let j = 0; j < 3; j++) pigment.toArray(rgb.array, i * 9 + j * 3)
+      if (!index) {
+        for (let j = 0; j < 3; j++) pigment.toArray(rgb.array, i * 9 + j * 3)
+        continue
+      }
+      for (let j = 3 * i; j < 3 * i + 3; j++) {
+        const v = index[j]
+        const base = 3 * v
+        const weight = 1 / weights[v]
+        rgb.array[base] += pigment.r * weight
+        rgb.array[base + 1] += pigment.g * weight
+        rgb.array[base + 2] += pigment.b * weight
+      }
     }
     rgb.needsUpdate = true
   }

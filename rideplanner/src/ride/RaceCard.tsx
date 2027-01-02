@@ -1,11 +1,10 @@
+import type { seriesPreview } from './series-preview'
+import { proEvent } from '../lib/race/pro-series'
+import type { StageRaceDuration } from './world-stage-races'
 import { ArrowRight, Clock3, Flag } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { CalendarTemplate } from '../lib/race/world-calendar'
-import { OPEN_WORLDS } from '../../packages/terrae-worlds'
-import { calendarEventStages } from './calendar-courses'
 import { CARD } from './ride-ui'
-import { previewStage } from './scenic-tours'
 import { hrefFor } from './use-hash-route'
 
 export const RACE_GRID = 'mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
@@ -64,33 +63,6 @@ export function RaceCard({ title, href, cover, stages, time, detail, featured, p
   )
 }
 
-// Only resolve the selected event on My races. The catalogue reuses profiles across filters.
-const previews = new Map<string, ReturnType<typeof previewStage>>()
-export function seriesPreview(tpl: CalendarTemplate) {
-  const stages = calendarEventStages(tpl)
-  const minutes = stages.map(course => {
-    let preview = previews.get(course.id)
-    if (!preview) {
-      preview = previewStage(course)
-      previews.set(course.id, preview)
-    }
-    return preview.durationMin
-  })
-  const shortest = Math.min(...minutes)
-  const longest = Math.max(...minutes)
-  // The original standalone routes predate open-world IDs.
-  const places = [...new Set(stages.map(stage => {
-    if (stage.world) return stage.world.id
-    if (stage.style === 'gardena') return 'dolomites'
-    if (stage.style === 'galibier') return 'alps'
-    return stage.landscape === 'coast' || stage.landscape === 'massif' ? 'catalunya' : stage.landscape
-  }))]
-  const world = stages.find(s => s.world)?.world?.id ?? places[1] ?? places[0]
-  const location = places.map(id => OPEN_WORLDS[id].title).join(' · ')
-  const cover = stages[0].id === 'world-ardennes-discovery' ? 'ardennes-discovery' : world
-  return { tpl, location, cover, longest, stages: stages.length, time: shortest === longest ? String(longest) : shortest + '–' + longest }
-}
-
 const terrainKeys = {
   mountain: 'rideApp.raceHub.terrainMountain',
   hilly: 'rideApp.raceHub.terrainHilly',
@@ -98,11 +70,12 @@ const terrainKeys = {
   flat: 'rideApp.raceHub.terrainFlat',
 } as const
 
-export function SeriesCard({ event, ...props }: Pick<RaceCardProps, 'children' | 'featured' | 'playedId' | 'testId'> & {
+export function SeriesCard({ event, minutes, ...props }: Pick<RaceCardProps, 'children' | 'featured' | 'playedId' | 'testId'> & {
   event: ReturnType<typeof seriesPreview>
+  minutes?: StageRaceDuration
 }) {
   const { t } = useTranslation()
   const { tpl, cover, time, stages } = event
-  return <RaceCard {...props} title={tpl.name} href={hrefFor({ name: 'raceNew', calendar: tpl.slug })}
+  return <RaceCard {...props} title={tpl.name} href={hrefFor({ name: 'raceNew', calendar: tpl.slug, minutes: proEvent(tpl.slug) ? minutes : undefined })}
     cover={cover} stages={stages} time={t('rideApp.scenicMinutes', { min: time })} detail={event.location + ' · ' + t(terrainKeys[tpl.terrain])} />
 }

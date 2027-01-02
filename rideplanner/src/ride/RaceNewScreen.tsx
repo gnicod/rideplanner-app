@@ -1,3 +1,5 @@
+import { proEvent } from '../lib/race/pro-series'
+import { proStages } from './pro-courses'
 import { JerseyBadge } from '../components/race-mode/JerseyBadge'
 import { JERSEYS } from '../lib/race/jerseys'
 import { buildCourse } from '../lib/race/course'
@@ -120,9 +122,10 @@ export default function RaceNewScreen({
   const country = worlds?.nation ?? readNation()
   const domesticSize = worlds?.nation ? seasonRoster().riders.filter(r => r.nationality === country).length + 1 : undefined
   const calEvent = worlds ? worldEvent(worlds, i18n.language) : calendarEventBySlug(calendar)
+  const pro = proEvent(calEvent?.slug)
   const calYear = calendarYear ?? currentSeasonYear()
   const calTour = calEvent
-    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: worlds ? [] : calendarEventStages(calEvent) }
+    ? { id: calendarEventId(calYear, calEvent.slug), name: calEvent.name, stages: worlds || pro ? [] : calendarEventStages(calEvent) }
     : undefined
   const region = WORLD_TOURS.find(item => item.id === tourId)
   const [first, setFirst] = useState(() => WORLD_TOURS.indexOf(lastWorld()))
@@ -131,7 +134,8 @@ export default function RaceNewScreen({
   const [minutes, setMinutes] = useState<StageRaceDuration>(initialMinutes ?? 30)
   const presetTour = TOURS.find(item => item.id === tourId) ?? globalTour ?? calTour
   const grand = GRAND_TOURS.find(item => item.id === tourId)
-  const timedTour = grand ?? region
+  const fullTeamField = !!(pro || grand || scenic?.includes('-cup-'))
+  const timedTour = grand ?? region ?? pro
   const tour = timedTour ?? presetTour
   registerRaceStrings()
   const { t } = useTranslation()
@@ -149,7 +153,7 @@ export default function RaceNewScreen({
   // Each stage is a road stage or a time trial (stage 1 as a time trial: a prologue)
   const [customFormats, setFormats] = useState<Array<'road' | 'itt'>>(() => presetTour?.stages.map(s => s.format) ?? initialFormats)
   const flip = (i: number) => setFormats((f) => f.map((x, k) => (k === i ? (x === 'itt' ? 'road' : 'itt') : x)))
-  const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(worlds ? 40 : 20)
+  const [size, setSize] = useState<(typeof FIELD_SIZES)[number]>(worlds || pro ? 40 : 20)
   const [difficulty, setDifficulty] = useState<RaceDifficulty>(DEFAULT_DIFFICULTY)
   const [mix, setMix] = useState<PersonalityMix>(() => (calEvent ? calendarEventMix(calEvent.terrain) : 'balanced'))
   const [teammates, setTeammates] = useState<(typeof TEAMMATES)[number]>(2)
@@ -168,7 +172,8 @@ export default function RaceNewScreen({
   const timed = useMemo(() => {
     if (!timedTour && !(edition && discipline)) return
     const rider = riderFrom({ weightKg: user.kg, ftpW: seedFtpW }, { effort: 'race' })
-    const stages = grand ? grandStages(grand, minutes, rider) : region ? regionalStages(region, minutes, rider)
+    const stages = pro ? proStages(WORLD_TOURS, pro, minutes, rider)
+      : grand ? grandStages(grand, minutes, rider) : region ? regionalStages(region, minutes, rider)
       : [championshipCourse(edition!, discipline!, minutes, rider)]
     return {
       stages,
@@ -183,7 +188,7 @@ export default function RaceNewScreen({
         return grandSprintPlan(stage.style.landmark, stage.km * 1000)?.sprintsAt ?? []
       }),
     }
-  }, [grand, region, edition, discipline, minutes, user.kg, seedFtpW])
+  }, [grand, region, pro, timedTour, edition, discipline, minutes, user.kg, seedFtpW])
   const picks = timed?.picks ?? customPicks
   const formats = timed?.formats ?? customFormats
 
@@ -277,8 +282,9 @@ export default function RaceNewScreen({
         ...(worlds ? { worldField: {
           country, domestic: !!worlds.nation, discipline: worlds.discipline, defender: current[worlds.discipline]?.winner,
         } } : {}),
+        fullTeamField,
         previousOpponents: previousOpponents(races), size: domesticSize ?? size, difficulty: 'amateur', tier: difficulty, mix, teammates, adaptive, learned: adaptive && seedPower.learned, seasonYear, raceDateMs, user: { ftpW: seedFtpW, weightKg: user.kg, cda: user.cda, name: t('raceMode.you') } }, stages.length, seed)
-      const raceName = timedTour ? `${timedTour.name} · ${picks.length} × ${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
+      const raceName = timedTour ? `${timedTour.name} · ${kind === 'stage' ? picks.length + ' × ' : ''}${minutes} min` : name.trim() || (kind === 'stage' ? t('rideApp.raceNamePlaceholder') : picks[0].name)
       const clientId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `race-${seed}-${Math.random().toString(36).slice(2)}`
       const { race } = await createRace({ clientId: worlds ? (worlds.nation ? 'nationals-' : 'worlds-') + clientId : clientId, name: raceName, kind, config, stages, state }, isAuthenticated ? getToken : async () => null)
       navigate({ name: 'race', id: race.clientId })
@@ -305,7 +311,7 @@ export default function RaceNewScreen({
         {worlds ? null : tour ? (
           <p className="text-sm text-text-muted">
             {timedTour && <strong className="mb-1 block text-text-main tabular-nums" aria-live="polite">
-              {t('rideApp.stageCount', { count: picks.length })} · ~{formatDuration(minutes * picks.length * 60)} · +{picks.reduce((sum, stage) => sum + (stage.elevationGain ?? 0), 0)} m
+              {t('rideApp.stageCount', { count: picks.length })} · ~{formatDuration(60 * (pro ? picks.reduce((sum, stage) => sum + (stage.durationMin ?? minutes), 0) : minutes * picks.length))} · +{picks.reduce((sum, stage) => sum + (stage.elevationGain ?? 0), 0)} m
             </strong>}
             {grand && <span className="mb-2 flex flex-wrap gap-x-4 gap-y-2 text-[13px]" data-testid="grand-jerseys">
               {JERSEYS.map((j, i) => <span key={j} className="inline-flex items-center gap-1">
@@ -470,7 +476,7 @@ export default function RaceNewScreen({
           {worlds ? <div className="grid gap-2 font-semibold">
             <span>{worlds.nation ? words.nationality : words.country} · {nationName(country, i18n.language)}</span>
             <span className="text-sm text-text-muted">{domesticSize ? domesticSize + ' · ' + words.domestic : words.field}</span>
-          </div> : <Choice label={t('raceMode.riders')} value={size} options={FIELD_SIZES} text={(v) => String(v)} onPick={setSize} testId="race-new-size" />}
+          </div> : <Choice label={t('raceMode.riders')} value={size} options={fullTeamField ? FIELD_SIZES.filter(n => n >= 20) : FIELD_SIZES} text={(v) => String(v)} onPick={setSize} testId="race-new-size" />}
           <DifficultyChoice value={difficulty} onPick={setDifficulty} testId="race-new-difficulty" />
           <details className="space-y-3">
             <summary className="cursor-pointer py-3 font-semibold text-accent">{t('rideApp.hub.advanced')}</summary>

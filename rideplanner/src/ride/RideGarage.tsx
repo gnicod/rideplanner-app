@@ -1,3 +1,5 @@
+import { readRideSize, writeRideSize } from '../lib/world3d/ride-viewport'
+import { ResolutionPicker } from '../components/world3d/ResolutionPicker'
 import RemoteMcp from './RemoteMcp'
 import { mcpCopy, mcpGuide } from './mcp-copy'
 import { PlayerTeamEditor } from '../components/race-mode/PlayerTeam'
@@ -305,6 +307,7 @@ function GarageWorld() {
   const { t } = useTranslation()
   const storage = lookStorage()
   const [vegetation, setVegetation] = useState(() => readVegetation(storage))
+  const [size, setSize] = useState(() => readRideSize(storage))
   const [detail, setDetail] = useState<DetailPick>(() => readDetailPick(storage))
   const [season, setSeason] = useState<SeasonPick>(() => readSeasonPick(storage))
   const [time, setTime] = useState<TimePickV2>(() => readTimePick(storage))
@@ -330,6 +333,8 @@ function GarageWorld() {
       <div className={`${CARD} mt-4 flex flex-col gap-4 p-4`}>
         {group(t('world3d.weather'), WEATHER_PICKS, weather, (p) => { setWeather(p); writeWeatherPick(storage, p) }, (p) => weatherKey(p as WeatherPick))}
         {group(t('world3d.detail'), DETAIL_PICKS, detail, (p) => { setDetail(p); writeDetailPick(storage, p) }, detailKey)}
+        <ResolutionPicker value={size} onChange={(v) => { setSize(v); writeRideSize(storage, v) }}
+          button={SEG_BTN + ' px-2 text-[14px]'} label={LABEL} hint={HINT + ' mt-1.5'} />
         <VegetationSwitch checked={vegetation} onChange={(v) => { setVegetation(v); writeVegetation(storage, v) }} />
         {group(t('world3d.season'), SEASON_PICKS, season, (p) => { setSeason(p); writeSeasonPick(storage, p) }, (p) => `world3d.${p}`)}
         {group(t('world3d.timeOfDay'), !pageNightOff() ? TIME_PICKS_V2 : TIME_PICKS, time, (p) => { setTime(p); writeTimePick(storage, p) }, (p) => `world3d.${p}`)}

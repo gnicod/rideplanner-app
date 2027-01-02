@@ -64,3 +64,16 @@ it('removes contact shadows as the last roadside stones stream out', () => {
   rocks.dispose()
   land.dispose()
 })
+
+it('keeps cliff paint anchored across the crest with the existing two samples', () => {
+  const marks = new THREE.Texture()
+  const ridge = heroMaterial(makeToon(), false, marks)
+  ridge.flatShading = false
+  const sh = { ...THREE.ShaderLib.lambert, uniforms: {} } as unknown as THREE.WebGLProgramParametersWithUniforms
+  ridge.onBeforeCompile(sh, {} as THREE.WebGLRenderer)
+  expect(sh.vertexShader).toContain('mix(vStone, ridge')
+  expect(sh.fragmentShader.match(/texture2D\(faceMarks,/g)).toHaveLength(2)
+  expect(sh.uniforms.faceMarks.value).toBe(marks)
+  ridge.dispose()
+  marks.dispose()
+})

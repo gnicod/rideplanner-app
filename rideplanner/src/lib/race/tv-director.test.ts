@@ -98,3 +98,78 @@ describe('road race TV', () => {
     expect(frame(9)?.title).toBe('results')
   })
 })
+
+it('includes the run-in before a short climb and retains its own trace after the foot', () => {
+  const { race, frame } = setup()
+  const front = race.views[0]
+  front.headD = 11500
+  const lead = frame(0)!
+  expect(lead).toMatchObject({ countdown: 'kom', remainingM: 4500, lengthM: 5000, progress: .1 })
+  front.headD = 12000
+  expect(frame(1)?.chart).toBe(lead.chart)
+  front.headD = 12800
+  const foot = frame(2)!
+  expect(foot.title).toBe('climb')
+  expect(foot.chart).not.toBe(lead.chart)
+  front.headD = 14500
+  const climb = frame(14)!
+  expect(climb).toMatchObject({ countdown: 'kom', remainingM: 1500, lengthM: 3000, progress: .5 })
+  expect(climb.chart).toBe(foot.chart)
+})
+
+it('uses the real approach and measures only as far as the scoring line', () => {
+  const { race, frame } = setup()
+  const { elev, length } = race.course
+  for (let i = 0; i < elev.length; i++) {
+    const at = i * length / (elev.length - 1)
+    elev[i] = Math.min(at, 10000) * .04
+  }
+  race.views[0].headD = 8100
+  const first = frame(0)!
+  expect(first.chart).toHaveLength(81)
+  expect(first.chart![80] - first.chart![0]).toBeCloseTo(120)
+  expect(first.approach?.grade).toBeCloseTo(4)
+  expect(first.approach?.metres).toBe(250)
+  race.views[0].headD = 9930
+  const next = frame(1)!
+  expect(next.chart).toBe(first.chart)
+  expect(next.progress).toBeGreaterThan(first.progress!)
+  expect(next.approach?.metres).toBe(70)
+  expect(next.approach?.grade).toBeCloseTo(4)
+  race.views[0].headD = 15950
+  const summit = frame(2)!
+  expect(summit.countdown).toBe('kom')
+  expect(summit.chart).not.toBe(first.chart)
+  expect(summit.lengthM).toBe(3000)
+  expect(summit.approach).toEqual({ grade: 0, metres: 50 })
+})
+
+it('counts sprint bonuses once, keeps GC order on a tie, and leaves actual jerseys alone', () => {
+  const { race, frame } = setup()
+  race.views[1].gapS = 100
+  expect(frame(0)?.title).toBe('gc')
+  race.data.lines[0].crossed = [{ id: 1, t: 1 }]
+  race.views[0].headD = 10001
+  expect(frame(1)).toMatchObject({ title: 'virtual', headline: 'Vega' })
+  race.views[1].gapS = 96
+  expect(frame(12)?.title).toBe('virtual')
+  expect(frame(12)?.headline).not.toBe('Vega')
+  expect(race.data.config.jerseys?.[0]).toBe('yellow')
+})
+
+it('tracks the actual peloton on the sprint and summit charts and clears it on a catch', () => {
+  const { race, frame } = setup()
+  const [front, bunch] = race.views
+  front.headD = 8500
+  bunch.headD = 7600
+  expect(frame(0)?.peloton).toEqual({ progress: .2, gapS: 10 })
+  front.headD = 14500
+  bunch.headD = 12999
+  expect(frame(1)?.peloton).toBeUndefined()
+  bunch.headD = 13750
+  bunch.gapS = 42
+  expect(frame(2)?.peloton).toEqual({ progress: .25, gapS: 42 })
+  front.riders.push(...bunch.riders)
+  race.views.pop()
+  expect(frame(3)?.peloton).toBeUndefined()
+})

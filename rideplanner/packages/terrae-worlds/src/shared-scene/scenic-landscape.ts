@@ -8,7 +8,8 @@ import { bankProfile, bankFeature, roadCut } from './stage-outcrop'
 import { stageFlora, standColours } from './stage-flora'
 import { finishMeadow } from './finish-meadow'
 import { villageSite } from './village-site'
-import { stageRange, foothillRange, distantRange, outlooks } from './stage-range'
+import { stageWindow } from './stage-window'
+import { stageRange, foothillRange, distantRange, glacialRange, outlooks } from './stage-range'
 import { markWindows } from './village-glass'
 import { markFinishes } from './village-finishes'
 import { detailedBuilding, hasJoinery } from './architecture'
@@ -30,10 +31,10 @@ import { stagePlace, pavedSquare } from './stage-places'
 import { approachPlan, sightStation } from './stage-approaches'
 import { frenchStreets } from './french-streets'
 import { SURFACES } from '@terrae/engine/simulation'
-import { tourRoadside, supporter, pennants, type RoadsideProp } from './tour-roadside'
+import { pavingIndex, tourRoadside, supporter, pennants, type RoadsideProp } from './tour-roadside'
 import { tourFields } from './tour-fields'
 import { tourSites } from './tour-sites'
-import { paintHillsides } from './hillside-paint'
+import { backSlopeDepth, paintHillsides, shadeValleys } from './hillside-paint'
 import { landscapeStyle, type LANDSCAPES } from './landscape-style'
 import { regionalModel } from './regional-models'
 import { farTree, treeModel } from './tree-models'
@@ -223,6 +224,23 @@ export function scenicBackdrop(ride: Track, lap?: number): Track {
   return track
 }
 
+/** Keep the roll-out on the physical road after the timing clock stops. */
+export function scenicFinishRoad(ride: Track, track: Track, lap?: number) {
+  // The backdrop resamples the last partial interval onto a uniform grid.
+  if (!lap) return { track, lineM: RUNOUT + (ride.n - 1) * (track.s[1] - track.s[0]) }
+  // Paris draws one copy of the avenue. Resampling and merging repeated
+  // passes move its station by a few metres. Project the actual finish
+  // onto that straight so a rider cannot jump when wrapping onto it.
+  const s = RUNOUT + ride.total - lap
+  const p = trackAt(ride, ride.total)
+  const a = trackAt(track, s)
+  const b = trackAt(track, s + 12)
+  const dx = b.x - a.x, dz = b.z - a.z
+  const lengthSq = dx * dx + dz * dz
+  const offset = lengthSq > 1 ? 12 * ((p.x - a.x) * dx + (p.z - a.z) * dz) / lengthSq : 0
+  return { track, lineM: s + offset }
+}
+
 /** Authored corridors. Local coordinates are metres along the ridden track
  * and signed offset to its right. Beyond the verge, blend into eastbound
  * cross sections to keep distant ridges from folding back across tight bends. */
@@ -311,9 +329,11 @@ export function scenicLandscape(
   const monument = typeof setting === 'object' ? setting.landmark : undefined
   const bankStyle = falls && bankProfile(monument)
   const stand = monument && stageFlora[monument]
-  const range = alpine && monument ? stageRange(monument, season) : undefined
+  const range = alpine && monument ? stageRange(monument, season) : highAlps ? glacialRange('aiguilles', season) : undefined
+  if (range) hero.flatShading = false
   const foothills = monument && foothillRange(monument, season)
-  const divide = range && !foothills && monument ? distantRange(monument, season) : undefined
+  const divide = range && !foothills && monument ? distantRange(monument, season)
+    : highAlps && !monument ? glacialRange('snowrange', season) : undefined
   const shapes: Record<Shape, THREE.BufferGeometry> = {
     ...(site ? {
       fan: supporter(), pennants: pennants(site.flags),
@@ -352,7 +372,7 @@ export function scenicLandscape(
     llaut: rideModel('llaut'),
     rockcut: rideModel('rockcut'),
     'garrigue-far': vergePlant('garrigue-far'),
-    'parasol-far': groveModel('parasol-far'),
+    'parasol-far': groveModel('parasol-far', true),
     scree: bankStyle && bankStyle !== 'hedgerow'
       ? roadCut(bankStyle === 'pass')
       : ridgePass && foothills ? roadCut(monument === 'gt-colombier') : rideModel('scree'),
@@ -372,11 +392,11 @@ export function scenicLandscape(
     'red-dome': rideModel('red-dome'),
     'sandstone-rim': rideModel('sandstone-rim'),
     arch: rideModel('arch'),
-    beech: groveModel('beech'),
-    broadleaf: groveModel('broadleaf'),
+    beech: groveModel('beech', true),
+    broadleaf: groveModel('broadleaf', true),
     parapet: rideModel('parapet'),
-    parasol: groveModel('parasol'),
-    spruce: groveModel('spruce'),
+    parasol: groveModel('parasol', true),
+    spruce: groveModel('spruce', true),
     beacon: rideModel('beacon'),
     blooms: groveModel('blooms'),
     crag: monument === 'gt-portet' ? roadCut(true) : rideModel('crag'),
@@ -387,9 +407,9 @@ export function scenicLandscape(
     tower: rideModel('tower'),
     tuft: rideModel('tuft'),
     aiguilles: highAlps && range ? range.geometry : rideModel('aiguilles'),
-    arolla: groveModel('arolla'),
-    'jura-spruce': groveModel('jura-spruce'),
-    'wind-larch': groveModel('wind-larch'),
+    arolla: groveModel('arolla', true),
+    'jura-spruce': groveModel('jura-spruce', true),
+    'wind-larch': groveModel('wind-larch', true),
     'dwarf-pine': groveModel('dwarf-pine'),
     gneiss: rideModel('gneiss'),
     snowrange: foothills?.geometry ?? divide?.geometry ?? rideModel('snowrange'),
@@ -402,11 +422,11 @@ export function scenicLandscape(
     boulder: rideModel('boulder'),
     shrub: vergePlant('shrub'),
     garrigue: vergePlant('garrigue'),
-    cypress: groveModel('cypress'),
-    olive: groveModel('olive'),
-    'holm-oak': groveModel('holm-oak'),
-    fir: groveModel('fir'),
-    poplar: groveModel('poplar'),
+    cypress: groveModel('cypress', true),
+    olive: groveModel('olive', true),
+    'holm-oak': groveModel('holm-oak', true),
+    fir: groveModel('fir', true),
+    poplar: groveModel('poplar', true),
     hedge: vergePlant('hedge'),
     roof: new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4),
     sloop: rideModel('sloop'),
@@ -493,7 +513,7 @@ export function scenicLandscape(
     if (fades) for (const fade of fades) fade(remaining)
   }
   const far = new Set<THREE.Group>()
-  const distantFir = broadcast && (ridgePass || dolomites) ? groveModel('fir-far') : null
+  const distantFir = broadcast && (ridgePass || dolomites) ? groveModel('fir-far', true) : null
   const vergeBatches: { mesh: THREE.InstancedMesh; mid: number; reach: number }[] = []
   const repaints: ((palette: string[]) => void)[] = []
   const coloursFor = (next: Season) => {
@@ -579,8 +599,9 @@ export function scenicLandscape(
   const linePoint = trackAt(track, finish)
   const summit = monument && finishMeadow(monument, finish, linePoint.x, linePoint.z)
   const crossing = monument && mountainCrossing(monument,track,RUNOUT,ride.total,side,place)
-  const corridor = monument && tourCorridor(monument,track,RUNOUT,ride.total,place,circuit)
-  const urban = monument && !circuit ? approachDistrict(monument,track,finish,sight,limestoneCoast,place,corridor?.inside) : undefined
+  const walks = pavingIndex()
+  const corridor = monument && tourCorridor(monument,track,RUNOUT,ride.total,place,circuit,walks)
+  const urban = monument && !circuit ? approachDistrict(monument,track,finish,sight,limestoneCoast,place,corridor?.inside,walks) : undefined
   const peyrou = monument === 'gt-peyrou'
   // Warm light reflected from the limestone squares on shaded elevations.
   const plan = approachPlan(monument)
@@ -602,7 +623,7 @@ export function scenicLandscape(
   const sightZ=trackAt(track,sight).z
   const level = plan?.rise ?? 0
   const town = site && typeof setting === 'object' ? tourRoadside(setting,site,track,RUNOUT,RUNOUT+ride.total,sight,
-    coast || (jura && !inland), side, meshY, place,rand,urban?.inside) : undefined
+    coast || (jura && !inland), side, meshY, place,rand,urban?.inside,walks) : undefined
   const townIndex = town && !city ? new RouteIndex(track) : undefined
   // Local basins sit just below the quays, independent of sea-level
   // elevation on the compressed profile. The low bed intersects the
@@ -915,6 +936,9 @@ export function scenicLandscape(
     }
     return {x:axis(0),y:axis(1),z:axis(2)}
   }
+  if ((alpine || ridgePass || dales || jura) && !city && !plain && !circuit) {
+    shadeValleys(positions, colours, offsets, grass)
+  }
   const terrain = new THREE.BufferGeometry()
   terrain.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   terrain.setAttribute('color', new THREE.BufferAttribute(colours, 3))
@@ -940,6 +964,9 @@ export function scenicLandscape(
       clipRibbon(markings)
     }
   }
+  // Garraf reverses the ribbon and the coastal LOD has its own ordering.
+  const releaseDepth = terrainPaint && ground.renderOrder > 0 && !limestoneCoast && !updateTerrain
+    ? backSlopeDepth(ground) : null
   repaints.push((p) => {
     const c = terrain.getAttribute('color')
     for (const [k, shade] of grass) {
@@ -2759,6 +2786,23 @@ export function scenicLandscape(
       clipBatch(mesh, shadowFrustum, casters, landform, cliff ? ridgeCover : undefined)
     }
   }
+  // Paris can see the other lap at the junction. Keep both branches in
+  // its distance checks. Elsewhere only visit sectors within reach.
+  const ranges = sectors.map(sector => ({
+    ...sector,
+    near: crossing && Math.abs(sector.mid - crossing.station) <= 160 ? 980
+      : quay && Math.abs(sector.mid - towerS) < 161 ? 1030
+      : nav && Math.abs(sector.mid - nav.station) < 161 ? 865
+      : monument === 'gt-chambord' && Math.abs(sector.mid - sight) < 161 ? 1220 : 560,
+  }))
+  const farReach = maresme ? 680 : limestoneCoast ? 1100 : 1600
+  const inView = stageWindow(ranges, row => Math.max(row.near, farReach), row => {
+    row.group.visible = row.far.visible = false
+  })
+  // Seasonal repaint writes visibility on all flower clumps, even distant ones.
+  let flowerRevision = 0
+  const verges = stageWindow(vergeBatches, row => row.reach, row => { row.mesh.visible = false })
+  const crowds = stageWindow(crowdBatches, () => 280, row => { row.mesh.visible = false })
   meadow?.set(root, vergeSites)
   return {
     ridgeCover,
@@ -2799,6 +2843,7 @@ export function scenicLandscape(
       }
     },
     pavement,
+    finishRoad: scenicFinishRoad(ride, track, circuit?.lap),
     trees,
     houses,
     update(s: number, dt = 0, elevation = 45, fair = true) {
@@ -2826,11 +2871,11 @@ export function scenicLandscape(
         mesh.instanceMatrix.needsUpdate = true
       }
       if (dt > 0) for (const fan of fans) fan.update(tide)
-      for (const { mesh, mid, reach } of vergeBatches) {
+      for (const { mesh, mid, reach } of verges(s, flowerRevision)) {
         mesh.visible = Math.abs(mid - s) < reach && (mesh.name !== 'blooms' || season !== 'winter')
       }
-      for (const { mesh, mid } of crowdBatches) mesh.visible = Math.abs(mid - s) < 280
-      for (const sector of sectors) {
+      for (const { mesh, mid } of crowds(s)) mesh.visible = Math.abs(mid - s) < 280
+      for (const sector of circuit ? ranges : inView(at)) {
         let gap = Math.abs(sector.mid - RUNOUT - s)
         if (circuit) {
           // Whichever branch the rider takes, the other one is in view
@@ -2840,8 +2885,8 @@ export function scenicLandscape(
           if (at > hillEntry + circuit.hillLap - 530 && at < hillExit + circuit.hillLap + 530)
             gap = Math.min(gap, Math.abs(sector.mid - at + circuit.hillLap))
         }
-        showSector(sector.group, (crossing && Math.abs(sector.mid-crossing.station)<=160 ? 980 : quay && Math.abs(sector.mid-towerS)<161 ? 1030 : nav && Math.abs(sector.mid-nav.station)<161 ? 865 : monument==='gt-chambord' && Math.abs(sector.mid-sight)<161 ? 1220 : 560) - gap)
-        showSector(sector.far, (maresme ? 680 : limestoneCoast ? 1100 : 1600) - gap)
+        showSector(sector.group, sector.near - gap)
+        showSector(sector.far, farReach - gap)
       }
       // The hero landforms: drawn within 5 km of the rider (the fog has taken the rest)
       for (const c of skyChunks) c.group.visible = Math.abs(c.mid - RUNOUT - s) < 5000 + SKY_CHUNK_M / 2
@@ -2852,6 +2897,7 @@ export function scenicLandscape(
       divide?.repaint(next)
       season = next
       for (const mesh of fawns) mesh.visible = next === 'spring' || next === 'summer'
+      flowerRevision++
       for (const mesh of blooms) mesh.visible = next !== 'winter'
       for (const paint of repaints) paint(coloursFor(next))
     },
@@ -2872,6 +2918,7 @@ export function scenicLandscape(
       hero.dispose()
       if (wood) wood.dispose()
       vergeStone.dispose()
+      releaseDepth?.()
       terrainPaint?.dispose()
       branchPaint?.dispose()
       world.remove(root)

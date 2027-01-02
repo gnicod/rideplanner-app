@@ -46,27 +46,44 @@ export class SunCoverage {
     const { width, height } = map
     const u = 1 / (sun.camera.right - sun.camera.left)
     const v = 1 / (sun.camera.top - sun.camera.bottom)
-    let x = 0, y = 0, right = width, top = height
-    for (let i = 0; i < 2; i++) {
-      // Project all four corner rays at once. Only trim an edge when
-      // every ray moves away from it, from the eye all the way to infinity.
-      const a = e[i] / p[0], b = e[i + 4] / p[5]
-      const slope = a * p[8] + b * p[9] - e[i + 8]
-      const span = Math.abs(a) + Math.abs(b) + 1e-10
-      const size = i ? height : width
-      const eye = e[i + 12] * size
-      // One metre of slack for animation plus normal bias and PCF taps.
-      const pad = (1 + Math.abs(sun.normalBias)) * (i ? v : u) * size + 3 + 2 * sun.radius
-      if (slope > span) {
-        const lo = Math.max(0, Math.floor(eye - pad))
-        if (i) y = lo
-        else x = lo
-      } else if (slope < -span) {
-        const hi = Math.min(size, Math.ceil(eye + pad))
-        if (i) top = hi
-        else right = hi
+    // Each corner ray is affine in the camera-space depth. If all four
+    // travel the same way along a map axis, we can bound the other axis
+    // too. Extend them to the far edge of the *padded* map. At that edge
+    // every interior ray lands between the four projections (a weighted
+    // average since all denominators have the same sign).
+    const ux = e[0] / p[0], uy = e[4] / p[5]
+    const vx = e[1] / p[0], vy = e[5] / p[5]
+    const du = ux * p[8] + uy * p[9] - e[8]
+    const dv = vx * p[8] + vy * p[9] - e[9]
+    const eyeU = e[12], eyeV = e[13]
+    // A metre for animation plus bias and filtering on both edges.
+    const extra = 1 + Math.abs(sun.normalBias)
+    const filter = (3 + 2 * sun.radius) / Math.min(width, height)
+    const padU = extra * u + filter, padV = extra * v + filter
+    const across = Math.abs(du) > Math.abs(ux) + Math.abs(uy) + 1e-10
+    const along = Math.abs(dv) > Math.abs(vx) + Math.abs(vy) + 1e-10
+    if (!across && !along) return
+    const reachU = (du > 0 ? 1 + padU : -padU) - eyeU
+    const reachV = (dv > 0 ? 1 + padV : -padV) - eyeV
+    let minU = 0, maxU = 0, minV = 0, maxV = 0
+    for (let i = 0; i < 4; i++) {
+      const a = du + (i & 1 ? ux : -ux) + (i & 2 ? uy : -uy)
+      const b = dv + (i & 1 ? vx : -vx) + (i & 2 ? vy : -vy)
+      if (across) {
+        const d = b * (reachU / a)
+        minV = Math.min(minV, d)
+        maxV = Math.max(maxV, d)
+      }
+      if (along) {
+        const d = a * (reachV / b)
+        minU = Math.min(minU, d)
+        maxU = Math.max(maxU, d)
       }
     }
+    const x = along || (across && du > 0) ? Math.max(0, Math.floor((eyeU + minU - padU) * width)) : 0
+    const y = across || (along && dv > 0) ? Math.max(0, Math.floor((eyeV + minV - padV) * height)) : 0
+    const right = along || (across && du < 0) ? Math.min(width, Math.ceil((eyeU + maxU + padU) * width)) : width
+    const top = across || (along && dv < 0) ? Math.min(height, Math.ceil((eyeV + maxV + padV) * height)) : height
     const w = right - x, h = top - y
     if (!(w > 0 && h > 0 && w * h < .97 * width * height)) return
     const planes = sun.getFrustum().planes
@@ -122,22 +139,43 @@ export class RideShadows {
 
   private readonly opening = new Map<THREE.Material, THREE.InstancedMesh>()
 
-  warmOpening(scene: THREE.Scene, prepare: (samples: THREE.InstancedMesh[]) => void) {
-    if (!this.opening.size) return
+  private motor?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshDepthMaterial>
+
+  warmOpening(scene: THREE.Scene, prepare: (samples: THREE.Mesh[]) => void) {
+    if (!this.opening.size && !this.motor) return
     // Three draws the sun pass with no scene fog. Its presence changes
     // the program key even for depth-only materials. Compile collects
     // the keys synchronously, before waiting for parallel linking.
     const fog = scene.fog
     try {
       scene.fog = null
-      prepare([...this.opening.values()])
+      const samples: THREE.Mesh[] = [...this.opening.values()]
+      if (this.motor) {
+        // The race motorbike may stay out of the sun map until the
+        // finish. Three alternates its two-pose and rigid depth programs.
+        // Borrow the buffers for compilation only, with no scene draws.
+        const { geometry, material } = this.motor
+        const fixed = new THREE.BufferGeometry()
+        fixed.setAttribute('position', geometry.getAttribute('position'))
+        fixed.setAttribute('normal', geometry.getAttribute('normal'))
+        samples.push(this.motor, new THREE.Mesh(fixed, material))
+      }
+      prepare(samples)
     } finally {
       scene.fog = fog
     }
   }
 
   prepare(mesh: THREE.Mesh) {
-    if (!mesh.castShadow || !(mesh instanceof THREE.InstancedMesh) || mesh.morphTexture) return
+    if (!mesh.castShadow) return
+    if (!(mesh instanceof THREE.InstancedMesh)) {
+      if (!this.motor && mesh.userData.kind === 'race-props' && mesh.geometry.morphAttributes.position?.length === 2) {
+        // Match the back faces drawn by the directional PCF sun pass.
+        this.motor = new THREE.Mesh(mesh.geometry, new THREE.MeshDepthMaterial({ side: THREE.BackSide }))
+      }
+      return
+    }
+    if (mesh.morphTexture) return
     const depth = mesh.customDepthMaterial
     if (depth) {
       // Only opt-in shaders whose map and winding already match the sun pass.
@@ -165,6 +203,8 @@ export class RideShadows {
 
   dispose() {
     this.opening.clear()
+    this.motor?.material.dispose()
+    this.motor = undefined
     this.plain.dispose()
     this.painted.dispose()
   }

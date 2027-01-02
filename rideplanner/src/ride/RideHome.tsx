@@ -1,5 +1,6 @@
 import './ride-home.css'
-import { SectionNav, riderPages } from './SectionNav'
+import { SectionNav } from './SectionNav'
+import { riderPages } from './rider-pages'
 import { WorldGallery } from './WorldGallery'
 import { NAV_STATE, SEGMENT, SEGMENT_TRACK } from '../components/ui/styles'
 import { accountsEnabled } from '../lib/access'
@@ -86,6 +87,7 @@ function FromPlanner() {
 const TrainingHistory = lazy(() => import('./TrainingHistory'))
 const RideGarage = lazy(() => import('./RideGarage'))
 const UcrSection = lazy(() => import('./UcrSection'))
+const SeasonSection = lazy(() => import('./SeasonSection'))
 const RaceCalendarSection = lazy(() => import('./RaceCalendarSection'))
 
 /** All tabs share a frame, including while Garage loads. */
@@ -103,7 +105,7 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
   }, [page])
   const progress = page === 'passport' || page === 'progress' || page === 'activities' || page === 'training' || page === 'recovery' || page === 'performance'
   const rankings = page === 'ucr' || page === 'ucrTeams' || page === 'rivals' || page === 'palmares'
-  const racing = page === 'races' || page === 'raceTours' || page === 'raceCalendar' || rankings
+  const racing = page === 'season' || page === 'races' || page === 'raceTours' || page === 'raceCalendar' || rankings
   const training = page === 'train' || page === 'coach' || page === 'workouts' || page === 'goals' || page === 'readiness'
   const personal = page === 'rider' || page === 'profile' || page === 'bike' || page === 'devices' ||
     page === 'settings' || page === 'connections' || page === 'preferences' || page === 'scenery' || page === 'garage'
@@ -251,6 +253,11 @@ export function RideHome({ page, syncWaiting }: { page?: HomePage; syncWaiting?:
       </>}
       {page === 'worlds' && <WorldLibrary />}
       {page === 'races' && <RacesSection />}
+      {page === 'season' && (
+        <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
+          <SeasonSection />
+        </Suspense>
+      )}
       {(page === 'raceCalendar' || page === 'raceTours') && (
         <Suspense fallback={<LoadingRows label={t('rideApp.loading')} />}>
           <RaceCalendarSection key={page} initialFilter={page === 'raceTours' ? 'world' : 'all'} />

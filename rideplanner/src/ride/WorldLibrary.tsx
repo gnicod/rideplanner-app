@@ -1,3 +1,5 @@
+import { PRO_SERIES } from '../lib/race/pro-series'
+import { worldRaceCourses } from './pro-courses'
 import { DurationLimit } from './DurationLimit'
 import { FIELD } from '../components/ui/styles'
 import { STAGE_RACE_DURATIONS } from './world-stage-races'
@@ -35,6 +37,17 @@ function usePassport(id?: string) {
   return useMemo(() => id ? passport(compiledWorld(id), passportStorage()) : undefined, [id])
 }
 
+function useStageTimes(world: string | undefined) {
+  return useMemo(() => {
+    const tour = WORLD_TOURS.find(item => item.world === world)
+    return new Map(tour?.stages.map(stage => [stage.id, previewStage(stage).durationMin]))
+  }, [world])
+}
+
+function useWorldCourses(world: string | undefined, minutes: (typeof STAGE_RACE_DURATIONS)[number]) {
+  return useMemo(() => world ? worldRaceCourses(WORLD_TOURS, world, minutes) : [], [world, minutes])
+}
+
 export function WorldLibrary() {
   const { t } = useTranslation()
   const strip = useRef<HTMLDivElement>(null)
@@ -48,7 +61,8 @@ export function WorldLibrary() {
   const [selected, setSelected] = useState(lastWorld)
   const search = normalize(query.trim())
   const matches = WORLD_TOURS.filter(item =>
-    normalize([item.name,item.signatureRide.name,item.highRoad ? item.highRoad.name + ' spectacular roads routes spectaculaires carreteras espectaculares' : '', searchNames[item.world], OPEN_WORLDS[item.world].title, ...item.stages.map(s => s.name), ...OPEN_WORLDS[item.world].stops.filter(s => !s.secret).map(s => s.name)].join(' ')).includes(search))
+    normalize([item.name,item.signatureRide.name,item.highRoad ? item.highRoad.name + ' spectacular roads routes spectaculaires carreteras espectaculares' : '', searchNames[item.world],
+      ...PRO_SERIES.filter(r => r.finales.some(f => f.world === item.world)).map(r => r.name), OPEN_WORLDS[item.world].title, ...item.stages.map(s => s.name), ...OPEN_WORLDS[item.world].stops.filter(s => !s.secret).map(s => s.name)].join(' ')).includes(search))
   const tour = matches.includes(selected) ? selected : matches[0]
   useEffect(() => {
     const row = strip.current
@@ -59,19 +73,28 @@ export function WorldLibrary() {
     if (tile.left < bounds.left || tile.right > bounds.right) row.scrollBy({ left: tile.left - bounds.left })
   }, [tour?.id, query])
   const ride = WORLD_RIDES.find(r => r.world?.id === tour?.world)
+  // Only compile the selected world's legs, even for multi-region tours.
+  const [length, setLength] = useState<(typeof STAGE_RACE_DURATIONS)[number]>(30)
+  const lengths = STAGE_RACE_DURATIONS.filter(n => !limit || n <= limit)
+  const minutes = lengths.includes(length) ? length : lengths.at(-1) ?? 20
+  const courses = useWorldCourses(tour?.world, minutes)
+  const raceMatches = courses.filter(s => normalize(s.name).includes(search))
   const filtered = tour?.stages.filter(s => normalize(s.name).includes(search))
   const wholeWorld = tour && [tour.name, OPEN_WORLDS[tour.world].title].some(name => normalize(name).includes(search))
-  const times = useMemo(() => new Map(tour?.stages.map(stage => [stage.id, previewStage(stage).durationMin])), [tour])
-  const candidates = filtered?.length && !wholeWorld ? filtered : tour?.stages ?? []
-  const stages = candidates.filter(stage => {
+  const times = useStageTimes(tour?.world)
+  const narrow = !wholeWorld && (!!filtered?.length || !!raceMatches.length)
+  const candidates = narrow ? filtered ?? [] : tour?.stages ?? []
+  function fits(stage: { km: number, ascentM?: number }) {
     const climbPerKm = (stage.ascentM ?? 0) / Math.max(0.1, stage.km)
     const type = climbPerKm >= 20 ? 'Mountain' : climbPerKm >= 8 ? 'Hilly' : 'Flat'
-    return (!limit || (times.get(stage.id) ?? Infinity) <= limit) && (terrain === 'all' || terrain === type)
-  })
+    return terrain === 'all' || terrain === type
+  }
+  const stages = candidates.filter(stage => (!limit || (times.get(stage.id) ?? Infinity) <= limit) && fits(stage))
+  const races = (narrow ? raceMatches : courses).filter(fits)
   const world = tour && compiledWorld(tour.world)
   const progress = usePassport(tour?.world)
   const classicClimbs = tour?.stages.filter(s => s.climbGrade !== undefined) ?? []
-  const climb = tour && (classicClimbs.length ? classicClimbs : [...tour.stages])
+  const climb = tour && [...(classicClimbs.length ? classicClimbs : tour.stages)]
     .sort((a, b) => (b.ascentM ?? 0) - (a.ascentM ?? 0))[0]
   const km = world && Array.from(world.roads.values()).reduce((m, r) => m + r.track.total, 0) / 1000
   // Put the expansion first in the picker. The stage race keeps its original order.
@@ -82,6 +105,9 @@ export function WorldLibrary() {
     { title: t('rideApp.mountainDistrict'), stages: stages.filter(s => s.district) },
     { title: t('rideApp.originalStages'), stages: stages.filter(s => !s.district) },
   ] : [{ title: '', stages }]
+
+  const raceTitle = t('rideApp.worldRaceCourses')
+  const sections = races.length ? [{ title: raceTitle, stages: races }, ...groups] : groups
 
   return (
     <section aria-label={t('rideApp.navExplore')}>
@@ -164,16 +190,24 @@ export function WorldLibrary() {
               </select>
             </label>
           </div>
-          {!stages.length && <p role="status" className="p-4">{t('rideApp.libraryEmpty')}</p>}
-          {groups.filter(group => group.stages.length).map(group => <div key={group.title} className="divide-y divide-white/15 px-4 pb-2">
+          {!stages.length && !races.length && <p role="status" className="p-4">{t('rideApp.libraryEmpty')}</p>}
+          {sections.filter(group => group.stages.length).map(group => <div key={group.title} className="divide-y divide-white/15 px-4 pb-2">
             {group.title && <h4 className="pt-4 pb-2 text-sm font-bold text-accent">{group.title}</h4>}
+            {group.title === raceTitle && lengths.length > 1 && (
+              <div role="group" aria-label={t('rideApp.stageLength')} className="flex gap-1 py-2" data-testid="world-race-minutes">
+                {lengths.map(n => (
+                  <button type="button" className="min-h-11 rounded-lg px-3 text-sm font-bold text-text-muted aria-pressed:bg-accent-soft aria-pressed:text-accent"
+                    key={n} aria-pressed={minutes === n} onClick={() => setLength(n)}>{n} min</button>
+                ))}
+              </div>
+            )}
             {group.stages.map(stage => (
               <div className="flex items-center gap-2" key={stage.id}>
-                <a className="flex min-h-14 flex-1 items-center justify-between gap-2 text-sm font-semibold hover:underline"
+                <a className="flex min-h-14 min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-sm font-semibold hover:underline"
                   href={hrefFor({ name: 'route', id: stage.id })}>
-                  {stage.name}
+                  <span className="min-w-0 break-words">{stage.name}</span>
                   <span className="flex shrink-0 flex-col items-end gap-x-3 text-text-muted tabular-nums sm:flex-row">
-                    <span>~{times.get(stage.id)} min</span>
+                    <span>~{times.get(stage.id) ?? minutes} min</span>
                     {stage.climbGrade !== undefined
                       ? <span>{Math.round(stage.km * 1000)} m · {stage.climbGrade.toFixed(1)}%</span>
                       : <span>{t('rideApp.km', { km: stage.km.toFixed(1) })}</span>}

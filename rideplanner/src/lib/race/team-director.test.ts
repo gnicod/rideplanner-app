@@ -177,3 +177,52 @@ it('keeps the original ride goals when the director changes the player’s role'
   expect(hud.goals).toEqual(original)
   expect(hud.goals?.map(goal => goal.key)).not.toContain('support')
 })
+
+it.each([
+  ['mate escapes', 'sit'],
+  ['player escapes', 'free'],
+  ['captain goes clear', 'recover'],
+  ['player cracks', 'recover'],
+] as const)('ends a pull immediately when %s and gives just one correction', (move, call) => {
+  const r = race()
+  r.data.t = 400
+  expect(requestOrder(r, 'work')).toBe(true)
+  const { director, riders, userId } = r.data
+  const ds = director!
+  const { leader, ids } = ds.home
+  const mate = ids.find(id => id !== leader && id !== userId)!
+  expect(ds.call).toBe('pull')
+  const serial = ds.serial
+  const player = riders[userId]
+  const intent = player.intent
+  if (move === 'player cracks') player.bat.blown = true
+  else {
+    const id = move === 'mate escapes' ? mate : move === 'player escapes' ? userId : leader
+    const front = { ...r.data.groups[0], id: 700, members: [id] }
+    r.data.groups[0].members = r.data.groups[0].members.filter(m => m !== id)
+    r.data.groups.unshift(front)
+    r.groupById.set(front.id, front)
+    riders[id].group = front.id
+    riders[id].d += 50
+  }
+  for (let second = 1; second <= 5; second++) {
+    r.data.t++
+    direct(r, [])
+    expect(ds).toMatchObject({ workUntil: 0, call, serial: serial + 1 })
+    expect(player.intent).toBe(intent)
+  }
+  expect(ds.restUntil).toBeGreaterThan(r.data.t)
+})
+
+it('does not put the player to work against a teammate who is already clear', () => {
+  const r = race()
+  const ds = r.data.director!
+  r.data.t = 200
+  expect(requestOrder(r, 'work')).toBe(true)
+  const mate = ds.home.ids.find(id => id !== ds.home.leader && id !== r.data.userId)!
+  r.data.riders[mate].group = 700
+  r.data.riders[mate].d = 100
+  r.data.t += 15
+  expect(requestOrder(r, 'work')).toBe(true)
+  expect(ds).toMatchObject({ workUntil: 0, call: 'sit' })
+})

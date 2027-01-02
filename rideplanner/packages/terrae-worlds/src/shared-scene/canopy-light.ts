@@ -33,14 +33,83 @@ function branchCover(g: THREE.BufferGeometry) {
     const at = cell((p.getX(a) + p.getX(b) + p.getX(c)) / 3, (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3)
     heights[at] = Math.max(heights[at], (p.getY(a) + p.getY(b) + p.getY(c)) / 3)
   }
+  // Filter the height samples around the actual shoot. A box centred on
+  // the nearest grid point used to shade two almost coincident leaves
+  // differently on opposite sides of a cell boundary. A tent two cells
+  // wide on each side keeps the coverage continuous and gives the bough
+  // overhead more weight than the one off to the side.
   return (i: number) => {
-    const at = cell(p.getX(i), p.getZ(i)), y = p.getY(i)
+    const x = (p.getX(i) - min.x) / step, z = (p.getZ(i) - min.z) / step
+    const u = Math.floor(x), v = Math.floor(z)
+    const fx = x - u, fz = z - v, y = p.getY(i)
     let cover = 0
-    for (let row = at - 16; row <= at + 16; row += 16) {
-      for (let j = row - 1; j <= row + 1; j++)
-        cover += THREE.MathUtils.smoothstep(heights[j] - y, step * .5, step * 3)
+    for (let j = 0; j < 4; j++) {
+      const row = (v + j) * 16 + u
+      const w = 2 - Math.abs(j - 1 - fz)
+      for (let k = 0; k < 4; k++) {
+        const rise = heights[row + k] - y
+        if (rise > step * .5)
+          cover += w * (2 - Math.abs(k - 1 - fx)) * THREE.MathUtils.smoothstep(rise, step * .5, step * 3)
+      }
     }
-    return cover / 9
+    return cover / 16
+  }
+}
+
+// A projection grazing a rounded crown turns flecks of paint into long
+// streaks. Relax just the pinched triangles in the species mesh. The shared
+// corners stay welded, so changing projection doesn't introduce UV seams.
+function wrapCrown(leaf: Float32Array, p: THREE.BufferGeometry['attributes'][string], faces: THREE.BufferAttribute) {
+  const idx = faces.array
+  const minimum = new Float32Array(idx.length / 3)
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i], b = idx[i + 1], c = idx[i + 2]
+    if (!leaf[3 * a] || !leaf[3 * b] || !leaf[3 * c]) continue
+    const x = p.getX(b) - p.getX(a), y = p.getY(b) - p.getY(a), z = p.getZ(b) - p.getZ(a)
+    const u = p.getX(c) - p.getX(a), v = p.getY(c) - p.getY(a), w = p.getZ(c) - p.getZ(a)
+    // Both determinants measure twice the area. Aim for roughly half
+    // the density of a face square to the original .61-scale projection.
+    minimum[i / 3] = .18 * Math.sqrt((y * w - z * v) ** 2 + (z * u - x * w) ** 2 + (x * v - y * u) ** 2)
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < idx.length; i += 3) {
+      const min = minimum[i / 3]
+      if (!min) continue
+      const a = 3 * idx[i], b = 3 * idx[i + 1], c = 3 * idx[i + 2]
+      const bx = leaf[b + 1] - leaf[a + 1], by = leaf[b + 2] - leaf[a + 2]
+      const cx = leaf[c + 1] - leaf[a + 1], cy = leaf[c + 2] - leaf[a + 2]
+      const det = bx * cy - by * cx
+      if (Math.abs(det) >= min) continue
+      // Step along the signed area gradient. Its three contributions
+      // sum to zero, keeping the centre of the painted patch in place.
+      const vx = by - cy, vy = cx - bx
+      const norm = vx * vx + vy * vy + bx * bx + by * by + cx * cx + cy * cy
+      const step = ((det >= 0 ? min : -min) - det) / (norm + 1e-8)
+      leaf[a + 1] += vx * step
+      leaf[a + 2] += vy * step
+      leaf[b + 1] += cy * step
+      leaf[b + 2] -= cx * step
+      leaf[c + 1] -= by * step
+      leaf[c + 2] += bx * step
+    }
+    // A long face may share a very short edge. Limit the density there
+    // to about 10% above the original scale to protect its neighbours.
+    const limit = .67
+    for (let i = 0; i < idx.length; i += 3) {
+      if (!minimum[i / 3]) continue
+      for (let j = 0; j < 3; j++) {
+        const a = idx[i + j], b = idx[i + (j + 1) % 3]
+        const len2 = (p.getX(b) - p.getX(a)) ** 2 + (p.getY(b) - p.getY(a)) ** 2 + (p.getZ(b) - p.getZ(a)) ** 2
+        const u = leaf[3 * b + 1] - leaf[3 * a + 1], v = leaf[3 * b + 2] - leaf[3 * a + 2]
+        const uv2 = u * u + v * v
+        if (uv2 <= len2 * limit * limit) continue
+        const shift = .5 * (1 - limit * Math.sqrt(len2 / uv2))
+        leaf[3 * a + 1] += u * shift
+        leaf[3 * a + 2] += v * shift
+        leaf[3 * b + 1] -= u * shift
+        leaf[3 * b + 2] -= v * shift
+      }
+    }
   }
 }
 
@@ -84,6 +153,7 @@ export function paintCrown(g: THREE.BufferGeometry, withTips = true) {
       (.90 + light * .13) * (.97 - .11 * shelter) * (1 - .18 * stem),
     )
   }
+  if (!needles && g.index) wrapCrown(leaf, p, g.index)
   g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 3))
   if (needles) {
     g.deleteAttribute('aNeedles')
@@ -99,9 +169,16 @@ export function paintCrown(g: THREE.BufferGeometry, withTips = true) {
   }
 }
 
-// Only for the landscape's orthogonal TRS placements. Their three columns
-// are perpendicular even for unequal scales. Project wind onto each axis
-// instead of inverting a general 3x3 matrix for every leaf every frame.
+// Paint once per species, before batching. The sheltered side of the
+// lower trunk picks up cool, mossy light. Use the same wash on each LOD.
+export function shadeBark(colour: THREE.TypedArray, i: number, height: number, nx: number, nz: number) {
+  const shade = Math.min(1, Math.max(0, 1 - height / 2.4))
+  const shelter = shade * (.5 + .4 * nx - .3 * nz)
+  colour[i * 3] *= 1 - .27 * shade - .34 * shelter
+  colour[i * 3 + 1] *= 1 - .23 * shade + .26 * shelter
+  colour[i * 3 + 2] *= 1 - .14 * shade - .18 * shelter
+}
+
 export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolean, atlas?: THREE.Texture, avenue = false) {
   // The regional meshes have crown normals baked in model space. Use
   // those gradients for the leaf clusters. A second white rim on smooth
@@ -191,14 +268,18 @@ export function canopyMaterial(toon: ReturnType<typeof makeToon>, fading: boolea
           float fold = smoothstep(25., 49., distance(cameraPosition.xz, root.xz));
           transformed = mix(position, vec3(0., -aLeaf.w, 0.), fold);
         }
-        mat3 axes = mat3(instanceMatrix);
-        vec2 siteXZ = (instanceMatrix * vec4(transformed,1.)).xz;
+        // The fold and wind amplitude use the original tree height.
+        // Instance colour and normal have already been applied. Place
+        // this vertex once, then bend it directly in landscape space.
+        float h = clamp(transformed.y,0.,12.);
+        transformed = (instanceMatrix * vec4(transformed,1.)).xyz;
+        vec2 siteXZ = transformed.xz;
         float gust = sin(lifeTime*1.3 - dot(siteXZ,windDir)*.056)*.6+.4;
         float sway = sin(lifeTime*(1.4+.7*windK)+dot(siteXZ,vec2(.31,.23)))*.6+gust;
-        float h = clamp(transformed.y,0.,12.);
-        vec3 breeze = vec3(windDir.x,0.,windDir.y) * (sway*.0004*windK*h*h);
-        vec3 scale2 = vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
-        transformed += (breeze * axes) / max(scale2,vec3(1.e-12));
+        transformed.xz += windDir * (sway*.0004*windK*h*h);
+        // All remaining chunks (projection, shadow, fog, cloud and
+        // snow) must now use this position without a second placement.
+        #undef USE_INSTANCING
       #endif`,
         )
   }
@@ -313,6 +394,43 @@ function branchlets(g: THREE.BufferGeometry) {
     const x = p.getX(hub), y = p.getY(hub), z = p.getZ(hub)
     const dx = p.getX(i) - x, dz = p.getZ(i) - z, dy = p.getY(i) - y
     const r = Math.hypot(dx, dz)
+    // The outer edge between two spokes reads as a straight cut from
+    // below. Grow a staggered fringe along that edge. Both roots lie on
+    // the existing face, with its exact paint coordinates. The tip hangs
+    // outward and down, picking up cooler reflected light underneath.
+    const ex = p.getX(k) - p.getX(i), ez = p.getZ(k) - p.getZ(i)
+    const span = Math.hypot(ex, ez)
+    if (span > .37) {
+      const count = Math.min(3, Math.ceil(span / .83))
+      const uv = leaf.getY(hub), vv = leaf.getZ(hub)
+      for (let h = 0; h < count; h++) {
+        const first = points.length / 3
+        const wave = Math.sin(i * 19.23 + h * 5.2 + k * 7.13)
+        const drift = Math.cos(k * 13.7 + h * 2.4)
+        const drop = Math.min(.95, span * .62) * (.61 + .22 * wave + .16 * drift)
+        const reach = .14 + .12 * drift
+        for (let v = 0; v < 3; v++) {
+          const end = v === 2
+          const t = (h + (end ? .52 + .38 * wave : v ? .99 : .025)) / count
+          const u = 1 - t
+          const f = end ? 1 + reach : 1
+          points.push(x + (dx + t * ex) * f,
+            Math.max(.12, u * p.getY(i) + t * p.getY(k) - (end ? drop : 0)),
+            z + (dz + t * ez) * f)
+          const nx = u * n.getX(i) + t * n.getX(k)
+          const ny = u * n.getY(i) + t * n.getY(k) - (end ? .34 : 0)
+          const nz = u * n.getZ(i) + t * n.getZ(k)
+          const inv = 1 / (Math.hypot(nx, ny, nz) || 1)
+          normals.push(nx * inv, ny * inv, nz * inv)
+          const tone = end ? .82 + .28 * wave : .94
+          colors.push(tone * (u * c.getX(i) + t * c.getX(k)), tone * (u * c.getY(i) + t * c.getY(k)),
+            (end ? 1.06 : tone) * (u * c.getZ(i) + t * c.getZ(k)))
+          paint.push(1, uv + (u * leaf.getY(i) + t * leaf.getY(k) - uv) * f,
+            vv + (u * leaf.getZ(i) + t * leaf.getZ(k) - vv) * f, -y)
+        }
+        faces.push(first, first + 1, first + 2, first, first + 2, first + 1)
+      }
+    }
     if (r < .45 || p.getY(i) > p.getY(k)) continue
     const seed = Math.sin(i * 35.01 + j * 2.43)
     const scale = Math.min(1, r * .34)

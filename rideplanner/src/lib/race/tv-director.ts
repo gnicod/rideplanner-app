@@ -1,7 +1,7 @@
 import { broadcastLineAlert, featuredRider, shortName, type RaceBroadcast } from './broadcast'
-import { elevAt } from './course'
+import { elevAt, gradeAhead } from './course'
 import type { Jersey } from './jerseys'
-import { KOM_POINTS, SPRINT_POINTS } from './points'
+import { KOM_POINTS, SPRINT_BONUS_S, SPRINT_POINTS } from './points'
 import { results, type Race, type RaceEvent } from './race'
 import { clockText } from './race-view'
 import { standings, type StageRaceState, type Standing } from './stage'
@@ -15,23 +15,40 @@ export interface TvCard {
   headline?: string
   chart?: number[]
   lengthM?: number
+  remainingM?: number
   progress?: number
+  approach?: { metres: number; grade: number }
+  peloton?: { progress: number; gapS: number }
   markers?: { at: number; sprint: boolean }[]
   countdown?: 'kom' | 'sprint'
   focus?: number
   duel?: [number, number]
 }
 
-function projectedGc(race: Race, gc: Standing[], bonus: Record<number, number>) {
-  const gaps = new Map<number, number>()
-  for (const group of race.views) for (const id of group.riders) gaps.set(id, group.gapS)
-  const rows = gc
-    .map((row) => ({
-      ...row,
-      value: row.value + (gaps.get(row.id) ?? 0) - (bonus[row.id] ?? 0),
-    }))
-    .sort((a, b) => a.value - b.value)
-  return rows.map((row) => ({ ...row, gap: row.value - rows[0].value }))
+// Until the first finish, only intermediate sprints can change time bonuses.
+// Check the leader with one reusable buffer. Construct and sort standings
+// only when a new leader actually needs a graphic.
+function projectedGc(race: Race, gc: Standing[], previous: number | undefined, gaps: Float64Array) {
+  gaps.fill(0)
+  for (const group of race.views) for (const id of group.riders) gaps[id] = group.gapS
+  for (const line of race.data.lines) {
+    if (line.kind !== 'sprint') continue
+    const paid = Math.min(line.crossed.length, SPRINT_BONUS_S.length)
+    for (let i = 0; i < paid; i++) gaps[line.crossed[i].id] -= SPRINT_BONUS_S[i]
+  }
+  let best = Infinity, leader = previous
+  for (const row of gc) {
+    const value = row.value + gaps[row.id]
+    if (value < best) {
+      best = value
+      leader = row.id
+    }
+  }
+  if (leader === previous) return
+  return gc.map(({ id, value }) => {
+    const time = value + gaps[id]
+    return { id, value: time, gap: time - best }
+  }).sort((a, b) => a.value - b.value)
 }
 
 function profile(r: Race, start = 0, end = r.course.length) {
@@ -46,6 +63,18 @@ export function createTvDirector(r: Race, state?: StageRaceState) {
   const { data, course } = r
   const { riders, teams } = data.field
   const gc = state?.done ? standings(state) : null
+  const gaps = new Float64Array(data.riders.length)
+  // The trace is fixed for the life of this stage. Only its marker and
+  // the gradient ahead of the leader move on each broadcast update.
+  const traces = new Map<string, number[]>()
+  function approachProfile(id: string, start: number, end: number) {
+    let chart = traces.get(id)
+    if (!chart) {
+      chart = profile(r, start, end)
+      traces.set(id, chart)
+    }
+    return chart
+  }
   const name = (id: number) => shortName(riders[id].name)
   const team = (id: number) => teams.find((t) => t.id === riders[id].team)?.name ?? ''
   const row = (id: number, value: string) => ({ name: name(id), value, jersey: data.config.jerseys?.[id] })
@@ -198,8 +227,8 @@ export function createTvDirector(r: Race, state?: StageRaceState) {
       update = null
     }
     if (gc && priority < 6) {
-      const live = projectedGc(r, gc.gc, results(r).bonusS)
-      if (live[0].id !== lastLeader) {
+      const live = projectedGc(r, gc.gc, lastLeader, gaps)
+      if (live) {
         lastLeader = live[0].id
         show({ ...times('virtual', 'yellow', live), headline: name(lastLeader), focus: data.riders[lastLeader].group }, 6)
       }
@@ -217,7 +246,7 @@ export function createTvDirector(r: Race, state?: StageRaceState) {
               title: 'climb',
               lengthM: climb.length,
               jersey: 'polka',
-              chart: profile(r, climb.start, line.at),
+              chart: approachProfile(line.id, climb.start, line.at),
               detail: [
                 line.category,
                 (climb.length / 1000).toFixed(1) + ' km',
@@ -234,7 +263,16 @@ export function createTvDirector(r: Race, state?: StageRaceState) {
         if (show(points(kom), 2)) shown.add(line.id)
       }
       if (broadcastLineAlert({ kind: line.kind, km }) && (priority < 2 || (km <= 0.5 && priority < 8))) {
-        const start = climb?.start ?? Math.max(0, line.at - 3000)
+        // Before the foot of a short climb the grade still describes
+        // the run-in. Keep it on the chart until we switch to the climb.
+        const beforeFoot = climb && front.headD < climb.start
+        const start = climb && !beforeFoot ? climb.start : Math.max(0, line.at - (kom ? 5000 : 3000))
+        const ahead = Math.min(250, line.at - front.headD)
+        // The break may be on the climb while the peloton is still
+        // below the foot. A clamped point would put it on the wrong road.
+        const peloton = bunch !== front && bunch.headD >= start && bunch.headD < front.headD && bunch.gapS >= 1
+          ? { progress: (bunch.headD - start) / (line.at - start), gapS: bunch.gapS }
+          : undefined
         return {
           title: kom ? 'summit' : 'sprint',
           countdown: line.kind,
@@ -244,7 +282,11 @@ export function createTvDirector(r: Race, state?: StageRaceState) {
             ? line.category + ' · ' + Math.round(elevAt(course, line.at)) + ' m'
             : SPRINT_POINTS.slice(0, 3).join(' / ') + ' pts',
           progress: Math.max(0, (front.headD - start) / (line.at - start)),
-          chart: climb ? profile(r, start, line.at) : [0, 0],
+          lengthM: line.at - start,
+          remainingM: line.at - front.headD,
+          peloton,
+          approach: { metres: Math.ceil(ahead), grade: gradeAhead(course, front.headD, ahead) * 100 },
+          chart: approachProfile(beforeFoot ? 'run-in:' + line.id : line.id, start, line.at),
         }
       }
     }
@@ -279,6 +321,7 @@ export function createTvDirector(r: Race, state?: StageRaceState) {
       () => gc && times('gc', 'yellow', gc.gc),
       () => ({
         title: 'profile',
+        lengthM: course.length,
         chart: profile(r),
         progress: b.leaderProgress,
         markers: course.lines

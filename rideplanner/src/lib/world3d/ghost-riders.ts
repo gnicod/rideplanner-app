@@ -23,7 +23,8 @@ export interface RacerAppearance {
   jersey?: Jersey
   secondary?: string
 }
-export type RacerPosition = EngineRacerPosition & RacerAppearance
+// The first position carries this field-wide signal during a road start.
+export type RacerPosition = EngineRacerPosition & RacerAppearance & { onGrid?: boolean; laneSlope?: number }
 
 /** Live simulated group data carried with a racer for the broadcast overlay and TV camera. */
 export interface RaceGroupPosition {
@@ -37,6 +38,7 @@ export interface RaceGroupPosition {
 
 /** Application-only racer metadata; the vendored engine contract stays unchanged. */
 export interface RaceRacerPosition extends RacerPosition {
+  playerMoment?: boolean
   finishCameraM?: number
   raceGroup?: RaceGroupPosition
   cameraCue?: { title: string; group?: number; duel?: [number, number] }
@@ -105,14 +107,25 @@ export function lanesClear(): boolean {
 /** Racers are drawn within this window of us, metres (the peloton stays readable, phones stay fast) */
 export const RACER_DRAW_M = { behind: 120, ahead: 400 }
 
+/** Continuation in the drawn road's coordinates. The timed track ends at the line. */
+export interface FinishRoad { track: Track; lineM: number }
+
 /** Where a racer rides: our road at its distance, in its lane (the frame of ghostPose) */
 export function racerPose(
   track: Track,
   distanceM: number,
   laneM: number,
   contact?: (x: number, z: number, tx: number, tz: number, y: number, pitch: number) => { y: number; pitch: number } | undefined,
+  finishRoad?: FinishRoad,
+  // Lateral metres per metre of forward travel, in lane coordinates.
+  laneSlope = 0,
 ): Omit<GhostPose, 'kind'> {
-  const lane = laneM * laneSide()
+  if (finishRoad && distanceM > track.total) {
+    distanceM = finishRoad.lineM + (distanceM - track.total)
+    track = finishRoad.track
+  }
+  const side = laneSide()
+  const lane = laneM * side
   const s = Math.max(0, Math.min(track.total, distanceM))
   const p = trackAt(track, s)
   const [tx, tz] = tangentAt(track, s, 4)
@@ -120,8 +133,17 @@ export function racerPose(
   const x = p.x - tz * lane, z = p.z + tx * lane
   // Use the same tyre chord as the player on crowns and cambered
   // bends. A missing triangle or the wrong deck keeps the track pose.
-  const tyres = contact?.(x, z, tx, tz, p.y, pitch)
-  const yaw = Math.atan2(-tz, tx)
+  // The bike turns about its own centre. Rotate both tyre probes with
+  // the bars, keeping the lane offset perpendicular to the road itself.
+  let dx = tx, dz = tz
+  if (laneSlope) {
+    const slope = laneSlope * side
+    const scale = 1 / Math.sqrt(1 + slope * slope)
+    dx = (tx - slope * tz) * scale
+    dz = (tz + slope * tx) * scale
+  }
+  const tyres = contact?.(x, z, dx, dz, p.y, pitch)
+  const yaw = Math.atan2(-dz, dx)
   if (tyres && Math.abs(tyres.y - p.y) < 0.24) return { s, x, y: tyres.y, z, yaw, pitch: tyres.pitch }
   return { s, x, y: riderSurfaceY(track, s, pitch), z, yaw, pitch }
 }
