@@ -10,7 +10,7 @@ import type { Season } from './season'
 
 export function seasonCourse(f: Fixture, minutes: Season['minutes'], weightKg: number, ftpW: number, routeId?: string) {
   const rider = riderFrom({ weightKg, ftpW }, { effort: 'race' })
-  const event = proEvent(f.slug)
+  const event = proEvent(f.slug, f.compact)
   const day = f.stage - 1
   const course = routeId ? tourCourse(routeId) : event
     ? proStage(WORLD_TOURS, event, day, minutes, rider)

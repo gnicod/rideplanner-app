@@ -9,7 +9,7 @@ import { standings } from '../lib/race/stage'
 import { useRaceUser } from './ride-races'
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, CARD, H2, HINT } from './ride-ui'
 import { canRide, enter, newSeason, sendTeam, teamTable, type Season } from './season'
-import { fixtures, rounds, type Fixture } from './season-calendar'
+import { seasonFixtures, rounds, type Fixture } from './season-calendar'
 import { seasonCourse, seasonRoute } from './season-course'
 import { readSeason, storeSeason, type SeasonSave } from './season-save'
 import { seasonWords } from './season-words'
@@ -80,6 +80,7 @@ function Calendar({ s, w, date, jump }: {
   const [past, setPast] = useState(false)
   const [month, setMonth] = useState<number>()
   const monthDate = new Intl.DateTimeFormat(date.resolvedOptions().locale, { timeZone: 'UTC', month: 'long' })
+  const fixtures = seasonFixtures(s)
   const n = s.scores.length
   const first = n + (s.review ? 0 : 1)
   const history = past || first >= fixtures.length
@@ -138,8 +139,8 @@ function Calendar({ s, w, date, jump }: {
   </section>
 }
 
-function Simulate({ from, stop, w, date, close, confirm }: {
-  from: number; stop: number; w: Words; date: Intl.DateTimeFormat; close: () => void; confirm: () => void
+function Simulate({ from, stop, target, w, date, close, confirm }: {
+  from: number; stop: number; target?: Fixture; w: Words; date: Intl.DateTimeFormat; close: () => void; confirm: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -148,7 +149,6 @@ function Simulate({ from, stop, w, date, close, confirm }: {
     return () => dialog.close()
   }, [])
   const count = stop - from
-  const target = fixtures[stop]
   return <dialog ref={ref} aria-labelledby="sim-title" onCancel={close}
     className={CARD + ' m-auto w-[min(90%,420px)] p-6 text-text-main backdrop:bg-black/70'}>
     <h3 id="sim-title" className="font-display text-2xl font-bold">{w.send}</h3>
@@ -171,6 +171,7 @@ function SeasonCard({ save, change }: { save: SeasonSave; change: (next: Season)
   const user = { name: t('raceMode.you'), ftpW, weightKg: profile.kg, cda: profile.cda }
   const [stop, setStop] = useState<number>()
   const s = save.season
+  const fixtures = useMemo(() => seasonFixtures({ compactThrough: s.compactThrough }), [s.compactThrough])
   const n = s.scores.length
   const end = n === fixtures.length && !s.review
   const last = s.scores[n - 1]
@@ -273,7 +274,7 @@ function SeasonCard({ save, change }: { save: SeasonSave; change: (next: Season)
     <p className={HINT + ' mt-3 flex flex-wrap justify-between gap-2'}>
       <span>{w.advice}</span><span>{w.local}</span>
     </p>
-    {stop !== undefined && <Simulate from={n} stop={stop} w={w} date={long} close={() => setStop(undefined)} confirm={() => {
+    {stop !== undefined && <Simulate from={n} stop={stop} target={fixtures[stop]} w={w} date={long} close={() => setStop(undefined)} confirm={() => {
       const result = sendTeam(s, stop, user, learned)
       setStop(undefined)
       if (change(stop > n + 1 ? { ...result, review: false } : result)) {

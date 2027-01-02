@@ -19,7 +19,7 @@ it('resolves every calendar leg from its host world, with the same finish at eve
   for (const minutes of STAGE_RACE_DURATIONS) {
     const paths = new Set<string>()
     const ids = new Set(WORLD_TOURS.flatMap(tour => worldRaceCourses(WORLD_TOURS, tour.world, minutes).map(c => c.id)))
-    expect(ids.size).toBe(63)
+    expect(ids.size).toBe(99)
     for (const event of PRO_SERIES) {
       expect(slugs).toContain(event.slug)
       const route = { name: 'raceNew', calendar: event.slug, minutes } as const

@@ -9,8 +9,9 @@ import { proStages } from './pro-courses'
 import { WORLD_TOURS } from './scenic-tours'
 import { scenicRoute } from './scenic-routes'
 
-const climbs: [string, string, number, number, number][] = [
+const climbs: [string, string, number, number, number, number?][] = [
   // Calendar entry, final road, length of the rise, gain and peak.
+  ['ochre-week', 'willunga', 3000, 224, 11, 5],
   ['flandria-classic', 'grove', 600, 69.6, 22],
   ['harelbeke-hills', 'pass', 2200, 88, 11.6],
   ['ronde-bergen', 'spur', 360, 46.44, 20.3],
@@ -25,10 +26,10 @@ const climbs: [string, string, number, number, number][] = [
   ['royal-hill', 'houde', 1800, 144, 10],
 ]
 
-it.each(climbs)('rides the complete uphill road and matches AI to rider on %s', (slug, road, length, gain, peak) => {
+it.each(climbs)('rides the complete uphill road and matches AI to rider on %s', (slug, road, length, gain, peak, day) => {
   const event = proEvent(slug)!
   for (const minutes of [20, 30, 45] as const) {
-    const stage = proStages(WORLD_TOURS, event, minutes).at(-1)!
+    const stage = proStages(WORLD_TOURS, event, minutes).at(day ? day - 1 : -1)!
     const { id, route, raceRoad } = stage.world!
     const w = compiledWorld(id, route)
     const last = routeLegs(w, route).at(-1)!

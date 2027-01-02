@@ -55,10 +55,12 @@ function approach(finish: Finale, seconds: number, rider: Rider) {
 // Store the actual sample indices so training and resuming still work
 // after a change of power, weight or target duration.
 export function proCourse(regions: Regions, id: string): TourCourse | undefined {
-  const match = /^world-([a-z]+)-cup-([a-z-]+)-(\d+)-(path\..+)$/.exec(id)
+  const match = /^world-([a-z]+)-cup-([a-z-]+)-(d?)(\d+)-(path\..+)$/.exec(id)
   if (!match) return
-  const [, world, slug, day, route] = match
-  const event = proEvent(slug)
+  const [, world, slug, edition, day, route] = match
+  // Numeric-only course IDs predate the full weeks. A saved stage 2
+  // must still resolve to its original road and time-trial format.
+  const event = proEvent(slug, !edition)
   if (!event) return
   const finale = event.finales[Number(day) - 1]
   const region = regions.find(r => r.world === world)
@@ -88,7 +90,9 @@ export function proCourse(regions: Regions, id: string): TourCourse | undefined 
 export function proStage(regions: Regions, event: ProEvent, index: number, minutes: StageRaceDuration, rider: Rider) {
   const finish = event.finales[index]
   const route = approach(finish, minutes * 60, rider)
-  return proCourse(regions, 'world-' + finish.world + '-cup-' + event.slug + '-' + (index + 1) + '-' + route)!
+  const fullWeek = event.kind === 'stage' && event.finales.length === proEvent(event.slug)?.finales.length
+  const day = (fullWeek ? 'd' : '') + (index + 1)
+  return proCourse(regions, 'world-' + finish.world + '-cup-' + event.slug + '-' + day + '-' + route)!
 }
 
 export function proStages(regions: Regions, event: ProEvent, minutes: StageRaceDuration = 30,

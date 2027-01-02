@@ -1074,3 +1074,50 @@ describe('Shared sun draws', () => {
     shadows.dispose()
   })
 })
+
+it('reuses the rigid facade depth index and stops after the last close house around a bend', () => {
+  const { queue, camera } = stands(true)
+  const model = new THREE.IcosahedronGeometry(1, 0)
+  const n = model.attributes.position.count
+  model.setAttribute('aPane', new THREE.Uint8BufferAttribute(new Uint8Array(2 * n), 2, true))
+  indexStageModel(model)
+  const common = stageDepth(model)
+  expect(common.attributes.position.count).toBe(12)
+  const material = new THREE.MeshLambertMaterial()
+  material.userData.fixedFacade = true
+  const homes = new THREE.InstancedMesh(model, material, 5)
+  homes.userData.sharedScenery = true
+  const offsets = [21, 100, -32, 45, 80]
+  for (const [i, x] of offsets.entries()) {
+    homes.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))
+    homes.setColorAt(i, new THREE.Color())
+  }
+  homes.intersectsFrustum = () => true
+  queue.track(homes)
+  const eye = new THREE.PerspectiveCamera()
+  const check = (x: number, count: number) => {
+    eye.position.x = x
+    eye.updateMatrixWorld()
+    queue.begin(eye)
+    expect(homes.intersectsFrustum(camera)).toBe(false)
+    const page = queue.children[0] as THREE.InstancedMesh
+    const cover = page.children[0] as THREE.InstancedMesh
+    expect(cover.intersectsFrustum(camera)).toBe(count > 0)
+    if (count) expect(cover.count).toBe(count)
+    expect(cover.geometry).toBe(common)
+    expect(cover.instanceMatrix).toBe(page.instanceMatrix)
+    expect(page.geometry.index).toBe(model.index)
+    for (const [key, a] of Object.entries(model.attributes)) expect(page.geometry.attributes[key]).toBe(a)
+    expect(page.count).toBe(offsets.length)
+  }
+  check(0, 3)
+  check(80, 5)
+  check(145, 0)
+  homes.matrixWorld.makeTranslation(5500, 0, 0)
+  check(5500, 3)
+  check(0, 0)
+  queue.dispose()
+  homes.dispose()
+  material.dispose()
+  model.dispose()
+})

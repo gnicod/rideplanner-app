@@ -91,6 +91,7 @@ export function villageLife(root: THREE.Group) {
     if (old) return old
     if (glazed) finishes ??= villageFinishes()
     const mat = base.clone()
+    if (glazed && kind === 'window') mat.userData.fixedFacade = true
     // These materials keep all non-negative aPart vertices in model space.
     if (kind === 'fan' || kind === 'walker') mat.userData.rigidParts = true
     const compile = base.onBeforeCompile

@@ -4072,3 +4072,35 @@ A separate pack trace measured about 2.1 ms median for scene traversal and 0.1 m
 With tracing off and the virtual output set to the panel's 1920 × 1080 at 60.049 Hz, the updated game averaged 29.27 fps over 35 seconds on Zoncolan and 29.41 over 34 seconds on Mende (starting at 4.096 km). Game gaps at p95 were 40.6 and 39.5 ms. Two and one intervals respectively exceeded 50 ms. These short measurements cannot establish sustained 30 fps or physical display cadence.
 
 Frozen frames isolate the fabric change at 2398 m on Zoncolan and 4353 m on Mende. Toggling fabric kept draws and triangle counts identical within each pair. The comparison uses the real game camera. Focused rider, spectator, roadside and wind checks passed (85 tests), along with lint of the edited modules and the release TypeScript check.
+
+## Reusing rigid house geometry for the camera depth pass
+
+One chalet near the camera on Monte Zoncolan caused a second draw of the whole street. That extra pass fills the depth buffer to avoid shading overlapping walls more than once. Windows and joinery split vertices at their colour seams, even though all those corners stay fixed when the lights come on.
+
+[SceneryDraws](../../src/components/world3d/scenery-draws.ts) now borrows the position index already built for sunlight on fixed facades. Scan backwards for the last house inside 45 m and stop the optional depth draw there. The street can curve back towards the camera, so a forward scan that stops at the first distant house would miss nearby walls. The colour and sun draws retain every house. The camera reuses the same instance arrays without copying or sorting them.
+
+### Reproducing the measurement
+
+Use the 20-minute route, rider camera, broadcast HUD, clear summer noon, 40 riders, 4096 px shadows and full Ultra effects. The laptop uses Intel HD Graphics 620. The scene and output are both 1920 × 1080 on a virtual Wayland output at 60.049 Hz with a 30 fps target. Start at 2350 m on Zoncolan at 260 W or 4096 m on Mende at 420 W.
+
+Alternate the two paths in ABBA order. Time each depth and colour draw of the glazed buildings with WebGL timer queries. Pair adjacent frames only if the colour draws use the same models and instance counts and the original frame has a depth pass. The table shows the median of the paired differences. These are moving views, so an individual pair includes a little road motion.
+
+| Approach | Pairs | Facade depth | Depth and colour combined |
+| --- | ---: | ---: | ---: |
+| Zoncolan | 211 | −0.174 ms | −0.167 ms |
+| Mende | 141 | −0.048 ms | −0.011 ms |
+
+Render the same instant twice for the image check. At 2402.76 m on Zoncolan the frame went from 1,437,477 to 1,404,477 submitted triangles. At 4313.61 m on Mende it went from 1,462,195 to 1,458,815. Both pairs of 1080p PNGs matched exactly. These two samples cover the comparison points only.
+
+### What the player sees
+
+Separate 28-second replays without timer queries measured the intervals between completed canvas submissions. The production candidate was the Season build. The experiment included the new depth selection. Each cell gives the original and then the experiment.
+
+| Approach | Mean fps | 95th percentile | 99th percentile | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Zoncolan | 28.95 → 29.23 | 38.8 → 39.4 ms | 43.4 → 42.1 ms | 0 → 1 |
+| Mende | 29.52 → 29.29 | 39.8 → 40.1 ms | 43.2 → 43.0 ms | 0 → 0 |
+
+The isolated draw costs fell. Whole-frame results varied in both directions, with package throttling in all four replays. These samples do not establish an overall frame rate gain or a locked 30 fps. Screen presentation also depends on the compositor.
+
+The post-processing trial kept the original shaders. Six alternative edge filters showed very small timing differences. Two of them changed three channel values by one code level across the sampled frames. Testing the colour pass separately found no consistent improvement large enough to warrant another shader variant.
